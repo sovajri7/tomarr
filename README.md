@@ -153,7 +153,7 @@ Colle dans la recherche l'adresse d'une page, d'un torrent ou un lien magnet. To
 
 ### Ce n'est pas le bon livre
 
-Sur la page d'un livre arrivé par Tomarr, l'admin peut toucher **Ce n'est pas le bon livre**. Il est supprimé, cette version ne revient plus, et Tomarr en cherche une autre.
+Sur la page d'un livre arrivé par Tomarr, l'admin peut toucher **Plus**, **Gérer ce livre**, puis **Ce n'est pas le bon livre**. Il est supprimé, cette version ne revient plus, et Tomarr en cherche une autre.
 
 ### Déposer tes fichiers
 

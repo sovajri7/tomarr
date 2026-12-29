@@ -196,7 +196,7 @@ export function boutonHors(x) {
     const e = etatHors(x.id); if (e?.complet) { await retirer([x.id]); return annoncer("Retiré de tes téléchargements", false, ["Remettre", () => garder([x])]); }
     if (e && !e.erreur) { await retirer([x.id]); return annoncer("Téléchargement arrêté"); } garder([x]); annoncer("Téléchargement lancé", false, ["Voir", () => aller({ vue: "hors" })]); conseil();
   } });
-  const peindre = () => { const e = etatHors(x.id); b.classList.toggle("oui", !!e?.complet); b.title = e?.complet ? "Le retirer de cet appareil" : e && !e.erreur ? "Arrêter" : "Le garder dans Tomarr, pour le lire sans réseau"; b.replaceChildren(icone(e?.complet ? "coche" : "telecharger"), h("span", {}, e?.complet ? "Téléchargé" : e?.erreur ? "Reprendre le téléchargement" : e ? e.total ? `Téléchargement : ${part(e)} %` : "Téléchargement en attente" : "Télécharger")); };
+  const peindre = () => { const e = etatHors(x.id); b.classList.toggle("oui", !!e?.complet); b.title = e?.complet ? "Le retirer de cet appareil" : e && !e.erreur ? "Arrêter" : "Le garder dans Tomarr, pour le lire sans réseau"; b.replaceChildren(icone(e?.complet ? "coche" : "telecharger"), h("span", {}, ...(e?.complet ? ["Téléchargé"] : e?.erreur ? ["Reprendre", h("i", { class: "long" }, " le téléchargement")] : e ? e.total ? [h("i", { class: "long" }, "Téléchargement : "), `${part(e)} %`] : [h("i", { class: "long" }, "Téléchargement "), "en attente"] : ["Télécharger"]))); };
   peindre(); suivreHors(b, peindre); return b;
 }
 function conseil() {
