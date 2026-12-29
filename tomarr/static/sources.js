@@ -22,10 +22,12 @@ const PLACES = [["haute", "Préféré"], ["normale", "Normal"], ["basse", "En se
 const dire = (e, t, c) => { e.className = "dit " + (c || ""); e.textContent = t; };
 const champ = (nom, valeur, extra = {}) => { const i = h("input", { class: "champ", value: valeur ?? "", autocomplete: "off", spellcheck: "false", ...extra }); return [i, h("label", {}, nom, i)]; };
 
-export function sources(place, vivant) {
+/* `apres` : sans page autour, juste de quoi ajouter une source d'ailleurs */
+export function sources(place, vivant, apres) {
   const zone = h("div", {}, h("p", { class: "dit" }, "Lecture de tes sources…"));
-  place.replaceChildren(h("section", { class: "partie" }, h("div", { class: "partie-tete avec" }, h("div", {}, h("h2", {}, "Sources"), h("p", {}, "Là où Tomarr cherche tes livres. À qualité égale, un site préféré passe devant, un site de secours en dernier.")), h("button", { type: "button", class: "bouton", onclick: () => choisir() }, icone("plus"), "Ajouter une source")), zone, protection()));
+  place?.replaceChildren(h("section", { class: "partie" }, h("div", { class: "partie-tete avec" }, h("div", {}, h("h2", {}, "Sources"), h("p", {}, "Là où Tomarr cherche tes livres. À qualité égale, un site préféré passe devant, un site de secours en dernier.")), h("button", { type: "button", class: "bouton", onclick: () => choisir() }, icone("plus"), "Ajouter une source")), zone, protection()));
   const relire = async () => {
+    if (apres) return apres();
     try {
       const l = await api("sources");
       S.etat = await api("etat");
@@ -166,5 +168,5 @@ export function sources(place, vivant) {
       corps.replaceChildren(...simples.map(ligne), ...(avances.length ? [h("details", {}, h("summary", {}, "Réglages avancés"), h("div", { class: "formulaire une" }, avances.map(ligne)))] : []), dit); b.disabled = false;
     } catch (x) { corps.replaceChildren(h("p", { class: "dit ko" }, majuscule(x.message))); }
   }
-  return relire();
+  return apres ? { choisir, catalogue } : relire();
 }

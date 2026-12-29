@@ -75,12 +75,12 @@ def garder(neuf):
         base.ecrire("choix", {**commune, "par": par})
 
 
-# trois départs tout prêts : le reste des réglages (mots, formats, genres à part) n'y perd rien
+# trois départs tout prêts : le reste des réglages (langue, mots, formats, genres à part) n'y perd rien
 DEPARTS = {
-    "equilibre": {"auto": True, "langue": "fr-en", "sources_min": 1, "taille_min": 0, "taille_max": 0, "poids": "", "lots": ""},
-    "beau": {"auto": True, "langue": "fr-en", "sources_min": 1, "taille_min": 0, "taille_max": 0, "poids": "beau", "lots": ""},
-    "leger": {"auto": True, "langue": "fr-en", "sources_min": 2, "taille_min": 0, "taille_max": 200, "poids": "leger", "lots": ""},
-    "main": {"auto": False, "langue": "fr-en", "sources_min": 1, "taille_min": 0, "taille_max": 0, "poids": "", "lots": ""},
+    "equilibre": {"auto": True, "sources_min": 1, "taille_min": 0, "taille_max": 0, "poids": "", "lots": ""},
+    "beau": {"auto": True, "sources_min": 1, "taille_min": 0, "taille_max": 0, "poids": "beau", "lots": ""},
+    "leger": {"auto": True, "sources_min": 2, "taille_min": 0, "taille_max": 200, "poids": "leger", "lots": ""},
+    "main": {"auto": False, "sources_min": 1, "taille_min": 0, "taille_max": 0, "poids": "", "lots": ""},
 }
 
 

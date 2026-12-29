@@ -2,8 +2,8 @@
 name: tomarr-maison  # un nom à part : relancer ce dossier ne remplace jamais un Tomarr installé autrement
 services:
   tomarr:
+    image: ghcr.io/sovajri7/tomarr:latest
     build: .
-    image: tomarr
     container_name: tomarr
     restart: unless-stopped
     user: "${PUID:-1000}:${PGID:-1000}"
@@ -11,6 +11,7 @@ services:
       - "${TOMARR_PORT:-7979}:7979"
     environment:
       TZ: ${TZ:-Europe/Paris}
+      TOMARR_QBITTORRENT_DOSSIER: ${QBITTORRENT_DOSSIER:-}               # un qBittorrent déjà installé : le nom qu'il donne au dossier ci-dessous
     volumes:
       - ./donnees/tomarr:/config                                         # réglages, comptes et mots de passe : à sauvegarder, à ne jamais partager
       - ${LIVRES:-./donnees/livres}:/bibliotheque:ro                     # ta bibliothèque, en lecture seule

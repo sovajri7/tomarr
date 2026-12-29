@@ -1,137 +1,353 @@
-<p align="center"><img src="tomarr/static/icone.svg" width="120" alt=""></p>
+<p align="center"><img src="tomarr/static/icone.svg" width="112" alt=""></p>
 <h1 align="center">Tomarr</h1>
+<p align="center">Cherche, télécharge, range et lis tes livres, BD, comics, mangas, webtoons et livres audio.<br>Comme Sonarr et Radarr, mais pour tout ce qui se lit.</p>
 
-Comme Sonarr et Radarr, mais pour tout ce qui se lit : livres, BD, comics, mangas, webtoons et livres audio.
+![L'accueil de Tomarr](images/accueil.jpg)
 
-Tu cherches un titre, tu le demandes, Tomarr le trouve dans tes sources, le télécharge, le prépare et le range dans [Grimmory](https://github.com/grimmory-tools/grimmory) avec sa couverture et sa fiche. Tu le lis ensuite dans le navigateur, sur ton téléphone ou sur ta liseuse.
+Tu cherches un titre et tu le demandes. Tomarr le trouve dans tes sources, prend la bonne version, la prépare et la range dans [Grimmory](https://github.com/grimmory-tools/grimmory) avec sa couverture et sa fiche. Il ne reste qu'à lire, sur ton ordinateur, ton téléphone ou ta liseuse.
 
-* **Découvrir** : rayons, tendances, calendrier des sorties et conseils d'après tes lectures.
-* **Demander** : un tome, une série entière ou la suite à venir. En français, sinon en anglais, à toi de régler.
-* **Lire** : lecteur de BD, de romans, de PDF et de livres audio, y compris hors connexion.
-* **Partager** : invite tes proches, chacun a son compte, ses lectures et ses limites.
-* **Liseuses** : catalogue OPDS, envoi par e-mail vers Kindle, Kobo et KOReader.
+L'interface est en français. Tomarr tourne chez toi, dans Docker.
 
-L'interface est en français.
+## Installer en une commande
 
-## Installer
-
-Il te faut un serveur Linux avec [Docker et Docker Compose](https://docs.docker.com/get-docker/). Compte environ 2 Go de disque et 1 Go de mémoire, un peu plus avec Grimmory.
-
-### Tu n'as pas encore Grimmory
-
-Cette commande installe Tomarr, Grimmory et sa base de données, et les branche sur les mêmes dossiers :
+Il te faut une machine avec [Docker](https://docs.docker.com/get-docker/) : un serveur Linux, un mini PC, un NAS. Dans un terminal :
 
 ```bash
-git clone https://github.com/sovajri7/tomarr.git && cd tomarr && ./installer.sh grimmory
+curl -fsSL https://raw.githubusercontent.com/sovajri7/tomarr/main/installer.sh | sh
 ```
 
-Remplace `grimmory` par `module` pour avoir en plus un lien « Tomarr » dans le menu de Grimmory et des mangas qui s'ouvrent plus vite : voir [le module](grimmory/README.md).
+L'installateur te demande ce que tu veux et où garder tes livres :
 
-### Tu as déjà Grimmory
+| Choix | Ce qui est installé | Pour qui |
+| --- | --- | --- |
+| **1** (conseillé) | Tomarr, Grimmory, qBittorrent et Prowlarr, déjà reliés entre eux | tu pars de zéro |
+| **2** | Tomarr et Grimmory | tu ne veux pas de torrents, ou qBittorrent est sur une autre machine |
+| **3** | Tomarr seul | tu veux tout relier toi-même |
+
+Il s'occupe du reste : il crée les dossiers, choisit des mots de passe au hasard, évite les ports déjà pris et reprend Grimmory ou qBittorrent s'ils tournent déjà sur la machine. À la fin, il affiche l'adresse à ouvrir, par exemple `http://192.168.1.10:7979`.
+
+> [!IMPORTANT]
+> Ouvre cette adresse tout de suite et choisis ton mot de passe : la première personne qui ouvre Tomarr en devient propriétaire.
+
+## Les premiers pas
+
+Au premier démarrage, Tomarr t'accompagne en quatre étapes. Une étape cochée est déjà faite, tu n'as rien à y changer.
+
+![Les premiers pas](images/premiers-pas.jpg)
+
+1. **Ta bibliothèque.** Choisis un nom et un mot de passe pour Grimmory, puis touche « Tout préparer ». Tomarr crée le compte, une bibliothèque par genre, et s'y relie.
+2. **Les téléchargements.** Déjà coché avec l'installation complète. Sinon, donne l'adresse et les identifiants de ton qBittorrent.
+3. **Tes sources.** Tomarr cherche déjà dans une douzaine de sites sans aucun réglage. Ajoute les tiens ici.
+4. **Ce que tu préfères.** Un réglage tout prêt et une langue. Rien d'obligatoire.
+
+Tu peux t'arrêter en route et y revenir par **Réglages > Premiers pas**.
+
+## Sommaire
+
+* [Ce que Tomarr sait faire](#ce-que-tomarr-sait-faire)
+* [Les autres façons d'installer](#les-autres-façons-dinstaller) : Portainer et NAS, Windows et Mac, avec tes applications, à la main
+* [S'en servir](#sen-servir) : demander, lire, garder hors connexion, liseuses, inviter
+* [Tous les réglages](#tous-les-réglages)
+* [Mettre à jour, sauvegarder, déménager](#mettre-à-jour-sauvegarder-déménager)
+* [L'ouvrir depuis l'extérieur](#louvrir-depuis-lextérieur)
+* [En cas de souci](#en-cas-de-souci)
+* [Comment c'est fait](#comment-cest-fait)
+
+## Ce que Tomarr sait faire
+
+| | |
+| --- | --- |
+| **Découvrir** | Des rayons par genre, les tendances, les prix littéraires, un calendrier des sorties et des conseils d'après tes lectures. |
+| **Demander** | Un tome, une série entière, ou la suite dès qu'elle sort. Tomarr continue de chercher tant qu'il n'a pas trouvé. |
+| **Choisir la bonne version** | Langue, format, qualité, taille, mots à préférer ou à interdire. Une règle pour tout, et une autre par genre si tu veux. |
+| **Ranger** | Le livre arrive dans Grimmory avec sa fiche, sa couverture et son numéro de tome. Les volumes trop lourds sont allégés. |
+| **Lire** | BD, mangas, webtoons, romans, PDF et livres audio, dans le navigateur. Ta page te suit d'un appareil à l'autre. |
+| **Hors connexion** | Garde des livres sur ton téléphone pour le train ou l'avion. |
+| **Liseuses** | Kindle, Kobo, PocketBook, et toute application qui lit un catalogue OPDS. |
+| **Déposer** | Glisse tes propres fichiers dans la page : ils sont reconnus, complétés et rangés comme les autres. |
+| **Partager** | Un lien d'invitation, et chacun a son compte, ses lectures et ses droits. |
+
+![La bibliothèque](images/bibliotheque.jpg)
+
+![La fiche d'un livre](images/fiche.jpg)
+
+## Les autres façons d'installer
+
+### Portainer, Dockge, CasaOS ou un NAS
+
+Copie le contenu de [`portainer.yml`](portainer.yml) dans une nouvelle pile (« stack »). Il contient Tomarr, Grimmory et sa base de données. Remplace `/chemin` par ton dossier et les deux mots de passe d'exemple, comme indiqué en haut du fichier, puis démarre.
+
+### Windows et Mac
+
+Installe [Docker Desktop](https://docs.docker.com/get-docker/) et démarre-le. Sur Mac, ouvre ensuite le Terminal et lance la commande d'installation. Sur Windows, lance-la depuis Ubuntu ([WSL](https://learn.microsoft.com/fr-fr/windows/wsl/install)), pas depuis PowerShell.
+
+### Tu as déjà Grimmory, qBittorrent, Prowlarr ou Jackett
+
+La même commande convient. Sur la même machine, l'installateur les reconnaît :
+
+* **Grimmory** : Tomarr reprend ses dossiers de livres, en lecture seule, et son dossier de dépôt. À la première étape, touche « J'ai déjà un compte » et donne un compte **administrateur**.
+* **qBittorrent** : Tomarr reprend son dossier de téléchargement. À la deuxième étape, donne ses identifiants.
+* **Prowlarr ou Jackett** : relie-le à la troisième étape avec sa clé API.
+
+S'ils sont sur une autre machine, les dossiers doivent être partagés entre les deux. Indique-les dans `.env` avant de démarrer, comme ci-dessous.
+
+### À la main
 
 ```bash
 git clone https://github.com/sovajri7/tomarr.git && cd tomarr && cp .env.example .env
 ```
 
-Ouvre `.env` et indique **les dossiers que Grimmory utilise déjà** :
+Ouvre `.env`, règle ce qui te concerne, puis lance `docker compose up -d`.
 
 | Réglage | Ce qu'il faut mettre |
 | --- | --- |
-| `LIVRES` | le dossier du serveur qui contient toutes tes bibliothèques |
-| `BOOKDROP` | le dossier du serveur monté sur `/bookdrop` dans Grimmory |
-| `TELECHARGEMENTS` | le dossier du serveur où qBittorrent télécharge |
-| `PUID` et `PGID` | le propriétaire de ces dossiers, les mêmes que pour Grimmory |
+| `COMPOSE_FILE` | les fichiers à démarrer, séparés par `:`, par exemple `compose.yml:compose.grimmory.yml` |
+| `PUID` et `PGID` | le propriétaire de tes dossiers (commande `id`), le même que pour Grimmory |
+| `LIVRES` | le dossier qui contient tes bibliothèques |
+| `BOOKDROP` | le dossier de dépôt : **le même** que celui monté sur `/bookdrop` dans Grimmory |
+| `TELECHARGEMENTS` | le dossier où qBittorrent télécharge |
+| `QBITTORRENT_DOSSIER` | pour un qBittorrent déjà installé : le nom de ce dossier chez lui, par exemple `/downloads` |
+| `TOMARR_PORT`, `GRIMMORY_PORT`… | les ports, si l'un d'eux est déjà pris |
+| `GRIMMORY_BASE_MDP`, `GRIMMORY_BASE_MDP_ROOT` | avec `compose.grimmory.yml` : deux mots de passe de ton choix |
+| `QBITTORRENT_MDP`, `PROWLARR_CLE` | avec `compose.qbittorrent.yml` et `compose.prowlarr.yml` : laisse `./installer.sh` les choisir |
 
-Puis démarre :
+Si tes bibliothèques sont dans plusieurs dossiers, monte chacune sous le nom qu'elle a dans Grimmory : `/disque2/Mangas:/bibliotheque/Mangas:ro` pour un dossier que Grimmory appelle `/Mangas`.
 
-```bash
-./installer.sh
-```
+### Ajouter quelque chose plus tard
 
-### Le premier démarrage
+Depuis le dossier de Tomarr, sans rien perdre de tes réglages :
 
-Ouvre `http://adresse-du-serveur:7979` et choisis ton nom et ton mot de passe. **Fais-le tout de suite** : la première personne qui ouvre Tomarr en devient propriétaire.
+| Commande | Ce qu'elle ajoute |
+| --- | --- |
+| `./installer.sh grimmory` | Grimmory, la bibliothèque |
+| `./installer.sh qbittorrent` | qBittorrent, pour les torrents |
+| `./installer.sh prowlarr` | Prowlarr, des centaines de sites |
+| `./installer.sh flaresolverr` | FlareSolverr, pour les sites protégés par Cloudflare |
+| `./installer.sh module` | un lien « Tomarr » dans le menu de Grimmory, et des mangas qui s'ouvrent plus vite ([le détail](grimmory/README.md)) |
 
-## Relier Grimmory
+## S'en servir
 
-Tomarr cherche et télécharge, Grimmory garde la bibliothèque. Sans lui, les livres trouvés attendent simplement dans le dossier de dépôt.
+### Demander un livre
 
-1. Ouvre Grimmory (`http://adresse-du-serveur:6060`) et crée son compte administrateur.
-2. Crée une bibliothèque par genre. Avec l'installation complète, les dossiers sont déjà prêts :
+Cherche un titre, un auteur ou une série, puis touche **Demander**. Pour une série, choisis les tomes : tous, quelques-uns, ou aussi ceux à venir. L'avancement se suit dans **Demandes**. Si rien ne convient, Tomarr te propose ce qui existe, une autre édition ou une version anglaise. Un refus est définitif, il ne te le proposera plus.
 
-   | Bibliothèque | Dossier dans Grimmory |
-   | --- | --- |
-   | Livres | `/books/Livres` |
-   | BD | `/books/BD` |
-   | Mangas | `/books/Mangas` |
-   | Webtoons | `/books/Webtoons` |
-   | Comics | `/books/Comics` |
-   | Livres audio | `/books/Livres audio` |
+### Prendre un livre à une adresse
 
-   Garde ces noms : Tomarr s'en sert pour savoir où ranger. Avec d'autres noms, choisis la bibliothèque de chaque genre dans **Réglages > Rangement**.
-3. Dans Tomarr, ouvre **Réglages > Grimmory** :
+Colle dans la recherche l'adresse d'une page, d'un torrent ou un lien magnet. Tomarr l'ouvre, montre ce qu'on peut y prendre et te laisse choisir. Pour une série publiée chapitre par chapitre, il peut surveiller la page et prendre les suivants.
 
-   | Champ | Valeur |
-   | --- | --- |
-   | Adresse | `http://grimmory:6060` avec l'installation complète, sinon `http://adresse-du-serveur:6060` |
-   | Utilisateur et mot de passe | un compte **administrateur** de Grimmory |
-   | Son adresse dans ton navigateur | celle que tu tapes pour ouvrir Grimmory |
+### Déposer tes fichiers
 
-Deux conditions pour que tout marche :
+**Bibliothèque > Déposer un livre.** Formats acceptés : epub, pdf, mobi, azw3, cbz, cbr, zip, rar, 7z, m4b, mp3. Vérifie ce que Tomarr a reconnu, corrige si besoin, il range.
 
-* **le même dossier de dépôt.** Ce que Tomarr pose dans `/bookdrop`, Grimmory doit le voir dans son propre `/bookdrop` ;
-* **les mêmes livres.** Tomarr lit les fichiers directement dans `/bibliotheque`, en lecture seule. Si tes bibliothèques sont dans plusieurs dossiers du serveur, monte chacune sous le nom qu'elle a dans Grimmory, par exemple `/disque2/Mangas:/bibliotheque/Mangas:ro` pour un dossier que Grimmory appelle `/Mangas`.
+### Lire
 
-Quand tu invites quelqu'un, Tomarr peut lui créer son compte Grimmory pour garder sa progression.
+<p align="center"><img src="images/telephone.webp" width="720" alt="Tomarr sur un téléphone : l'accueil, une fiche et la lecture"></p>
 
-## Relier le téléchargement
+Ouvre un livre et touche **Lire**. Les flèches ou un glissement tournent les pages, `f` met en plein écran, `m` cache les barres. Les webtoons défilent, les mangas se lisent de droite à gauche, et le tome suivant s'enchaîne.
 
-**qBittorrent**, dans **Réglages > qBittorrent**. Donne son adresse et ses identifiants. qBittorrent et Tomarr voient souvent le même dossier sous deux noms. Indique alors :
+### Hors connexion
+
+Sur la page d'un livre, touche **Garder hors connexion**. Tu le retrouves dans **Compte > Hors connexion**, même en mode avion. Les navigateurs exigent pour cela une adresse en `https` : voir [l'ouvrir depuis l'extérieur](#louvrir-depuis-lextérieur). Sur téléphone, ajoute Tomarr à l'écran d'accueil, il s'ouvre alors comme une application.
+
+### Les liseuses
+
+Chacun relie la sienne depuis **Compte > Liseuses**.
+
+| Liseuse | Comment ça marche |
+| --- | --- |
+| **Kindle** | Les livres arrivent par e-mail. L'admin règle une fois le compte qui envoie. |
+| **Kobo** | Par son navigateur, prêt en une minute, ou toute seule à chaque synchronisation après un branchement au câble. |
+| **PocketBook, Vivlio, Tolino, Boox** | Par leur navigateur : ouvre `/liseuse` à l'adresse de Tomarr et recopie le code affiché. |
+| **KOReader, Moon+ Reader, Librera, Panels** | Par le catalogue OPDS. Tomarr donne l'adresse, le nom et un mot de passe à recopier. KOReader garde aussi ta page. |
+
+### Inviter des proches
+
+**Réglages > Personnes > Inviter quelqu'un.** Le lien sert une fois, pendant 7 jours.
+
+| Rôle | Ce qu'il peut faire |
+| --- | --- |
+| **Lecteur** | tout lire, et faire des demandes |
+| **Modérateur** | en plus, accepter les demandes, choisir les versions et corriger les fiches |
+| **Admin** | tout, y compris les réglages et les comptes |
+
+Pour un lecteur, tu décides si ses demandes attendent un accord, combien il peut en faire par semaine, et s'il voit le contenu pour adultes.
+
+## Tous les réglages
+
+Tout se règle dans la page **Réglages**, et s'enregistre dès que tu y touches. Les valeurs de départ conviennent à la plupart des gens.
+
+![Les réglages](images/reglages.jpg)
+
+### Ce que Tomarr prend
+
+Pars d'un réglage tout prêt :
+
+| Départ | Ce qu'il fait |
+| --- | --- |
+| **Équilibré** | la meilleure version, sans se poser de question |
+| **Belle qualité** | les scans les plus fins, même lourds |
+| **Léger** | des fichiers légers, avec au moins deux sources |
+| **Je choisis** | Tomarr propose, rien ne part sans ton accord |
+
+Puis change ce que tu veux, pour tout ou pour un seul genre :
+
+| Réglage | À quoi il sert |
+| --- | --- |
+| **Quand une version convient** | la prendre tout de suite, ou te demander |
+| **Langue** | français sinon anglais (l'anglais seulement après ton accord), français seulement, ou toutes |
+| **Qualité** | légère, normale ou belle, pour les livres dessinés |
+| **Taille d'un tome** | un maximum et un minimum, pour écarter les fichiers énormes ou suspects |
+| **Sources au minimum** | combien de personnes doivent partager un torrent. Plus il y en a, plus ça va vite |
+| **Pour une série** | de gros lots d'abord, tome par tome, ou ce qui se présente de mieux |
+| **Formats** | leur ordre de préférence. La croix en refuse un |
+| **Mots** | dans le nom de la version : obligatoire, préféré, à éviter ou interdit |
+
+**Essaie tes règles** montre, pour un titre de ton choix, ce que Tomarr prendrait et pourquoi il écarte le reste, sans rien télécharger.
+
+### Meilleures versions
+
+Un livre déjà rangé peut être remplacé quand mieux arrive : en français si tu n'avais que l'anglais, dans un format que tu préfères, ou avec un mot que tu aimes. Au départ, Tomarr regarde toutes les deux semaines et te demande. L'ancien exemplaire ne part qu'une fois le nouveau en place.
+
+### Rythme de recherche
+
+| Réglage | Au départ |
+| --- | --- |
+| Ce qui est introuvable est cherché à nouveau | tous les jours |
+| Après un mois sans succès | toutes les semaines |
+| Une série suivie, pour attraper chaque nouveau tome | tous les 2 jours |
+| Un auteur suivi | toutes les semaines |
+| Un torrent sans source est abandonné, puis remplacé | après 24 heures |
+| Un site en panne est laissé tranquille | 3 heures |
+
+Une demande en priorité haute est cherchée deux fois plus souvent.
+
+### Rangement
+
+* **Ranger tout seul** : sinon les livres attendent dans le dossier de dépôt de Grimmory, et tu les valides là-bas.
+* **Alléger les volumes trop lourds** : au-delà de 1 Mo par page. Les pages et leur ordre ne changent pas.
+* **Soigner les couvertures** : une image floue est remplacée par la même en net, et les tomes d'une série portent la même édition. Celles que tu choisis ne bougent plus.
+* **Chaque genre dans sa bibliothèque** : Tomarr la devine d'après son nom. Change-la ici si les tiennes s'appellent autrement.
+
+### Sources
+
+C'est là que Tomarr cherche. Certaines sont déjà en place :
+
+* **Bibliothèques libres** : Ebooks libres et gratuits, Wikisource, Bibliothèque numérique romande, ÉFÉLÉ, Gloubik, Framabook, Pepper et Carrot, Audiocité, Internet Archive, Projet Gutenberg, LibriVox.
+* **Lecture en ligne** : MangaDex et WEBTOON.
+
+Pour en ajouter, touche **Ajouter une source** :
+
+| Source | Ce qu'il te faut |
+| --- | --- |
+| **Un site** | son adresse. Tomarr trouve comment y chercher. S'il n'y arrive pas, colle l'adresse d'une page de résultats en remplaçant le mot cherché par `{recherche}` |
+| **Prowlarr** | son adresse et sa clé API (Settings, General). Avec l'installation complète, c'est déjà fait : touche **Ajouter un site** et choisis dans la liste |
+| **Jackett** | son adresse et sa clé API, affichée en haut de sa page |
+| **Torznab** | l'adresse d'un seul site de torrents |
+| **Catalogue OPDS** | l'adresse d'une bibliothèque en ligne ou chez toi |
+| **Flux** | l'adresse d'un flux RSS de torrents ou de livres |
+
+Chaque site peut être mis en pause, préféré ou gardé en secours. En bas de la page, **FlareSolverr** ouvre les sites protégés par Cloudflare. Il doit tourner sur la même machine que Tomarr.
+
+### Dans Grimmory
+
+Les réglages de Grimmory les plus utiles, sans quitter Tomarr : où il cherche les fiches, ce qu'il fait des nouveaux livres, le format des couvertures, les options Kobo et le catalogue compatible Komga.
+
+### Liseuses
+
+Le compte qui envoie les e-mails vers les Kindle, et les adresses à donner aux liseuses. Avec Gmail, il faut un [mot de passe d'application](https://myaccount.google.com/apppasswords), pas celui de ton compte.
+
+### Connexions
+
+**qBittorrent.** Son adresse et ses identifiants. S'il ne donne pas au dossier de téléchargement le même nom que Tomarr, remplis aussi :
 
 | Champ | Exemple |
 | --- | --- |
 | Dossier vu par qBittorrent | `/downloads` |
 | Le même vu par Tomarr | `/telechargements` |
 
-**Les sources**, dans **Réglages > Sources**. Tomarr accepte Jackett, Prowlarr, une adresse Torznab, un catalogue OPDS, un flux RSS ou l'adresse d'un site. Plusieurs bibliothèques libres de droits sont déjà là, sans rien régler.
+**Grimmory.** Son adresse et un compte administrateur. « Son adresse dans ton navigateur » sert aux liens qui l'ouvrent.
 
-**FlareSolverr** est facultatif, pour les sites protégés par Cloudflare. Son adresse se règle tout en bas de la page des sources.
+Si ces applications sont dans d'autres conteneurs, utilise l'adresse de la machine (`http://192.168.1.10:8080`) et non `localhost`, qui désigne Tomarr lui-même.
 
-Si ces applications tournent dans d'autres conteneurs, utilise l'adresse du serveur (`http://192.168.1.10:9117`) et non `localhost`, qui désigne Tomarr lui-même.
+## Mettre à jour, sauvegarder, déménager
 
-## Au quotidien
+Toutes ces commandes se lancent depuis le dossier de Tomarr.
 
-Mettre à jour :
-
-```bash
-git pull && docker compose up -d --build
-```
-
-Voir ce qui se passe :
+**Mettre à jour**, tes réglages restent :
 
 ```bash
-docker logs -f tomarr
+./installer.sh maj
 ```
 
-**Sauvegarder** : copie le dossier `donnees/tomarr`, Tomarr arrêté (`docker compose stop tomarr`). Il contient tes réglages, tes comptes et les mots de passe des applications reliées : garde-le pour toi.
+**Sauvegarder** les réglages, les comptes et les lectures dans le dossier `sauvegardes`. Tout s'arrête le temps de la copie :
 
-**Ouvrir depuis l'extérieur** : place Tomarr derrière un proxy qui fournit le HTTPS (Caddy, Traefik, Nginx Proxy Manager, tunnel Cloudflare), vers le port 7979, et seulement après avoir choisi ton mot de passe. Le proxy doit transmettre l'en-tête `X-Forwarded-Proto`.
+```bash
+./installer.sh sauvegarde
+```
+
+Ce fichier contient tes mots de passe : garde-le pour toi. Tes livres n'y sont pas, copie leur dossier à part.
+
+**Restaurer ou changer de machine** : télécharge Tomarr dans un dossier neuf, déballe la sauvegarde dedans, puis relance l'installateur.
+
+```bash
+git clone https://github.com/sovajri7/tomarr.git && cd tomarr
+```
+
+```bash
+sudo tar xzpf /chemin/vers/ta-sauvegarde.tgz && sudo ./installer.sh
+```
+
+**Arrêter** : `docker compose stop`. **Désinstaller** : `docker compose down`, puis supprime le dossier si tu ne veux rien garder. Par défaut, tes livres sont dedans, dans `donnees/livres`.
+
+## L'ouvrir depuis l'extérieur
+
+Place Tomarr derrière un proxy qui fournit le `https` (Caddy, Traefik, Nginx Proxy Manager, tunnel Cloudflare), vers le port 7979, et seulement après avoir choisi ton mot de passe. Avec Caddy, trois lignes suffisent :
+
+```
+tomarr.exemple.fr {
+    reverse_proxy 192.168.1.10:7979
+}
+```
+
+Le proxy doit transmettre l'en-tête `X-Forwarded-Proto`, ce que ceux-ci font déjà. Indique ensuite cette adresse dans **Réglages > Personnes > Adresse des invitations**. N'ouvre pas qBittorrent ni Prowlarr sur Internet, Tomarr n'en a pas besoin.
 
 ## En cas de souci
 
+Commence par le journal :
+
+```bash
+docker logs --tail 50 tomarr
+```
+
 | Ce que tu vois | Quoi faire |
 | --- | --- |
-| « Tomarr ne peut pas écrire dans son dossier » dans le journal | `sudo chown -R 1000:1000 donnees/tomarr`, avec tes propres `PUID` et `PGID` |
-| « Connecté, mais Tomarr ne voit pas … » en reliant qBittorrent | les deux champs de dossier ci-dessus ne correspondent pas, ou `TELECHARGEMENTS` n'est pas le bon dossier |
+| « Tomarr ne peut pas écrire dans son dossier » | `sudo chown -R 1000:1000 donnees/tomarr`, avec tes propres `PUID` et `PGID` |
+| « Connecté, mais Tomarr ne voit pas … » en reliant qBittorrent | les deux champs de dossier ne correspondent pas, ou `TELECHARGEMENTS` n'est pas le bon dossier |
 | « Tomarr ne trouve pas le fichier de ce livre » | `LIVRES` n'est pas le dossier qui contient les bibliothèques de Grimmory |
-| Un livre reste « à ranger » | Grimmory ne voit pas le même dossier de dépôt, ou n'a pas de bibliothèque pour ce genre |
+| Un livre reste « à ranger » | Tomarr laisse 12 minutes à Grimmory pour trouver une fiche. Au-delà, vérifie que les deux voient le même dossier de dépôt et qu'une bibliothèque existe pour ce genre |
+| « Aucune source ne répond pour l'instant » | personne ne partage ce torrent. Tomarr en prend un autre après 24 heures |
+| Un site répond qu'il faut prouver être humain | `./installer.sh flaresolverr` |
+| Mot de passe oublié | un admin crée un nouveau lien dans **Réglages > Personnes** |
+| Le mot de passe de qBittorrent ou de Prowlarr | celui de qBittorrent est dans `.env`, ligne `QBITTORRENT_MDP`, avec l'utilisateur `admin`. Prowlarr te fait choisir le sien quand tu l'ouvres |
+| Un port est déjà pris | relance `./installer.sh`, ou change le port dans `.env` puis `docker compose up -d` |
+
+Toujours bloqué ? [Ouvre un ticket](https://github.com/sovajri7/tomarr/issues) avec ce que tu as fait et ce que dit le journal. Relis-le avant de le coller : n'y laisse ni mot de passe, ni clé, ni adresse personnelle.
 
 ## Comment c'est fait
 
-Python 3.13, FastAPI et SQLite côté serveur. JavaScript sans étape de construction côté navigateur : tu modifies un fichier, tu relances `docker compose up -d --build`, c'est en place.
+Python 3.13, FastAPI et SQLite côté serveur, JavaScript sans étape de construction côté navigateur. Tu modifies un fichier, tu lances `docker compose up -d --build`, c'est en place.
+
+| Dossier | Contenu |
+| --- | --- |
+| `tomarr/` | le serveur, et `tomarr/static/` l'interface |
+| `grimmory/` | le module facultatif pour Grimmory |
+| `compose.*.yml` | un fichier par application, choisis dans `.env` |
+| `donnees/` | tes données, créées à l'installation et jamais envoyées ici |
+
+Côté sécurité : le conteneur tourne sans droits d'administrateur, ta bibliothèque lui est montée en lecture seule, et les mots de passe des comptes ne sont gardés que sous forme hachée. Ceux des applications reliées sont dans `donnees/tomarr`, à garder pour toi.
 
 ## Bon à savoir
 
-Tomarr ne fournit aucun contenu. Il interroge les sources que tu ajoutes : c'est à toi de t'assurer que tu as le droit de télécharger ce que tu demandes.
+Tomarr ne fournit aucun contenu. Il interroge les sources que tu ajoutes : à toi de t'assurer que tu as le droit de télécharger ce que tu demandes.
 
 La police Bricolage Grotesque est sous [licence OFL](tomarr/static/OFL.txt). Le dossier `grimmory/` contient du code dérivé de Grimmory, sous [licence AGPL-3.0](grimmory/LICENSE).

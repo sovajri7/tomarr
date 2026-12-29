@@ -1,8 +1,13 @@
 # Grimmory et sa base de données, reliés aux mêmes dossiers que Tomarr. S'ajoute à compose.yml.
 services:
+  tomarr:
+    environment:
+      TOMARR_GRIMMORY: http://grimmory:6060
+      TOMARR_GRIMMORY_PORT: ${GRIMMORY_PORT:-6060}
+
   grimmory:
     image: grimmory/grimmory:latest
-    container_name: grimmory
+    container_name: tomarr-grimmory
     restart: unless-stopped
     depends_on:
       mariadb: {condition: service_healthy}
@@ -22,7 +27,7 @@ services:
 
   mariadb:
     image: lscr.io/linuxserver/mariadb:11.4.8
-    container_name: grimmory-base
+    container_name: tomarr-grimmory-base
     restart: unless-stopped
     environment:
       PUID: ${PUID:-1000}

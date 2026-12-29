@@ -44,7 +44,9 @@ def retirer_photo(u):
 def initialiser(req: Request, rep: Response, mdp: str = Body(), nom: str = Body("Admin")):
     if comptes.toutes():
         raise HTTPException(403, "Tomarr a déjà un propriétaire.")
-    return comptes.ouvrir(req, rep, comptes.creer(nom, mdp, "admin", True))
+    i = comptes.creer(nom, mdp, "admin", True)
+    base.ecrire("accueillir", True)  # la page « Premiers pas » s'ouvre jusqu'à ce qu'on la referme
+    return comptes.ouvrir(req, rep, i)
 
 
 @routes.post("/api/connexion")

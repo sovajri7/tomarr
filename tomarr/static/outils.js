@@ -278,7 +278,7 @@ function peser(i) {
 /* ---------- cadre : le menu et la recherche restent, seule la page change ---------- */
 const MENU = [["accueil", "Accueil", "maison"], ["decouvrir", "Découvrir", "boussole"], ["collection", "Bibliothèque", "collection"], ["liste", "Ma liste", "signet"], ["calendrier", "Calendrier", "calendrier"], ["demandes", "Demandes", "demandes"], ["reglages", "Réglages", "reglages"]];
 /* dans quelle partie du menu vit chaque page, et où l'on y cherche */
-const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "collection", liste: "liste", calendrier: "calendrier", demandes: "demandes", reglages: "reglages", personnes: "reglages", compte: "compte" };
+const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "collection", liste: "liste", calendrier: "calendrier", demandes: "demandes", reglages: "reglages", personnes: "reglages", "premiers-pas": "reglages", compte: "compte" };
 const INVITES = { decouvrir: "Chercher un livre à ajouter", collection: "Chercher dans la bibliothèque", liste: "Chercher dans la bibliothèque", "": "Chercher un titre, un auteur, une série" };
 export const cherchePour = () => PARTIES[S.ecran?.vue] === "decouvrir" ? "recherche" : "chez";
 let coquille = null, compteur = 0;

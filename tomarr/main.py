@@ -5,6 +5,7 @@ import hashlib
 import json
 import logging
 import mimetypes
+import os
 import re
 import secrets
 import sys
@@ -18,7 +19,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, comptes, connus, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, reponses, souhaits, sources, suivi
+from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, comptes, connus, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, reponses, souhaits, sources, suivi
 from .comptes import connecte
 from .texte import FORMATS, GENRES, numero_fichier, est_chapitre
 
@@ -151,6 +152,7 @@ async def vie(app):
     anyio.to_thread.current_default_thread_limiter().total_tokens = 120
     base.cx()
     migrer()
+    installation.relier()
     asyncio.get_running_loop().run_in_executor(None, connus.charger)
     connaitre = asyncio.create_task(asyncio.to_thread(fonds.vedettes))
     connaitre.add_done_callback(lambda t: t.cancelled() or t.exception())
@@ -239,7 +241,7 @@ app.add_middleware(Compresser)
 app.add_middleware(Peser)
 
 
-for r in (personnes.routes, souhaits.routes, livres.routes, identite.routes, grimoire.routes, liseuses.routes, opds.routes, liens.routes, apports.routes):
+for r in (personnes.routes, souhaits.routes, livres.routes, identite.routes, grimoire.routes, liseuses.routes, opds.routes, liens.routes, apports.routes, installation.routes):
     app.include_router(r)
 
 
@@ -250,7 +252,8 @@ def _lecture(req):
     if g.get("lecture") or not grimmory.actif():
         return g.get("lecture") or ""
     hote, u = req.url.hostname or "", urlsplit(g["url"])
-    return f"http://{hote}:{u.port or 80}" if re.fullmatch(r"[\d.]+|[^.]+", hote) else ""
+    port = os.environ.get("TOMARR_GRIMMORY_PORT") if g["url"] == installation.adresse_grimmory() else None  # le port du serveur n'est pas toujours celui du conteneur
+    return f"http://{hote}:{port or u.port or 80}" if re.fullmatch(r"[\d.]+|[^.]+", hote) else ""
 
 
 @app.get("/api/etat")
@@ -261,7 +264,7 @@ async def etat(req: Request):
     if u:
         comptes.courant.set(u)
         r.update(moi=personnes.carte(u), photos=personnes.photos(u), ordre=parcourir.habitudes(), masquer=u["prefs"]["masquer"], theme=u["prefs"]["theme"], indexeurs=bool(base.lire("indexeurs")), qbit=bool(base.lire("qbit").get("url")),
-                 grimmory=grimmory.actif() and base.lire("grimmory")["auto"], lecture=_lecture(req) if u["niveau"] >= 3 else "")
+                 grimmory=grimmory.actif() and base.lire("grimmory")["auto"], lecture=_lecture(req) if u["niveau"] >= 3 else "", accueillir=u["niveau"] >= 3 and bool(base.lire("accueillir", False)))
     return r
 
 

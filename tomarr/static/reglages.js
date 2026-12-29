@@ -12,7 +12,7 @@ const choix = (nom, options, valeur, f) => { const s = h("select", { class: "cha
 const avec = (l, v, dire_) => l.some(x => x[0] === v) ? l : [...l, [v, dire_(v)]].sort((a, b) => a[0] - b[0]);
 
 /* ---------- ce que Tomarr prend ---------- */
-const DEPARTS = [["equilibre", "Équilibré", "La meilleure version française, sans se poser de question"], ["beau", "Belle qualité", "Les scans les plus fins, même s'ils sont lourds"], ["leger", "Léger", "Des fichiers légers, avec au moins deux sources"], ["main", "Je choisis", "Tomarr propose, rien ne part sans ton accord"]];
+export const DEPARTS = [["equilibre", "Équilibré", "La meilleure version, sans se poser de question"], ["beau", "Belle qualité", "Les scans les plus fins, même s'ils sont lourds"], ["leger", "Léger", "Des fichiers légers, avec au moins deux sources"], ["main", "Je choisis", "Tomarr propose, rien ne part sans ton accord"]];
 const TAILLES = [[0, "Pas de limite"], [50, "50 Mo"], [100, "100 Mo"], [200, "200 Mo"], [500, "500 Mo"], [1000, "1 Go"], [2000, "2 Go"]], MINIS = [[0, "Pas de minimum"], [1, "1 Mo"], [5, "5 Mo"], [10, "10 Mo"], [30, "30 Mo"], [60, "60 Mo"]];
 const EFFETS = [["exiger", "Obligatoire"], ["preferer", "Préféré"], ["eviter", "À éviter"], ["refuser", "Interdit"]], FORMATS = { dessin: ["cbz", "cbr", "epub", "pdf"], livre: ["epub", "azw3", "mobi", "pdf"], audio: ["m4b", "mp3"] };
 const groupeDe = g => g === "audio" ? "audio" : g === "livre" ? "livre" : "dessin";
@@ -99,7 +99,7 @@ function pageRanger(r, zone, bibs) {
 }
 
 /* ---------- les branchements ---------- */
-function reglerQbit(r, fini) {
+export function reglerQbit(r, fini) {
   const q = r.qbit, [qu, lqu] = champ("Adresse", q.url, { placeholder: "http://192.168.1.10:8080", inputmode: "url" }), [qi, lqi] = champ("Utilisateur", q.utilisateur), [qm, lqm] = champ("Mot de passe", q.mdp, { type: "password", autocomplete: "new-password" }), [qc, lqc] = champ("Catégorie", q.categorie);
   const [cd, lcd] = champ("Dossier vu par qBittorrent", r.chemins[0]?.distant, { placeholder: "Vide si Tomarr voit le même" }), [cl, lcl] = champ("Le même vu par Tomarr", r.chemins[0]?.local);
   formulaire("qBittorrent", "Les mêmes identifiants que pour ouvrir son interface.", [lqu, lqc, lqi, lqm, lcd, lcl], async dit => {
@@ -111,7 +111,7 @@ function reglerQbit(r, fini) {
     return `Connecté à qBittorrent ${t.version}`;
   });
 }
-function reglerGrimmory(r, fini) {
+export function reglerGrimmory(r, fini) {
   const g = r.grimmory, [gu, lgu] = champ("Adresse", g.url || `http://${location.hostname}:6060`, { placeholder: "http://192.168.1.10:6060", inputmode: "url", large: true }), [gi, lgi] = champ("Utilisateur", g.utilisateur), [gm, lgm] = champ("Mot de passe", g.mdp, { type: "password", autocomplete: "new-password" });
   const [gl, lgl] = champ("Son adresse dans ton navigateur", g.lecture || "", { placeholder: "https://grimmory.exemple.fr", inputmode: "url", large: true }, "Pour les liens « Ouvrir dans Grimmory ». Tes amis n'en ont pas besoin, ils lisent dans Tomarr.");
   formulaire("Grimmory", "Tomarr y range ce qu'il télécharge, sait ce que tu as déjà, et y garde la progression de chacun. Il lui faut un compte administrateur.", [lgu, lgi, lgm, lgl], async dit => {
@@ -179,7 +179,7 @@ async function vueReglages(e) {
   const etat = (b, v, c, t) => { v.voyant.className = "voyant " + c; b.dire(t, c === "ko" ? "ko" : ""); };
   const voirQbit = () => r.qbit.url ? api("tester/qbit", "POST", r.qbit).then(t => etat(qb, eq, t.visible === false ? "ko" : "ok", t.visible === false ? "Dossier introuvable" : "Connecté")).catch(x => etat(qb, eq, "ko", majuscule(x.message))) : etat(qb, eq, "", "À relier");
   const voirGrimmory = () => r.grimmory.url && r.grimmory.mdp ? api("tester/grimmory", "POST", { ...r.grimmory, doux: true }).then(t => { etat(gr, eg, t.manque.length ? "ko" : "ok", t.manque.length ? "Droits insuffisants" : `Relié, ${pluriel(r.bibliotheque, "livre")}`); return t.bibliotheques; }).catch(x => { etat(gr, eg, "ko", majuscule(x.message)); return []; }) : (etat(gr, eg, "", "À relier"), Promise.resolve([]));
-  menu.replaceChildren(groupe(null, PARTIES.map(p => portes[p[0]])), groupe("Connexions", qb, gr), groupe("La maison", porteVers("personnes", "Personnes", "Inviter des amis, donner un rôle", () => aller({ vue: "personnes" }))));
+  menu.replaceChildren(groupe(null, PARTIES.map(p => portes[p[0]])), groupe("Connexions", qb, gr), groupe("La maison", porteVers("personnes", "Personnes", "Inviter des amis, donner un rôle", () => aller({ vue: "personnes" })), porteVers("porte", "Premiers pas", "Revoir l'installation, étape par étape", () => aller({ vue: "premiers-pas" }))));
   const bibs = voirGrimmory(); voirQbit();
   api("sources").then(l => {
     const sites = l.flatMap(s => s.sites.filter(i => SIMPLES.includes(s.type) ? !s.coupee : i.actif)), ko = sites.filter(i => i.sante && !i.sante.ok), panne = l.find(s => s.erreur);

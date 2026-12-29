@@ -227,7 +227,7 @@ function vueAccueil() {
   S.genre = "tout";
   const reprendre = aReprendre(), conseils = choisis(), derniers = derniersAjouts(), liste = maListe(), bloc = tableau(), entree = seuil(), decider = h("div", { class: "a-decider", hidden: true }), appel = h("div", {}), manque = aCompleter(), dates = bientot(), rang = S.etat.ordre || [], rangees = GENRES.slice(1).sort((a, b) => rang.indexOf(a[0]) - rang.indexOf(b[0])).map(rangee);
   const relie = S.etat.indexeurs && S.etat.qbit;
-  if (!relie && admin()) appel.append(h("div", { class: "appel" }, h("p", {}, "Pour télécharger, relie Tomarr à " + (!S.etat.indexeurs && !S.etat.qbit ? "tes sources et à qBittorrent." : !S.etat.indexeurs ? "tes sources." : "qBittorrent.")), h("button", { type: "button", class: "bouton", onclick: () => aller({ vue: "reglages", partie: S.etat.indexeurs ? undefined : "sources" }) }, "Ouvrir les réglages")));
+  if (!relie && admin()) appel.append(h("div", { class: "appel" }, h("p", {}, "Pour télécharger, relie Tomarr à " + (!S.etat.indexeurs && !S.etat.qbit ? "tes sources et à qBittorrent." : !S.etat.indexeurs ? "tes sources." : "qBittorrent.")), h("button", { type: "button", class: "bouton", onclick: () => aller({ vue: "premiers-pas" }) }, "Terminer l'installation")));
   cadre("accueil", h("div", { class: "page" }, entree, appel, reprendre, conseils, derniers, decider, liste, dates, rangees[0], modere() && manque, ...rangees.slice(1))); couleur(null);
   S.ecran.maj = async neuf => {
     const chez = Promise.all([lireCollection(neuf), lireLectures().catch(() => null)]).then(([c]) => c); chez.then(c => fixe(() => { manque.maj(c); liste.maj(c); })).catch(() => {});

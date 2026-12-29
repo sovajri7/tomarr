@@ -1,4 +1,4 @@
-import { S, GENRES, racine, h, api, afficher, quitter, demonter, annoncer, masquer, teinte, fichier, majuscule, poserTete } from "./outils.js";
+import { S, GENRES, racine, h, api, afficher, quitter, demonter, annoncer, masquer, teinte, fichier, majuscule, poserTete, aller } from "./outils.js";
 import "./accueil.js";
 import "./recherche.js";
 import "./fiche.js";
@@ -14,6 +14,7 @@ import "./compte.js";
 import "./liseuses.js";
 import "./lien.js";
 import "./deposer.js";
+import "./premiers.js";
 import { horsLigne, verifierHors } from "./hors.js";
 import { suivre, arreter } from "./telechargements.js";
 import { oublierBiblio } from "./biblio.js";
@@ -71,7 +72,7 @@ async function demarrer() {
   arreter(); oublierBiblio(); oublierRayons(); oublierCalendrier(); S.fermerLecture?.(); S.jeton = -1; demonter(); document.querySelectorAll("dialog").forEach(d => d.close());
   let hors = false; try { const tot = window.tomarrEtat; window.tomarrEtat = null; const r = await tot || await fetch("/api/etat"); S.etat = await r.json(); hors = r.headers.get("X-Hors") === "1"; } catch { return racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, h("h1", {}, "Tomarr"), h("p", {}, "Le serveur ne répond pas. Recharge la page dans un instant.")))); }
   const invite = /^#\/invitation\/([\w-]{20,})$/.exec(location.hash);
-  if (S.etat.connecte && !invite) { masquer(S.etat.masquer); teinte(S.etat.theme); horsLigne(hors); verifierHors(); suivre(); return afficher(history.state || selonAdresse()); }
+  if (S.etat.connecte && !invite) { masquer(S.etat.masquer); teinte(S.etat.theme); horsLigne(hors); verifierHors(); suivre(); return S.etat.accueillir ? aller({ vue: "premiers-pas" }, true) : afficher(history.state || selonAdresse()); }
   S.taire?.();
   if (invite) return parInvitation(invite[1]);
   const neuf = !S.etat.initialise, nom = S.etat.seul && !neuf ? null : nomDe(), mdp = motDePasse(neuf ? "Choisis un mot de passe" : "Mot de passe", neuf);

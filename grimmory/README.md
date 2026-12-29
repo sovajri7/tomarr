@@ -23,7 +23,7 @@ Si ton fichier compose fixe lui-même `JAVA_TOOL_OPTIONS`, ajoute à la fin de c
 
 ## Quand Grimmory se met à jour
 
-Relance la même construction : elle part de la dernière version de Grimmory. Au démarrage, le module regarde ce qui a changé et le dit dans le journal du conteneur (`docker logs grimmory`, lignes `[ouverture-rapide]`) :
+Relance la même construction : elle part de la dernière version de Grimmory. Au démarrage, le module regarde ce qui a changé et le dit dans le journal du conteneur (`docker logs tomarr-grimmory`, lignes `[ouverture-rapide]`) :
 
 * rien n'a changé dans les parties qu'il accélère : il est actif ;
 * elles ont trop changé : il n'y touche pas, et Grimmory marche avec son code d'origine.
