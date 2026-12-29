@@ -436,6 +436,17 @@ def _a_verifier(voulu, titre, v, auteur_vu):
     return None
 
 
+def parlants(s):
+    """Les mots d'un titre qui le font reconnaître : ni article, ni lettre seule. « A à L » n'en a aucun."""
+    return [m for m in mots(s) if len(m) > 2 and m not in VIDES and m not in TECHNIQUES]
+
+
+def _d_affilee(noms, titre):
+    """Les mots d'un de ces noms se suivent-ils quelque part dans le titre ?"""
+    t = norm(titre).split()
+    return any((r := mots(n)) and any(_fenetre(t, i, r, {}) for i in range(len(t))) for n in noms if n)
+
+
 def _jusqu_au_numero(l):
     """Ce qui précède le premier numéro, la première année ou le premier mot technique."""
     r = []
@@ -483,12 +494,14 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
     connus = set(mots(ref, True)) | set(mots(voulu.get("titre") or "", True)) | TECHNIQUES | VIDES
     for a in [*(voulu.get("auteurs") or []), *(voulu.get("alias") or [] if genre == "webtoon" else [])]:
         connus |= set(mots(a, True))
+    if voulu.get("serie_livre"):
+        connus |= set(mots(voulu["serie_livre"], True))
     if not serie:
         connus |= HABILLAGE  # « édition de poche », « illustrée » : pour un livre seul, c'est le même livre
     en_trop = [m for m in norm(titre).split() if m not in connus and not re.fullmatch(r"(?:[a-z]?|chp?|chap|tomes?|vol|eps?)\d+[a-z]?", m)]
     note -= min(4, len(en_trop)) * 4
     st = voulu.get("sous_titre") or ""
-    st_vu = bool(mots(st)) and couverture(st, titre) == 1
+    st_vu = bool(parlants(st)) and couverture(st, titre) == 1
     plage0 = v["tomes"]
     if RE_FANZINE.match(brut):
         ok = False  # « (C83) [TEX-MEX] R of Black Lagoon » : un fanzine vendu au Comiket, pas la série
@@ -501,6 +514,13 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
         ok = False
     elif serie and genre in DESSINES and en_trop and not auteur_vu and v["formats"] and not set(v["formats"]) & {"cbz", "cbr", "cb7", "pdf", "zip", "rar"} and (not plage0 or (m := RE_SIGNE.search(brut)) and not set(mots(m[1], True)) & connus):
         ok, note = False, note - 30  # « Instinct (L'Intégrale) - Mary Matthews (epub) », « Dr. Stone (T1 à T5) - Alicia Nichols [epub] » : des romans du même nom
+    if ok and not serie and not auteur_vu:
+        if voulu.get("tome_livre") is not None:  # le titre d'un tome, cherché seul : « Pistolets et revolvers » peut être le livre de n'importe qui
+            sur = couverture(voulu.get("serie_livre") or "", titre) == 1 or len(parlants(ref)) > 2
+        else:
+            sur = bool(parlants(ref))  # « A à L » se lit dans « Jusqu'à l'aube »
+        if not sur or not _d_affilee([ref, principal], titre):
+            ok, note = False, note - 30
     if auteur_vu:
         note += 10
 

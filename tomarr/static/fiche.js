@@ -22,7 +22,7 @@ async function vueFiche(e) {
     const src = t?.image || o.image, toutes = [t?.image, t?.secours, o.image];
     if (face.src !== src || !face.firstChild) { face.src = src; face.replaceChildren(image(toutes, t ? `${o.serie} ${num(numero)}` : o.titre, true, "grande", o.auteurs[0])); }
     face.querySelector(".obi")?.remove(); const b = t ? (t.possede ? bande({ complet: true, possede: 1 }) : t.depose ? bande({ complet: true, depose: 1 }) : t.demande ? bande({ demande: {} }) : null) : bande(o); if (b) face.append(b);
-    const faits = [NOMS[o.genre], o.etat, t?.annee || o.annee, t?.editeur || o.editeur, (t?.pages || o.pages) && `${t?.pages || o.pages} pages`, duree(o.duree), o.lecteurs?.length && "lu par " + o.lecteurs.slice(0, 2).join(" et "), o.note && o.avis > 4 && `noté ${num(o.note)} sur 5 par ${o.avis.toLocaleString("fr-FR")} auditeurs`, (t ? t.isbn13 : o.isbn13) && "ISBN " + (t ? t.isbn13 : o.isbn13)].filter(Boolean);
+    const faits = [NOMS[o.genre], o.etat, t?.annee || o.annee, t?.editeur || o.editeur, (t?.pages || o.pages) && pluriel(t?.pages || o.pages, "page"), duree(o.duree), o.lecteurs?.length && "lu par " + o.lecteurs.slice(0, 2).join(" et "), o.note && o.avis > 4 && `noté ${num(o.note)} sur 5 par ${o.avis.toLocaleString("fr-FR")} auditeurs`, (t ? t.isbn13 : o.isbn13) && "ISBN " + (t ? t.isbn13 : o.isbn13)].filter(Boolean);
     const texte = t?.resume || o.resume || "";
     const resume = h("p", { class: "resume court" }, texte);
     const plus = h("button", { type: "button", class: "lien", hidden: true, onclick: () => { resume.classList.toggle("court"); plus.textContent = resume.classList.contains("court") ? "Lire la suite" : "Réduire"; } }, "Lire la suite");

@@ -83,6 +83,34 @@ def isbn13(s):
     return None
 
 
+def _isbn10_juste(s):
+    return bool(re.fullmatch(r"\d{9}[\dX]", s)) and sum((10 - n) * (10 if c == "X" else int(c)) for n, c in enumerate(s)) % 11 == 0
+
+
+RE_ISBN_DIT = re.compile(r"^\W*(?:isbn|ean|gtin|code[- ]barres?)?(?:[- ]?1[03](?=\W))?\W*([\dXx][\d\s.\-‐‑–]{7,22}[\dXx])\W*$", re.I)
+RE_FICHES = ((re.compile(r"(?:anilist\.co/manga/|^anilist\s*[: ]\s*)(\d{1,9})\b", re.I), "anilist"), (re.compile(r"books\.apple\.com/.*?\bid(\d{5,14})\b", re.I), "apple"),
+             (re.compile(r"(?:audible\.[a-z.]+/.*?|amazon\.[a-z.]+/.*?(?:dp|gp/product|product)/|^(?:asin\s*[: ]\s*)?)\b(B0[0-9A-Z]{8})\b", re.I), "asin"))
+
+
+def identifiant(q):
+    """(sorte, numéro) quand on cherche un livre par son numéro : ISBN à 10 ou 13 chiffres, avec ou sans tirets, code Audible, ou l'adresse d'une fiche chez un libraire. Sinon None."""
+    q = (q or "").strip()
+    for motif, sorte in RE_FICHES:
+        if m := motif.search(q):
+            return sorte, m[1].upper()
+    if m := RE_ISBN_DIT.match(q):
+        n = re.sub(r"[^\dX]", "", m[1].upper())
+        if len(n) == 13 and n[:3] in ("978", "979") or len(n) == 10 and _isbn10_juste(n):
+            return "isbn", isbn13(n) or ""
+        return None
+    if re.match(r"https?://", q, re.I):  # la page d'une librairie : le numéro du livre est presque toujours dans son adresse
+        if i := next((i for x in re.findall(r"(?<!\d)97[89]\d{10}(?!\d)", q) if (i := isbn13(x))), None):
+            return "isbn", i
+        if (m := re.search(r"amazon\.[a-z.]+/.*?(?:dp|gp/product|product)/(\d{9}[\dX])\b", q, re.I)) and _isbn10_juste(m[1].upper()):
+            return "isbn", isbn13(m[1])
+    return None
+
+
 def isbn10(i):
     if not i or not i.startswith("978"):
         return None
@@ -828,8 +856,12 @@ async def chercher(q, genre="tout"):
     """Rend l'état de la recherche chaque fois qu'un catalogue répond : le plus lent ne retient plus les autres."""
     q = re.sub(r"\s+", " ", q).strip()
     num, qs = None, q
-    if (i := isbn13(q)) and len(re.sub(r"\D", "", q)) >= 9:
-        yield {**await _par_isbn(i), "reste": 0}
+    if ident := identifiant(q):
+        async for r in _chercher_numero(*ident):
+            yield r
+        return
+    if re.fullmatch(r"[\d\s-]{8,}[xX]?", q) and len(re.sub(r"\D", "", q)) > 6:  # un ISBN que l'on est en train de taper
+        yield {"rayons": {}, "numero": None, "pannes": [], "reste": 0, "identifiant": "isbn", "court": True}
         return
     if m := RE_NUM_REQUETE.search(q):
         if mots(q[:m.start()]):
@@ -1007,17 +1039,92 @@ def _assembler(qs, num, genre, rep, fini):
     return r
 
 
-async def _par_isbn(i):
+async def _isbn_bnf(i):
     total, l = await _sru(f'bib.isbn any "{i}"', 1, 5)
-    r = []
     for f in l[:1]:
         aut = [" ".join(reversed(a.split(", "))) for a in f["auteurs"][:2]]
-        r.append(oeuvre(id="bnf:" + i, source="BnF", serie=f["serie"], numero=f["numero"], titre=f["titre"] or f"{f['serie']} - Tome {f['numero']}",
-                        auteurs=aut, annee=f["annee"], editeur=f["editeur"], resume=f["resume"], isbn13=i, pages=f["pages"], image=image_isbn(i)))
-    if not r:  # inconnu de la BnF : sans doute une édition étrangère
-        try:
-            j = await _json("https://itunes.apple.com/lookup", params={"isbn": i, "country": "fr", "lang": "fr_fr"})
-            r = [o for x in j["results"] if x.get("trackName") and adultes.visible(o := _apple(x))]
-        except httpx.HTTPError:
-            pass
-    return {"rayons": {"livre": r} if r else {}, "numero": None, "pannes": []}
+        return oeuvre(id="bnf:" + i, source="BnF", genre="bd" if f["bd"] else "livre", serie=f["serie"], numero=f["numero"], titre=f["titre"] or (f"{f['serie']} - Tome {f['numero']}" if f["numero"] is not None else f["serie"] or ""),
+                      auteurs=aut, annee=f["annee"], editeur=f["editeur"], resume=f["resume"], isbn13=i, pages=f["pages"], image=image_isbn(i), langue={"fre": "fr", "eng": "en", None: "fr"}.get(f["langue"], "autre"))
+    return None
+
+
+async def _isbn_apple(i):
+    j = await _json("https://itunes.apple.com/lookup", params={"isbn": i, "country": "fr", "lang": "fr_fr"})
+    return next((o for x in j["results"] if x.get("trackName") and adultes.visible(o := _apple(x))), None)
+
+
+async def _isbn_ailleurs(i):
+    """Une édition étrangère, que ni la BnF ni Apple France ne connaissent."""
+    j = await _json("https://openlibrary.org/search.json", params={"isbn": i, "limit": 1, "fields": "key,title,author_name,first_publish_year,cover_i,language"})
+    for d in (j.get("docs") or [])[:1]:
+        if d.get("title"):
+            return oeuvre(id="isbn:" + i, source="Open Library", titre=d["title"], auteurs=(d.get("author_name") or [])[:3], annee=d.get("first_publish_year"), isbn13=i,
+                          image=f"https://covers.openlibrary.org/b/id/{d['cover_i']}-L.jpg" if d.get("cover_i") else image_isbn(i), langue="fr" if (d.get("language") or ["eng"]) == ["fre"] else "en")
+    return None
+
+
+async def _sans_panne(t, delai=12):
+    """Ce que répond ce catalogue, ou rien : (réponse, en panne)."""
+    try:
+        return await asyncio.wait_for(t, delai), False
+    except (httpx.HTTPError, ElementTree.ParseError, TimeoutError, ValueError, KeyError, TypeError):
+        return None, True
+
+
+def _dans_sa_serie(o, rayons):
+    """La fiche complète de l'œuvre dont ce numéro désigne un volume : le bon genre, la série entière, la bonne couverture."""
+    noms = {cle_serie(n) for n in (o["serie"], None if o["serie"] else o["titre"], None if o["serie"] else re.split(r"\s*[:(]|\s-\s", o["titre"])[0]) if n}
+    for l in rayons.values():
+        for x in l:
+            if x["genre"] != "audio" and noms & {cle_serie(n) for n in [x["serie"] or x["titre"], x["titre"], *x["alias"]] if n} and _memes_auteurs(o, x) and (x["est_serie"] or not o["serie"] or o["numero"] is None):
+                return x
+    return None
+
+
+async def _chercher_numero(sorte, i):
+    """L'état de la recherche d'un livre par son numéro : d'abord le livre, puis la même œuvre avec toute sa série."""
+    dire = lambda o, reste, pannes=(), numero=None: {"rayons": {o["genre"]: [o]} if o and adultes.visible(o) else {}, "numero": numero, "pannes": list(pannes), "reste": reste, "identifiant": sorte}
+    if sorte == "isbn" and not i:
+        yield {**dire(None, 0), "faux": True}  # un chiffre de travers : le dernier sert de contrôle
+        return
+    if sorte != "isbn":
+        async def lire():
+            if sorte == "anilist":
+                j = await _json("https://graphql.anilist.co", methode="POST", json={"query": f"query($i:Int){{Media(id:$i,type:MANGA){{{_CHAMPS}}}}}", "variables": {"i": int(i)}})
+                return next(iter(_series([j["data"]["Media"]])), None)
+            if sorte == "asin":
+                j = await _json(f"https://api.audible.fr/1.0/catalog/products/{i}", params={"response_groups": "contributors,media,product_attrs,product_desc,product_extended_attrs,series,rating", "image_sizes": "500"})
+                return _audible(j["product"]) if (j.get("product") or {}).get("title") else None
+            j = await _json("https://itunes.apple.com/lookup", params={"id": i, "country": "fr", "lang": "fr_fr"})
+            return next((_apple(x) for x in j["results"] if x.get("trackName")), None)
+        o, panne = await _sans_panne(lire())
+        yield dire(o, 0, ["catalogue"] if panne else ())
+        return
+    # les trois ensemble : la BnF connaît tout mais met parfois vingt secondes, les deux autres répondent aussitôt
+    taches = {"bnf": asyncio.create_task(_sans_panne(_isbn_bnf(i), 22)), "apple": asyncio.create_task(_sans_panne(_isbn_apple(i))), "ailleurs": asyncio.create_task(_sans_panne(_isbn_ailleurs(i)))}
+    o, restent = None, set(taches.values())
+    try:
+        while restent:
+            _, restent = await asyncio.wait(restent, return_when=asyncio.FIRST_COMPLETED)
+            r = {n: t.result()[0] for n, t in taches.items() if t.done()}
+            if x := r.get("bnf") or r.get("apple") or r.get("ailleurs"):
+                if not o or x["source"] != o["source"]:
+                    o = x
+                    yield dire(o, 1, numero=o["numero"])
+                if o["source"] != "Open Library":  # une édition française bien décrite : inutile d'attendre les autres
+                    break
+    finally:
+        for t in taches.values():
+            t.cancel()
+    if not o:
+        yield dire(None, 0, ["catalogue"] if taches["bnf"].result()[1] else ())
+        return
+    entier = None
+    with contextlib.suppress(TimeoutError):
+        async with asyncio.timeout(15):
+            async for r in chercher(" ".join([o["serie"] or o["titre"], *([] if o["serie"] else [n.split()[-1] for n in o["auteurs"][:1] if n.split()])])):
+                if entier := _dans_sa_serie(o, r["rayons"]):
+                    break
+    if entier and not entier["est_serie"]:  # la même œuvre, dans l'édition de ce numéro
+        entier = {**entier, "isbn13": i, "image": entier["image"] or o["image"]}
+    yield dire(entier or o, 0, numero=o["numero"])

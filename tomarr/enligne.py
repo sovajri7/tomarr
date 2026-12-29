@@ -178,25 +178,47 @@ async def _chapitres(client, ident, langue, x):
             n = None
         if n is not None:
             par.setdefault(int(n) if n == int(n) else n, []).append(c)
+    par = _sans_annonces(par)
     r = []
     for n in sorted(par):
         c = max(par[n], key=lambda c: (combien[c["equipe"]], c["attributes"].get("publishAt") or ""))
-        r.append({"n": n, "tome": c["attributes"].get("volume"), "titre": c["attributes"].get("title") or "", "url": f"https://mangadex.org/chapter/{c['id']}", "credit": f"MangaDex, {c['equipe']}", "quand": c["attributes"].get("publishAt")})
+        r.append({"n": n, "tome": c["attributes"].get("volume"), "titre": c["attributes"].get("title") or "", "url": f"https://mangadex.org/chapter/{c['id']}", "credit": f"MangaDex, {c['equipe']}", "quand": c["attributes"].get("publishAt"), "pages": c["attributes"].get("pages") or 0})
     return r
+
+
+def _sans_annonces(par):
+    """« Fin des publications sur MangaDex » : une équipe qui s'en va poste une image à la place d'un chapitre. Une série faite de planches uniques, elle, reste entière."""
+    pages = sorted(max(c["attributes"]["pages"] for c in l) for l in par.values())
+    if len(pages) > 2 and pages[len(pages) // 2] < 5:
+        return par
+    return {n: bons for n, l in par.items() if (bons := [c for c in l if c["attributes"]["pages"] > 3])}
+
+
+async def _clos(client, ident, t, tomes, dernier):
+    """Le dernier tome connu est-il complet ? Oui quand un chapitre le suit, quand la série est finie, ou quand il en a autant que les autres."""
+    if max(tomes[t]) < dernier:
+        return True
+    autres = sorted(len(ns) for u, ns in tomes.items() if u != t)
+    if len(autres) > 1 and len(tomes[t]) >= autres[len(autres) // 2]:
+        return True
+    return (await _api(client, f"/manga/{ident}"))["data"]["attributes"].get("status") in ("completed", "cancelled")
 
 
 async def _tomes(client, ident, chapitres):
     """{tome: [chapitres]} : seulement les tomes dont aucun chapitre ne manque, d'après ce que MangaDex connaît dans toutes les langues."""
     v = (await _api(client, f"/manga/{ident}/aggregate")).get("volumes") or {}
+    v = v if isinstance(v, dict) else {}
     ici = {c["n"]: c for c in chapitres}
+    nums = lambda x: {float(c) for c in (x["chapters"] if isinstance(x["chapters"], dict) else {}) if re.fullmatch(r"\d+(?:\.\d+)?", c)}
+    v = {int(t) if re.fullmatch(r"\d{1,3}", t) else t: x for t, x in v.items()}
+    tous = {t: p for t, x in v.items() if isinstance(t, int) and (p := {n for n in nums(x) if n == int(n)})}
+    dernier = max((n for x in v.values() for n in nums(x)), default=0)
     entiers = {}
-    for t, x in v.items() if isinstance(v, dict) else ():
-        if not re.fullmatch(r"\d{1,3}", t):
-            continue
-        ns = {float(c) for c in (x["chapters"] if isinstance(x["chapters"], dict) else {}) if re.fullmatch(r"\d+(?:\.\d+)?", c)}
-        pleins = {n for n in ns if n == int(n)}  # un bonus « 15.5 » qui manque n'empêche pas de lire le tome
-        if pleins and pleins <= set(ici) and max(pleins) - min(pleins) + 1 == len(pleins):
-            entiers[int(t)] = [ici[n] for n in sorted(ns) if n in ici]
+    for t, pleins in tous.items():  # un bonus « 15.5 » qui manque n'empêche pas de lire le tome
+        if pleins <= set(ici) and max(pleins) - min(pleins) + 1 == len(pleins):
+            l = [ici[n] for n in sorted(nums(v[t])) if n in ici]
+            if sum(c["pages"] for c in l) >= 40 and await _clos(client, ident, t, tous, dernier):
+                entiers[t] = l
     return {t: entiers[t] for t in sorted(entiers)}
 
 

@@ -8,7 +8,7 @@ import time
 
 from . import auteurs as fiches_auteurs
 from . import avoir, base, bibliotheque, indexeurs, qbit, regles, sources, suivi
-from .texte import DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, autre_serie, cle_serie, contient, couverture, groupe, mots, norm, numero_fichier, rang_format
+from .texte import DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, autre_serie, cle_serie, contient, couverture, groupe, mots, norm, numero_fichier, parlants, rang_format
 
 journal = logging.getLogger("tomarr")
 H, JOUR = 3600, 86400
@@ -312,6 +312,32 @@ def refuser_version(i, s):
             toucher(i)
 
 
+def reprendre(o, n, i, s):
+    """Un livre rangé à tort : sa version est refusée, et le vrai est cherché de nouveau. Rend faux quand ce tome n'existe pas encore : il n'y a rien à chercher."""
+    n = int(n) if n is not None and n == int(n) else n
+    with base.ensemble():
+        d = lire(i) if i else None
+        if not d:
+            i = creer(o, "liste" if o["est_serie"] and n is not None else "tout", [n] if o["est_serie"] and n is not None else ())
+            d = lire(i)
+        seul = not d["oeuvre"]["est_serie"] or d["oeuvre"]["genre"] == "audio"
+        connus = [t["numero"] for t in d["tomes"] if t["numero"] is not None]
+        k = {"propose": [], "vus": [], "prochain": 0, "message": "", "essais": 0}
+        if s:
+            k["refus"] = list(dict.fromkeys([*d["refus"], s]))[-600:]
+        existe = seul or n is None or not connus or n in connus
+        if seul:
+            k["voulus"] = [None]
+        elif n is not None and existe:
+            k["voulus"] = sorted({*d["voulus"], n}, key=lambda x: (x is None, x or 0))
+        elif connus:  # un numéro que personne ne vend : les prochains tomes restent à guetter à partir du dernier vrai
+            k["connu"], k["voulus"] = min(d["connu"], max(connus)), [x for x in d["voulus"] if x != n]
+        maj(i, **k)
+        toucher(i)
+    _reveil.set()
+    return existe
+
+
 def sans_anglais():
     """L'anglais vient d'être coupé dans les réglages : ce qui était proposé dans cette langue s'en va."""
     for d in toutes():
@@ -532,7 +558,7 @@ async def prendre(d, v, reste, connu, ouvert, remplace=None):
     if not base.sql("SELECT 1 FROM demandes WHERE id=?", d["id"]):
         return set()  # retirée pendant qu'on cherchait
     await suivi.lancer(c, fichiers, d["priorite"])
-    suivi.ajouter(c["hash"], o, d["tomes"], seul, vv, fichiers, demande=d["id"], attendus=sorted(prevus, key=lambda n: n or 0), signature=signature(v),
+    suivi.ajouter(c["hash"], o, d["tomes"], seul, {**vv, "sur": v.get("sur")}, fichiers, demande=d["id"], attendus=sorted(prevus, key=lambda n: n or 0), signature=signature(v),
                   remplace={"" if n is None else f"{n:g}": f for n, f in (remplace or {}).items() if n in prevus})
     return prevus
 
@@ -603,7 +629,7 @@ async def traiter(i):
 
     async def versions(*a, **k):
         l, pannes = await _versions(*a, **k)
-        return [{**v, "correspond": True, "note": max(v["note"], 80)} if signature(v) in admises else v for v in l if not refusee(v)], pannes
+        return [{**v, "correspond": True, "note": max(v["note"], 80), "sur": True} if signature(v) in admises else v for v in l if not refusee(v)], pannes
     remplacements = [p for p in d["propose"] if p.get("mieux")]  # une autre question, traitée à part
     force = bool(d["propose"] and d["propose"][0].get("ok")) and not remplacements
     jour = time.strftime("%Y-%m-%d")
@@ -691,8 +717,8 @@ async def traiter(i):
                     continue  # un lot trouvé au tome précédent l'apporte déjà
                 x = tomes.get(n) or {}
                 l, _ = await versions(o, n, sous_titre=x.get("titre") or "")
-                if o["genre"] == "livre" and x.get("titre") and not any(acceptable(v, cl, vus) and v["tome"] == "exact" for v in l):
-                    l2, _ = await versions({**o, "est_serie": False, "serie": None, "titre": x["titre"]}, None, tome_livre=n)
+                if o["genre"] == "livre" and parlants(x.get("titre")) and not any(acceptable(v, cl, vus) and v["tome"] == "exact" for v in l):
+                    l2, _ = await versions({**o, "est_serie": False, "serie": None, "titre": x["titre"]}, None, tome_livre=n, serie_livre=o["serie"])
                     l += [{**v, "tomes": [n, n]} for v in l2 if v["correspond"]]
                 reste = await tenter(l if not un_par_un else [v for v in l if len(_etendue(v)) < 2 and not v["integrale"]], reste, n, cl, prendre_seul)
         if un_par_un and reste:

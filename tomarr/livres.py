@@ -46,7 +46,7 @@ def bibliotheque_entiere(req: Request):
     if not (x := memo.get(laisses)):
         c = parcourir.collection()
         livres = [[f["id"], f["titre"], f["serie"] if f["numero"] is not None else "", f["numero"], ", ".join(f["auteurs"][:2]), parcourir.categorie(f), f.get("couv") or 0, f["format"], int(bool(bibliotheque.lire(f))), envies.CODES[f["sorte"]],
-                   classement.ranger(f.get("genres")), *f["avis"], int(parcourir.range_le(f)), int(f["paru"][:4] or 0) if (f.get("paru") or "")[:4].isdigit() else 0, f["langue"], f.get("pages") or 0] for f in bibliotheque.index().get("fiches") or []]
+                   classement.ranger(f.get("genres")), *f["avis"], int(parcourir.range_le(f)), int(f["paru"][:4] or 0) if (f.get("paru") or "")[:4].isdigit() else 0, f["langue"], f.get("pages") or 0, f.get("isbn") or ""] for f in bibliotheque.index().get("fiches") or []]
         b = json.dumps({"rayons": classement.plan(), "livres": livres, "series": c["series"], "pret": c["pret"]}, ensure_ascii=False, separators=(",", ":")).encode()
         x = memo[laisses] = (f'W/"{hashlib.sha1(b).hexdigest()[:20]}"', b, gzip.compress(b, 6))
     h = {"ETag": x[0], "Cache-Control": "private, no-cache", "Vary": "Accept-Encoding"}
@@ -91,7 +91,17 @@ def fiche(i: int):
     return {"id": i, "titre": f["titre"], "serie": f["nom_serie"] if f["numero"] is not None else "", "cle": f["serie"], "numero": f["numero"], "auteurs": f["auteurs"], "genre": parcourir.categorie(f), "dessin": envies.CODES[f["sorte"]], "avis": f["avis"][0],
             "image": parcourir.image(f), "resume": re.sub(r"<[^>]+>", " ", m.get("description") or "").strip(), "editeur": m.get("publisher") or "", "date": m.get("publishedDate") or "", "pages": m.get("pageCount"), "isbn": m.get("isbn13") or "",
             "langue": m.get("language") or f["langue"], "genres": m.get("categories") or [], "voix": m.get("narrator") or "", "format": (f.get("chemin") or "").rsplit(".", 1)[-1].lower()[:5], "poids": f.get("ko"), "lit": g, "statut": etat[0], "part": etat[1], "note": etat[2],
-            "etageres": [t["id"] for t in e["etageres"] if i in t["livres"]]}
+            "etageres": [t["id"] for t in e["etageres"] if i in t["livres"]], "recu": u["niveau"] > comptes.MODERER and bool(_origine(f))}
+
+
+def _origine(f):
+    """Le téléchargement d'où vient ce livre, s'il est arrivé par Tomarr : le dépôt, l'œuvre voulue, la demande et la version prise."""
+    tome = f["numero"] if f["serie"] else None
+    for l in base.sql("SELECT d.nom, t.id, t.demande, t.signature, t.oeuvre, t.hash FROM depots d JOIN telechargements t ON t.id=d.telechargement WHERE d.etat='range'" + (" AND d.numero=?" if tome is not None else "") + " ORDER BY d.maj DESC", *([tome] if tome is not None else [])):
+        o = json.loads(l["oeuvre"])["oeuvre"]
+        if tome is not None and o["est_serie"] and f["serie"] in {cle_serie(n) for n in [o["serie"], o["titre"], *o["alias"]] if n} or tome is None and cle_serie(o["titre"]) in (cle_serie(f["titre"]), f["nom"]):
+            return {**dict(l), "oeuvre": o}
+    return None
 
 
 # ---------- lire ----------
@@ -309,4 +319,15 @@ def supprimer(i: int):
             if d["oeuvre"]["est_serie"] and f["numero"] in d["voulus"] and cle_serie(d["oeuvre"].get("serie") or d["oeuvre"]["titre"]) == f["serie"]:
                 demandes.maj(d["id"], voulus=[n for n in d["voulus"] if n != f["numero"]])
     return {"ok": True}
+
+
+@routes.post("/api/livre/{i}/mauvais")
+def mauvais(i: int):
+    """Ce n'est pas le bon livre : il s'en va, cette version ne reviendra plus, et Tomarr en cherche une autre. Réservé à l'admin."""
+    f = _ouvrir(lecture.fiche, i)
+    if not (t := _origine(f)):
+        raise HTTPException(409, "Ce livre n'est pas arrivé par Tomarr : supprime-le, puis demande-le.")
+    supprimer(i)
+    base.executer("DELETE FROM depots WHERE nom=?", t["nom"])  # il n'est plus acquis
+    return {"cherche": demandes.reprendre(t["oeuvre"], f["numero"], t["demande"], t["signature"])}
 

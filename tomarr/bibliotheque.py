@@ -53,7 +53,7 @@ def fiche(x):
     nom = serie_du_titre(x)
     serie, ext = x["serie"] or nom or "", x["fichier"].rsplit(".", 1)[-1].lower() if "." in x["fichier"] else {"CBX": "cbz"}.get(x["type"], x["type"].lower())
     return {"id": x["id"], "bib": x.get("bib_id"), "lieu": x.get("bib"), "dessin": est_dessin(x), "sorte": famille(x), "serie": cle_serie(serie), "nom_serie": serie, "nom": cle_serie(nom or ""), "numero": numero(x), "titre": x["titre"], "auteurs": x["auteurs"], "langue": x["langue"], "format": JUMEAUX.get(ext, ext),
-            "couv": x.get("couv") or "", **{k: x.get(k) for k in ("chemin", "fid", "ko", "type", "ajout", "genres", "pages", "paru")}, "avis": list(x.get("avis") or (0, 0))}
+            "couv": x.get("couv") or "", **{k: x.get(k) for k in ("chemin", "fid", "ko", "type", "ajout", "genres", "pages", "paru", "isbn")}, "avis": list(x.get("avis") or (0, 0))}
 
 
 LISIBLES = {"cbz", "cbr", "cbt", "cbx", "zip", "rar", "7z", "epub", "pdf", "m4b", "mp3", "audiobook", "flac", "opus", "ogg", "aac", "wav"}

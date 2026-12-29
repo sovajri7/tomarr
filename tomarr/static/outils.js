@@ -276,10 +276,17 @@ function peser(i) {
 }
 
 /* ---------- cadre : le menu et la recherche restent, seule la page change ---------- */
-const MENU = [["accueil", "Accueil", "maison"], ["decouvrir", "Découvrir", "boussole"], ["collection", "Bibliothèque", "collection"], ["liste", "Ma liste", "signet"], ["calendrier", "Calendrier", "calendrier"], ["demandes", "Demandes", "demandes"], ["reglages", "Réglages", "reglages"]];
+const MENU = [["accueil", "Accueil", "maison"], ["decouvrir", "Découvrir", "boussole"], ["collection", "Bibliothèque", "collection"], ["liste", "Ma liste", "signet"], ["hors", "Téléchargés", "telecharger"], ["calendrier", "Calendrier", "calendrier"], ["demandes", "Demandes", "demandes"], ["reglages", "Réglages", "reglages"]];
 /* dans quelle partie du menu vit chaque page, et où l'on y cherche */
-const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "collection", liste: "liste", calendrier: "calendrier", demandes: "demandes", reglages: "reglages", personnes: "reglages", "premiers-pas": "reglages", compte: "compte" };
-const INVITES = { decouvrir: "Chercher un livre à ajouter", collection: "Chercher dans la bibliothèque", liste: "Chercher dans la bibliothèque", "": "Chercher un titre, un auteur, une série" };
+const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "hors", liste: "liste", calendrier: "calendrier", demandes: "demandes", reglages: "reglages", personnes: "reglages", "premiers-pas": "reglages", compte: "compte" };
+const INVITES = { decouvrir: "À ajouter : titre, auteur, ISBN", collection: "Dans la bibliothèque : titre, auteur, ISBN", liste: "Dans la bibliothèque : titre, auteur, ISBN", "": "Titre, auteur ou ISBN" };
+/* un ISBN tapé avec ou sans tirets, à dix ou treize chiffres : toujours rendu à treize, ou rien */
+export function isbnDe(q) {
+  if (!/^[\s\w:.-]*$/.test(q) || !/^(?:\s*(?:isbn|ean)[\s:-]*(?:1[03](?=[\s:-])[\s:-]*)?)?[\dxX\s.-]+$/i.test(q)) return "";
+  const n = q.replace(/^\s*(?:isbn|ean)[\s:-]*(?:1[03](?=[\s:-]))?/i, "").toUpperCase().replace(/[^\dX]/g, ""); if (/^97[89]\d{10}$/.test(n)) return n;
+  if (!/^\d{9}[\dX]$/.test(n) || [...n].reduce((s, c, k) => s + (10 - k) * (c === "X" ? 10 : +c), 0) % 11) return "";
+  const c = "978" + n.slice(0, 9); return c + (10 - [...c].reduce((s, x, k) => s + +x * (k % 2 ? 3 : 1), 0) % 10) % 10;
+}
 export const cherchePour = () => PARTIES[S.ecran?.vue] === "decouvrir" ? "recherche" : "chez";
 let coquille = null, compteur = 0;
 const ecrans = new Map();  // les pages quittées : revenir en arrière les retrouve telles quelles
@@ -307,13 +314,14 @@ export function monter() {
   const effacer = h("button", { type: "button", class: "effacer", "aria-label": "Effacer la recherche", hidden: true, onclick: () => { champ.value = ""; champ.dispatchEvent(new Event("input")); champ.focus(); } }, icone("croix"));
   const quete = h("form", { class: "quete", role: "search", onsubmit: e => { e.preventDefault(); S.chercher(champ.value, true); if (matchMedia("(hover:none)").matches) champ.blur(); } }, icone("loupe"), champ, h("kbd", { "aria-hidden": "true" }, "/"), effacer);
   champ.addEventListener("input", () => { effacer.hidden = !champ.value; S.chercher(champ.value); });
-  const porte = ([id, nom, signe]) => h("button", { type: "button", "data-vue": id, title: nom, onclick: () => aller({ vue: id }) }, h("i", {}, typeof signe === "string" ? icone(signe) : signe), h("span", {}, nom), id === "demandes" && h("b", { class: "compte", id: "compte", hidden: true }));
-  const haut = MENU.slice(0, 6).map(porte), bas = [admin() && porte(MENU[6]), porte(["compte", "Compte", pastille(moi().nom)])];
+  const porte = ([id, nom, signe]) => h("button", { type: "button", "data-vue": id, title: nom, onclick: () => aller({ vue: id }) }, h("i", {}, typeof signe === "string" ? icone(signe) : signe), h("span", {}, nom), id === "demandes" && h("b", { class: "compte", id: "compte", hidden: true }), id === "hors" && h("b", { class: "compte en-chemin", hidden: true }));
+  const haut = MENU.slice(0, 7).map(porte), bas = [admin() && porte(MENU[7]), porte(["compte", "Compte", pastille(moi().nom)])];
   const chezMoi = h("button", { type: "button", class: "chez-moi", "aria-label": "Mon compte", onclick: () => aller({ vue: "compte" }) }, pastille(moi().nom));  // au téléphone, en haut à droite
+  const chezLui = h("button", { type: "button", class: "vers-hors", title: "Téléchargements", "aria-label": "Téléchargements", onclick: () => aller({ vue: "hors" }) }, icone("telecharger"), h("b", { class: "compte en-chemin", hidden: true }));  // au téléphone, à côté
   const nav = h("nav", { class: "pages", "aria-label": "Menu" }, haut, h("div", { class: "bas" }, bas));
   const main = h("main", {});
   racine.replaceChildren(h("aside", { class: "menu" }, h("button", { type: "button", class: "marque", "aria-label": "Tomarr, accueil", onclick: () => aller({ vue: "accueil" }) }, h("img", { src: fichier("logo.svg"), alt: "" })), nav),
-    h("div", { class: "toile" }, h("header", { class: "tete" }, quete, chezMoi), main));
+    h("div", { class: "toile" }, h("header", { class: "tete" }, quete, chezLui, chezMoi), main));
   return coquille = { main, champ, quete, nav, effacer };
 }
 export const demonter = () => { coquille = null; ecrans.clear(); };
@@ -321,7 +329,7 @@ export const oublierEcrans = () => ecrans.clear();
 export function situer(vue) {
   const { nav, champ, effacer } = coquille, ici = PARTIES[vue] || "";
   for (const b of nav.querySelectorAll("button")) b.dataset.vue === ici ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
-  nav.classList.toggle("en-reglages", ici === "reglages");
+  nav.classList.toggle("en-reglages", ici === "reglages"); document.querySelector(".vers-hors")?.toggleAttribute("aria-current", ici === "hors");
   champ.placeholder = INVITES[ici] || INVITES[""]; champ.setAttribute("aria-label", champ.placeholder);
   if (!["recherche", "chez"].includes(vue) && document.activeElement !== champ) { champ.value = ""; effacer.hidden = true; }
 }

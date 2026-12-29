@@ -1,13 +1,32 @@
-import { S, GENRES, h, fil, annoncer, majuscule, icone, couleur, cadre, monter, aller, modere } from "./outils.js";
-import { livre, mur } from "./cartes.js";
+import { S, GENRES, h, api, fil, annoncer, majuscule, icone, couleur, cadre, monter, aller, modere, visage, pluriel } from "./outils.js";
+import { livre, mur, attente } from "./cartes.js";
+import { piste, derouler } from "./etal.js";
 import { deuxPortees, trouver, lireBiblio, biblio } from "./biblio.js";
 
 /* ---------- recherche : on tape, ça s'affiche ---------- */
 const NOMS_G = Object.fromEntries(GENRES);
 let coupe = null, minuterie = null;
 
+/* ceux dont c'est le nom : un clic ouvre toute leur œuvre */
+const portraits = new Map();
+export function desAuteurs(l) {
+  if (!l?.length) return null;
+  return h("section", { class: "auteurs-trouves", "aria-label": "Auteurs" }, l.map(a => {
+    const v = h("span", { class: "rond-visage" }, visage(a.image || portraits.get(a.nom), a.nom)), b = h("button", { type: "button", class: "auteur-trouve", onclick: () => aller({ vue: "auteur", nom: a.nom, famille: a.famille, ref: a.ref || undefined, image: a.image || portraits.get(a.nom) || undefined }) }, v, h("span", {}, h("b", {}, a.nom), h("small", {}, a.chez ? `${pluriel(a.chez, "livre")} dans la bibliothèque` : "Toute son œuvre")));
+    if (!a.image && a.chez && !portraits.has(a.nom)) { portraits.set(a.nom, null); api("portrait?nom=" + encodeURIComponent(a.nom)).then(r => { if (r.image) { portraits.set(a.nom, r.image); v.replaceChildren(visage(r.image, a.nom)); } }).catch(() => {}); }
+    return b;
+  }));
+}
+/* son nom est tapé en entier : ses livres sont là tout de suite */
+function lignee(a) {
+  const audio = a.famille === "audio", { p: rang, e: fleches } = piste(audio ? "carres" : ""), voir = () => aller({ vue: "auteur", nom: a.nom, famille: a.famille, ref: a.ref || undefined, image: a.image || portraits.get(a.nom) || undefined });
+  const s = h("section", { class: "rangee", "aria-label": `Les livres de ${a.nom}` }, h("div", { class: "rangee-tete" }, h("h2", {}, h("button", { type: "button", onclick: voir, title: "Tout voir" }, `Les livres ${/^[aeiouàâéèêîïôû]/i.test(a.nom) ? "d'" : "de "}${a.nom}`)), fleches), rang); rang.append(...attente().slice(0, 12)); s.qui = a.nom + a.famille;
+  const u = `auteur?nom=${encodeURIComponent(a.nom)}&famille=${a.famille}&ref=${a.ref || ""}`;
+  api(u).then(r => r.oeuvres.length || audio ? r : api(u + "&page=2")).then(r => r.oeuvres.length ? derouler(rang, r.oeuvres, o => livre(o)) : s.remove()).catch(() => s.remove());
+  return s;
+}
 function page() {  /* tout ce qui appartient à une page de résultats */
-  const p = { place: h("div", { class: "resultats" }), dit: h("p", { class: "sr", role: "status" }), cartes: new Map(), sections: new Map(), q: "", debut: 0 };
+  const p = { place: h("div", { class: "resultats" }), dit: h("p", { class: "sr", role: "status" }), cartes: new Map(), sections: new Map(), q: "", debut: 0, gens: h("div", { class: "gens" }) };
   p.filtres = h("div", { class: "coins", role: "group", "aria-label": "Chercher dans" }, GENRES.map(([id, nom]) => h("button", { type: "button", "data-id": id, onclick: () => changer(p, id) }, id !== "tout" && icone(id), nom)));
   for (const e of ["pointermove", "pointerdown", "focusin"]) p.place.addEventListener(e, x => { if (e !== "pointermove" || x.movementX || x.movementY) p.touche = true; }, { passive: true });
   return p;
@@ -25,12 +44,21 @@ function changer(p, id) {
   if (S.ecran.vue === "recherche") history.replaceState({ ...history.state, genre: id }, "");
   lancer(p, p.q, true);
 }
+const DITS = { isbn: "cet ISBN", asin: "ce code Audible", anilist: "cette fiche AniList", apple: "cette fiche Apple Books" };
 function peindre(p, m) {
+  const gens = m.identifiant ? [] : m.auteurs;
+  if (gens) {
+    const a = !p.vite && gens.find(x => x.exact), signe = JSON.stringify([!!a, gens.map(x => [x.nom, x.image])]);
+    if (signe !== p.signe && (!p.touche || p.gens.firstChild)) { p.signe = signe; if (p.lignee?.qui !== (a ? a.nom + a.famille : "")) p.lignee = a ? lignee(a) : null; p.gens.replaceChildren(...[desAuteurs(gens), p.lignee].filter(Boolean)); }
+  }
   const g = Object.entries(m.rayons).filter(([, l]) => l.length);
   const attend = m.reste > 0;
   if (!g.length) {
     if (attend) return;
     p.sections.clear(); p.cartes.clear();
+    if (m.court) { p.place.replaceChildren(h("p", { class: "vide" }, "Un ISBN a dix ou treize chiffres. Continue, la recherche partira toute seule.")); return; }
+    if (m.identifiant) { p.place.replaceChildren(h("div", { class: "vide" }, h("h2", {}, m.faux ? "Cet ISBN n'est pas juste" : `Aucun livre connu avec ${DITS[m.identifiant]}`), h("p", {}, m.faux ? "Un de ses chiffres ne va pas avec les autres. Vérifie-le au dos du livre." : m.pannes.length ? "Un catalogue ne répond pas en ce moment. Réessaie dans un instant, ou cherche le titre." : "Les catalogues ne le connaissent pas. Cherche plutôt son titre."))); p.dit.textContent = "Aucun résultat"; return; }
+    if (p.gens.firstChild) { p.place.replaceChildren(h("p", { class: "vide" }, "Aucun titre à ce nom.")); p.dit.textContent = "Des auteurs répondent à ce nom"; return; }
     p.place.replaceChildren(h("div", { class: "vide" }, h("h2", {}, `Rien au nom de « ${p.q} »`), h("p", {}, modere() ? "Essaie avec moins de mots, ou cherche ce texte directement sur tes sources." : "Essaie avec moins de mots, ou le nom de l'auteur."),
       modere() && h("button", { type: "button", class: "bouton", onclick: () => aller({ vue: "fiche", numero: null, oeuvre: { id: "libre", source: "", genre: S.genre === "tout" ? "livre" : S.genre, titre: majuscule(p.q), auteurs: [], alias: [], serie: null, numero: null, est_serie: false, resume: "", image: null, libre: true } }) }, "Chercher sur mes sources")));
     p.dit.textContent = "Aucun résultat"; return;
@@ -59,12 +87,14 @@ function peindre(p, m) {
 }
 async function lire(p, q, vite) {
   coupe?.abort(); const c = coupe = new AbortController(), { quete } = monter();
-  if (!vite) quete.classList.add("cherche");
+  p.vite = !!vite;
+  if (!vite) { quete.classList.add("cherche"); if (p.place.querySelector(":scope > .vide") || !p.place.firstChild && /\d{9}/.test(q)) p.place.replaceChildren(h("p", { class: "vide" }, "Recherche en cours…")); }
   try {
     for await (const l of fil(`recherche?q=${encodeURIComponent(q)}&genre=${S.genre}${vite ? "&vite=true" : ""}`, { signal: c.signal })) {
       if (c !== coupe) return;
       const m = l[l.length - 1];  // une seule peinture par paquet reçu
       if (m.erreur) throw new Error(m.erreur);
+      m.auteurs ??= l.findLast(x => x.auteurs)?.auteurs;  // les noms n'arrivent que sur une des lignes
       peindre(p, m);
     }
   } catch (x) { if (c !== coupe || x.name === "AbortError") return; p.place.firstChild ? annoncer("La recherche s'est interrompue, voici ce qui était déjà arrivé.", true) : p.place.replaceChildren(h("p", { class: "vide" }, "La recherche n'a pas abouti. Réessaie dans un instant.")); }
@@ -78,10 +108,10 @@ function lancer(p, q, tout) {
   minuterie = setTimeout(() => { p.debut = performance.now(); lire(p, q); }, 380);
 }
 /* la même recherche, posée dans la page de la bibliothèque quand elle n'a rien */
-export function chercherAilleurs() { S.genre = "tout"; const p = page(); cocher(p); return { noeud: h("div", {}, p.filtres, p.place), lancer: q => lancer(p, q, true) }; }
+export function chercherAilleurs() { S.genre = "tout"; const p = page(); cocher(p); return { noeud: h("div", {}, p.filtres, p.gens, p.place), lancer: q => lancer(p, q, true) }; }
 S.vues.recherche = e => {
   if (e.genre) S.genre = e.genre;
-  const p = page(), tete = h("div"), ecran = (cadre("recherche", p.dit, h("div", { class: "page" }, tete, p.filtres, p.place)), S.ecran); couleur(S.genre); cocher(p);
+  const p = page(), tete = h("div"), ecran = (cadre("recherche", p.dit, h("div", { class: "page" }, tete, p.filtres, p.gens, p.place)), S.ecran); couleur(S.genre); cocher(p);
   const { champ, effacer } = monter(), portees = q => { ecran.q = q; tete.replaceChildren(deuxPortees(q, "recherche", biblio() ? trouver(q).n : null)); };
   if (document.activeElement !== champ) champ.value = e.q; effacer.hidden = false;
   ecran.chercher = (q, tout) => { portees(q); lancer(p, q, tout); };

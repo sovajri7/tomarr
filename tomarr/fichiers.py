@@ -18,7 +18,7 @@ from pathlib import Path
 import httpx
 from lxml import etree
 
-from . import allege, base
+from . import allege, base, controle
 from .texte import (DESSINES, RE_TOME, RE_TOME_CHAPITRES, nettoyer, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, couverture, est_chapitre, norm, numero_fichier, titre_du_fichier)
 
 journal = logging.getLogger("tomarr")
@@ -635,10 +635,11 @@ def deposer(temp, nom, e):
     return cible.name
 
 
-def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depose=lambda d: None):
+def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depose=lambda d: None, juge=None):
     """Prépare tous les fichiers d'un téléchargement et les dépose. Rend (déposés, problèmes).
 
-    `deja` : ce qu'un essai précédent a déposé, à ne pas refaire. `depose` est prévenu à chaque fichier déposé."""
+    `deja` : ce qu'un essai précédent a déposé, à ne pas refaire. `depose` est prévenu à chaque fichier déposé.
+    `juge` reçoit ce qui cloche dans un fichier : s'il répond vrai, le fichier n'est pas rangé."""
     deja = {d["source"]: d for d in deja}
     chemins = [Path(p) for p in chemins]
     with tempfile.TemporaryDirectory(dir=dossier_temp()) as t:
@@ -665,6 +666,11 @@ def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depos
                 m = {"titre_fiche": re.sub(r"\s+", " ", re.sub(r"[_.]+", " ", src[0].stem)).strip(), "nom": nom_sur(src[0].stem), "auteurs": [], "langue": "fr", "neutre": True}
             else:
                 m = infos_pour(o, tomes, n, chap, src[0].name)
+            if juge and not m.get("neutre") and (tort := controle.refus(src, e, o, tomes, m, chap)):
+                if juge(tort):
+                    soucis.append(f"{src[0].name} n'a pas été rangé : {tort}")
+                    continue
+                soucis.append(f"{m['nom']}, à vérifier : {tort}")
             tmp = base.BOOKDROP / f".tomarr-{secrets.token_hex(8)}.part"
             try:
                 if e == "audio":

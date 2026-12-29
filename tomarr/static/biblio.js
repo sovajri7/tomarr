@@ -1,14 +1,14 @@
-import { S, GENRES, NOMS, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, cherchePour, mesure, lettre } from "./outils.js";
+import { S, GENRES, NOMS, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, cherchePour, mesure, lettre, isbnDe } from "./outils.js";
 import { tranches, mur, ecarter, avanceDe, lecture, livre } from "./cartes.js";
 import { allees, choixGenre, piste, derouler, couler } from "./etal.js";
 import { lireEnvies, oublierEnvies, envies, envieDe, gestes, duo, suivreEnvies } from "./envies.js";
 import { demander } from "./demander.js";
-import { chercherAilleurs } from "./recherche.js";
+import { chercherAilleurs, desAuteurs } from "./recherche.js";
 import { choisirEtageres, nouvelleEtagere, marquer } from "./livre.js";
 import { envoyerSerie } from "./liseuses.js";
 import { estLien, prendreLien } from "./lien.js";
 import { deposer } from "./deposer.js";
-import { possible, gardes, garderSerie } from "./hors.js";
+import { garderSerie } from "./hors.js";
 
 /* ---------- toute la bibliothèque tient dans le navigateur : y chercher ne demande rien au serveur ---------- */
 let B = null, L = null, quandB = 0, quandL = 0, attenteB = null, attenteL = null;
@@ -19,7 +19,7 @@ const unite = s => s.livres.length && s.livres.every(x => mesure(x.titre) === "C
 /* où est une envie dans la bibliothèque : {s} sa série, {v} son livre. Une série dont on n'a qu'un tome s'affiche comme un livre seul */
 export const placeDe = (x, b) => { const s = x.serie && b.tomes.get(x.serie); return { s, v: s ? null : x.livre ? b.par.get(x.livre) : x.serie && b.seuls.find(y => y.numero !== null && cleSerie(y.dessin, y.cle) === x.serie) }; };
 function preparer(r) {
-  const livres = r.livres.map(([id, titre, cle, numero, auteur, genre, couv, format, lisible, dessin, rayons, note, votes, ajout, an, langue, pages]) => ({ id, titre, cle, numero, auteur, genre, format, lisible: !!lisible, dessin, image: `/api/couverture/${id}?v=${couv}`, rayons: new Set(rayons), note, votes, rang: rangDe(note, votes), ajout, an, paru: an, pages, langues: new Set([langue || "fr"]), formats: new Set([format]) }));
+  const livres = r.livres.map(([id, titre, cle, numero, auteur, genre, couv, format, lisible, dessin, rayons, note, votes, ajout, an, langue, pages, isbn]) => ({ id, isbn, titre, cle, numero, auteur, genre, format, lisible: !!lisible, dessin, image: `/api/couverture/${id}?v=${couv}`, rayons: new Set(rayons), note, votes, rang: rangDe(note, votes), ajout, an, paru: an, pages, langues: new Set([langue || "fr"]), formats: new Set([format]) }));
   const par = new Map(livres.map(x => [x.id, x])), series = r.series, tomes = new Map();
   for (const s of series) { s.k = cleSerie(s.dessin, s.cle); s.livres = []; tomes.set(s.k, s); }
   for (const x of livres) if (x.numero !== null) { x.s = tomes.get(cleSerie(x.dessin, x.cle)); x.s?.livres.push(x); }
@@ -64,6 +64,7 @@ export function lectureDe(s) {
 /* ---------- chercher chez soi : chaque mot tapé doit y être, le titre passe avant l'auteur ---------- */
 export function trouver(q) {
   if (!B) return { series: [], livres: [], n: 0 };
+  const numero = isbnDe(q); if (numero) { const l = B.livres.filter(x => x.isbn === numero); return { series: [], livres: l, n: l.length }; }
   let mots = sansAccent(q).split(" ").filter(Boolean); if (!mots.length) return { series: [], livres: [], n: 0 };
   const nombre = mots.length > 1 && /^(t|tome)?\d+$/.test(mots[mots.length - 1]) ? +mots[mots.length - 1].replace(/\D/g, "") : null;
   mots = mots.filter(m => m !== "tome" || mots.length < 2);
@@ -74,6 +75,14 @@ export function trouver(q) {
   let livres = tri(B.livres.filter(x => (!x.s || !passe(x.s, mots)) && passe(x, mots)), x => x.titre, mots);
   if (nombre !== null && sans.length) { const t = B.livres.filter(x => x.numero === nombre && x.s && passe(x.s, sans)); livres = [...tri(t, x => x.s.nom, sans), ...livres.filter(x => !t.includes(x))]; }
   return { series, livres, n: series.length + livres.length };
+}
+
+/* les auteurs de la bibliothèque qui répondent à ce nom : celui que l'on a le plus d'abord */
+export function auteursChezMoi(q) {
+  const mots = sansAccent(q).split(" ").filter(m => m.length > 1); if (!B || !mots.length || /\d/.test(q) || Math.max(...mots.map(m => m.length)) < 3) return [];
+  const par = new Map(); for (const x of B.livres) for (const a of x.auteur.split(", ")) { if (!a) continue; const n = par.get(a) || { nom: a, chez: 0, familles: {} }; n.chez++; const f = x.genre === "audio" ? "audio" : x.genre === "livre" ? "livre" : "dessin"; n.familles[f] = (n.familles[f] || 0) + 1; par.set(a, n); }
+  const repond = nom => { const l = sansAccent(nom).split(" "), fin = l[l.length - 1]; return mots.length === 1 ? fin === mots[0] || mots[0].length > 4 && fin.startsWith(mots[0]) : mots.every((m, k) => l.some(x => k === mots.length - 1 ? x.startsWith(m) : x === m)); };
+  return [...par.values()].filter(a => repond(a.nom)).sort((a, b) => b.chez - a.chez).slice(0, 8).map(a => ({ nom: a.nom, chez: a.chez, famille: Object.entries(a.familles).sort((x, y) => y[1] - x[1])[0][0], image: null }));
 }
 
 /* ---------- les cartes ---------- */
@@ -132,7 +141,7 @@ suivreEnvies(() => S.ecran?.vue === "collection" && S.ecran.onglets?.());  // un
 async function vueCollection(e) {
   const dit = h("p", { class: "dit" }, "Lecture de ta bibliothèque…"), onglets = h("div", { class: "onglets", role: "group", "aria-label": "Que montrer ?" }), sortes = h("div", { class: "sortes", role: "group", "aria-label": "Quelle catégorie ?" }), place = h("div", {}), outils = h("div", { class: "tetiere-fin" });
   const colonne = h("nav", { class: "allees", "aria-label": "Genres" }), choix = h("div", { class: "choix" }), vitrine = h("div", { class: "vitrine", hidden: true }), barre = h("div", { class: "filtres", role: "group", "aria-label": "Filtrer", hidden: true });
-  const j = cadre("collection", h("div", { class: "page" }, h("div", { class: "titre" }, h("div", {}, h("h1", {}, "Bibliothèque"), dit), h("div", { class: "deux-gestes" }, possible() && gardes().length > 0 && h("button", { type: "button", class: "bouton doux", onclick: () => aller({ vue: "hors" }) }, icone("poche"), "Sur cet appareil"), modere() && h("button", { type: "button", class: "bouton doux", onclick: () => deposer() }, icone("depot"), "Déposer un livre"))), sortes, choix, h("div", { class: "rayonnages" }, colonne, h("div", { class: "contenu-rayon" }, vitrine, h("div", { class: "tetiere" }, onglets, outils), barre, place)))); couleur(null);
+  const j = cadre("collection", h("div", { class: "page" }, h("div", { class: "titre" }, h("div", {}, h("h1", {}, "Bibliothèque"), dit), h("div", { class: "deux-gestes" }, modere() && h("button", { type: "button", class: "bouton doux", onclick: () => deposer() }, icone("depot"), "Déposer un livre"))), sortes, choix, h("div", { class: "rayonnages" }, colonne, h("div", { class: "contenu-rayon" }, vitrine, h("div", { class: "tetiere" }, onglets, outils), barre, place)))); couleur(null);
   let f = e.filtre || retenu("biblio-filtre"), g = e.genre || retenu("biblio-genre"), coin = e.coin || retenu("biblio-coin"), tri = localStorage.getItem("tomarr-tri-biblio") || "recent", tranche = localStorage.getItem("tomarr-etagere") === "tranches", plus = JSON.parse(retenu("biblio-plus", "{}")), ouvert = Object.keys(plus).length > 0;
   if (!TRIS.some(t => t[0] === tri)) tri = "recent";
   const enHaut = () => { if (scrollY > 200) scrollTo({ top: 0 }); };
@@ -230,7 +239,7 @@ async function vueSerie(e) {
     actions.replaceChildren(...[principal, duo({ s }, () => peindre()),
       manque.length > 0 && s.oeuvre && (s.demande?.attend ? h("button", { type: "button", class: "bouton doux", onclick: () => demander(s.oeuvre, { apres: relire }) }, icone("coche"), "Manquants demandés") : h("button", { type: "button", class: "bouton doux", onclick: () => demander(s.oeuvre, { apres: relire }) }, icone("plus"), manque.length > 1 ? `Demander les ${manque.length} manquants` : `Demander le ${tirages(manque)}`)),
       s.oeuvre && s.etat !== "Terminée" && (modere() || !suivie) && h("button", { type: "button", class: "bouton doux" + (suivie ? " oui" : ""), "aria-pressed": String(!!suivie), onclick: agir(async () => { if (s.demande) { if (modere()) await api("demandes/" + s.demande.id, "PATCH", { suivre: !suivie }); else await api("demandes", "POST", { oeuvre: s.oeuvre, choix: "futurs", suivre: true }); } else await api("demandes", "POST", { oeuvre: s.oeuvre, choix: "futurs", suivre: true }); annoncer(suivie ? `Tu ne suis plus ${s.nom}` : `${s.nom} : chaque nouveau ${unite(s)} sera demandé`); await relire(); }) }, icone(suivie ? "coche" : "cloche"), suivie ? "Série suivie" : "Suivre la série"),
-      possible() && s.livres.some(x => x.lisible) && h("button", { type: "button", class: "bouton doux", onclick: () => garderSerie(s, l.etat === "lu" ? null : t) }, icone("poche"), "Garder hors connexion"),
+      s.livres.some(x => x.lisible) && h("button", { type: "button", class: "bouton doux", onclick: () => garderSerie(s, l.etat === "lu" ? null : t) }, icone("telecharger"), "Télécharger"),
       h("button", { type: "button", class: "bouton doux", onclick: () => choisirEtageres(ids, s.nom) }, icone("collection"), "Étagères"),
       !audio && h("button", { type: "button", class: "bouton doux", onclick: () => envoyerSerie(s.nom, s.livres, l.etat === "lu" ? null : t) }, icone("liseuse"), "Envoyer sur ma liseuse"),
       l.lus < l.n && h("button", { type: "button", class: "lien", onclick: agir(async () => { await marquer(ids, "lu"); annoncer(`${s.nom} : tout est marqué comme lu`); peindre(); }) }, "Tout marquer comme lu"), l.etat && h("button", { type: "button", class: "lien", onclick: agir(async () => { await marquer(ids, "nonlu"); annoncer(`${s.nom} : remise à zéro`); peindre(); }) }, "Tout remettre à non lu"),
@@ -254,18 +263,20 @@ function vueChez(e) {
   ecran.chercher = (q, tout) => {
     ecran.q = q; clearTimeout(minuterie); const r = trouver(q);
     tete.replaceChildren(deuxPortees(q, "chez", r.n)); dit.textContent = r.n ? pluriel(r.n, "résultat") + " dans la bibliothèque" : "Rien dans la bibliothèque";
-    if (r.n || !B) { ailleurs = null; place.replaceChildren(...[rangees("Séries", r.series, face), rangees("Livres et tomes", r.livres, x => unLivre(x))].filter(Boolean), ...(B ? [h("p", { class: "ailleurs" }, "Ce n'est pas ça ? ", h("button", { type: "button", class: "lien", onclick: () => aller({ vue: "recherche", q: ecran.q, genre: "tout", tape: history.state?.tape }, true) }, `Chercher « ${q} » à ajouter`))] : [h("p", { class: "dit" }, "Lecture de ta bibliothèque…")])); return; }
+    if (r.n || !B) { ailleurs = null; place.replaceChildren(...[desAuteurs(auteursChezMoi(q)), rangees("Séries", r.series, face), rangees("Livres et tomes", r.livres, x => unLivre(x))].filter(Boolean), ...(B ? [h("p", { class: "ailleurs" }, "Ce n'est pas ça ? ", h("button", { type: "button", class: "lien", onclick: () => aller({ vue: "recherche", q: ecran.q, genre: "tout", tape: history.state?.tape }, true) }, `Chercher « ${q} » à ajouter`))] : [h("p", { class: "dit" }, "Lecture de ta bibliothèque…")])); return; }
     // rien ici : on cherche aussitôt ce qui pourrait s'ajouter, comme avant
     if (!ailleurs) { ailleurs = chercherAilleurs(); place.replaceChildren(h("p", { class: "ailleurs" }, "Tu n'as rien à ce nom. Voici ce que tu peux ajouter."), ailleurs.noeud); }
     minuterie = setTimeout(() => j === S.jeton && ailleurs?.lancer(q), tout ? 0 : 320);
   };
   ecran.chercher(e.q, true); if (!B || !L) Promise.all([lireBiblio(), lireLectures().catch(() => null)]).then(() => { if (j === S.jeton) ecran.chercher(ecran.q, true); }).catch(x => place.replaceChildren(h("p", { class: "dit ko" }, majuscule(x.message))));
 }
+/* l'adresse d'une fiche de librairie ou de catalogue : on cherche le livre qu'elle désigne, il n'y a rien à y prendre */
+const estFiche = q => /anilist\.co\/manga\/\d|books\.apple\.com\/|audible\.[a-z.]+\/|amazon\.[a-z.]+\/.*(?:dp|product)\/[\dB]|(?:^|\D)97[89]\d{10}(?:\D|$)/i.test(q);
 /* on tape dans la barre : la page où l'on est dit où chercher */
 let coupure = null;
 S.chercher = (texte, entree) => {
   const q = texte.trim(), e = S.ecran; clearTimeout(coupure);
-  if (estLien(q) && modere()) { const { champ, effacer } = monter(); champ.value = ""; effacer.hidden = true; champ.blur(); return prendreLien({ url: q }); }  // une adresse collée dans la barre : on ouvre la page au lieu de la chercher
+  if (estLien(q) && !estFiche(q) && modere()) { const { champ, effacer } = monter(); champ.value = ""; effacer.hidden = true; champ.blur(); return prendreLien({ url: q }); }  // une adresse collée dans la barre : on ouvre la page au lieu de la chercher
   if (q.length < 2) { if (e?.chercher) { e.taire?.(); if (!q) history.state?.tape ? history.back() : aller({ vue: e.vue === "chez" ? "collection" : "decouvrir" }, true); } return; }
   if (!e?.chercher) { const v = cherchePour(); return aller({ vue: v, q, genre: v === "recherche" ? S.genre : "tout", vif: !entree, tape: true }); }
   if (q === e.q && !entree) return;

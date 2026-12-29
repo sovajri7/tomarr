@@ -1,6 +1,7 @@
 """Les œuvres d'un auteur : Apple Books pour les livres et BD, AniList pour les mangas, Audible pour l'audio, la Bibliothèque nationale pour ce qui n'existe qu'en papier."""
 import asyncio
 import collections
+import json
 import re
 from xml.etree import ElementTree
 
@@ -190,3 +191,112 @@ async def papier(nom, deja, patience=50):
             return []
     connus = {cle_serie(n) for o in deja for n in [o["serie"], o["titre"], RE_EDITION.sub("", o["titre"]), *o["alias"]] if n}
     return [o for o in l if cle_serie(o["titre"]) not in connus]
+
+
+# ---------- trouver quelqu'un par son nom ----------
+def _repond(nom, ms):
+    """« toriyama », « akira tori » : chaque mot tapé commence un mot de son nom ; un mot seul doit être son nom de famille ou son pseudonyme entier."""
+    n = norm(nom).split()
+    if len(ms) == 1:
+        return bool(n) and (n[-1] == ms[0] or len(ms[0]) > 4 and n[-1].startswith(ms[0]))
+    reste = list(n)
+    for m in ms:
+        if not (x := next((x for x in reste if x == m), None) or next((x for x in reste if x.startswith(m) and (m == ms[-1] or len(m) == 1)), None)):
+            return False
+        reste.remove(x)
+    return True
+
+
+def _famille_de(genre):
+    return "audio" if genre == "audio" else "dessin" if genre in DESSINES else "livre"
+
+
+def _ici(ms):
+    """{clé: fiche} de ceux que la bibliothèque et le fonds connaissent à ce nom, sans demander à personne."""
+    from . import adultes, bibliotheque, connus, parcourir
+    r = {}
+
+    def voir(nom, famille, chez, ident, ref=None):
+        if RE_ORGANISME.match(norm(nom)) or len(nom) > 60 or "," in nom or not _repond(nom, ms):
+            return
+        x = r.setdefault(" ".join(sorted(_romanise(nom))), {"nom": nom, "chez": set(), "vus": set(), "familles": collections.Counter(), "refs": {}})
+        x["chez" if chez else "vus"].add(ident)
+        x["familles"][famille] += 3 if chez else 1
+        if ref:
+            x["refs"][famille] = ref
+    for f in bibliotheque.index().get("fiches") or []:
+        for a in f["auteurs"]:
+            voir(a, _famille_de(parcourir.categorie(f)), True, f["id"])
+    ouvert = adultes.ouvert()
+    l = [o for t, o in list(connus._l.values()) if all(" " + m in t for m in ms)]
+    if len(ms) > 1 or len(ms[0]) > 3:
+        l += [json.loads(x["oeuvre"]) for x in base.sql(f"SELECT oeuvre FROM fonds WHERE {' AND '.join(['texte LIKE ?'] * len(ms))} ORDER BY avis DESC LIMIT 200", *(f"% {m}%" for m in ms))]
+    for o in l:
+        if adultes.visible(o, ouvert):
+            for a in o["auteurs"]:
+                voir(a, _famille_de(o["genre"]), False, o["id"], (o.get("refs") or {}).get(a))
+    return r
+
+
+async def _ailleurs(q, ms):
+    """Personne à ce nom ici : AniList pour les mangakas, Apple Books et la Bibliothèque nationale pour les autres."""
+    async def mangakas():
+        j = await _json("https://graphql.anilist.co", 7 * JOUR, "POST", json={"query": "query($n:String){Page(perPage:6){staff(search:$n){id name{full} image{medium} staffMedia(type:MANGA,perPage:1){pageInfo{total} nodes{id}}}}}", "variables": {"n": q}})
+        return [{"nom": s["name"]["full"], "famille": "dessin", "ref": s["id"], "image": None if "default" in ((s.get("image") or {}).get("medium") or "default") else s["image"]["medium"], "chez": 0}
+                for s in j["data"]["Page"]["staff"] if s["staffMedia"]["nodes"] and _repond(s["name"]["full"], ms)]
+
+    async def libraires():
+        j = await _json("https://itunes.apple.com/search", 7 * JOUR, params={"country": "fr", "lang": "fr_fr", "media": "ebook", "limit": 50, "term": q, "attribute": "authorTerm"})
+        n = collections.Counter(a for x in j["results"] if x.get("trackName") and (o := _apple(x))["langue"] == "fr" for a in o["auteurs"] if _repond(a, ms))
+        return [{"nom": a, "famille": "livre", "ref": None, "image": None, "chez": 0} for a, _ in n.most_common(5)]
+
+    async def papier_():
+        _, l = await _sru(f'bib.author all "{norm(q)}" and bib.doctype any "a" and bib.language any "fre"', 1, 30)
+        n = collections.Counter(a for f in l for x in f["auteurs"][:3] if _repond(a := " ".join(reversed(x.split(", "))), ms))
+        return [{"nom": a, "famille": "livre", "ref": None, "image": None, "chez": 0} for a, _ in n.most_common(4)]
+    rep = await asyncio.gather(*(asyncio.wait_for(t(), 9) for t in (mangakas, libraires, papier_)), return_exceptions=True)
+    return [x for l in rep if not isinstance(l, BaseException) for x in l]
+
+
+def _mots_de_nom(q):
+    ms = norm(q).split()
+    return [] if not ms or len(ms) > 5 or re.search(r"\d", q) or max(map(len, ms)) < 3 else ms
+
+
+def _ranger(ms, r, maxi):
+    exact = lambda x: sorted(norm(x["nom"]).split()) == sorted(ms)
+    l = []
+    for x in r.values():
+        fam = x["familles"].most_common(1)[0][0]
+        if x["chez"] or len(x["vus"]) > 1 or exact(x):
+            l.append({"nom": x["nom"], "famille": fam, "ref": x["refs"].get(fam), "image": None, "chez": len(x["chez"]), "_n": len(x["vus"]), "exact": exact(x)})
+    l.sort(key=lambda x: (not x["exact"], -(3 * x["chez"] + x["_n"])))
+    return [{k: v for k, v in x.items() if k != "_n"} for x in l[:maxi]]
+
+
+def trouver(q, maxi=8):
+    """Tout de suite, avec ce que Tomarr sait déjà."""
+    ms = _mots_de_nom(q)
+    return _ranger(ms, _ici(ms), maxi) if ms else []
+
+
+async def chercher(q, maxi=8):
+    """Les auteurs qui répondent à ce nom, les tiens d'abord, avec leur portrait."""
+    ms = _mots_de_nom(q)
+    l = await asyncio.to_thread(trouver, q, maxi)
+    if ms and not any(x["exact"] for x in l) and (len(ms) > 1 or not l):
+        vus = {" ".join(sorted(_romanise(x["nom"]))) for x in l}
+        for x in await _ailleurs(" ".join(q.split())[:80], ms):
+            if (k := " ".join(sorted(_romanise(x["nom"])))) not in vus:
+                vus.add(k)
+                l.append({**x, "exact": sorted(norm(x["nom"]).split()) == sorted(ms)})
+        l.sort(key=lambda x: (not x["exact"], -x["chez"]))
+        l = l[:maxi]
+    if manque := [x["nom"] for x in l if not x["image"]]:
+        from . import portraits
+        try:
+            p = await asyncio.wait_for(portraits.chercher(manque), 4)
+        except Exception:
+            p = {}
+        l = [{**x, "image": x["image"] or p.get(x["nom"])} for x in l]
+    return l

@@ -264,7 +264,8 @@ async def etat(req: Request):
     if u:
         comptes.courant.set(u)
         r.update(moi=personnes.carte(u), photos=personnes.photos(u), ordre=parcourir.habitudes(), masquer=u["prefs"]["masquer"], theme=u["prefs"]["theme"], indexeurs=bool(base.lire("indexeurs")), qbit=bool(base.lire("qbit").get("url")),
-                 grimmory=grimmory.actif() and base.lire("grimmory")["auto"], lecture=_lecture(req) if u["niveau"] >= 3 else "", accueillir=u["niveau"] >= 3 and bool(base.lire("accueillir", False)))
+                 grimmory=grimmory.actif() and base.lire("grimmory")["auto"], lecture=_lecture(req) if u["niveau"] >= 3 else "", accueillir=u["niveau"] >= 3 and bool(base.lire("accueillir", False)),
+                 sure=a if (a := base.lire("adresse", "") or "").startswith("https://") else "")
     return r
 
 
@@ -412,14 +413,24 @@ async def recherche(q: str, genre: str = "tout", vite: bool = False):
     marquer = lambda rayons: {g: _leger(l) for g, l in rayons.items()}
 
     async def flux():
-        l = await asyncio.to_thread(lambda: marquer(connus.trouver(q, genre)))
-        yield json.dumps({"rayons": l, "numero": None, "pannes": [], "reste": 1, "provisoire": True}, ensure_ascii=False) + "\n"
+        numero = sources.identifiant(q)
+        l, gens = ({}, []) if numero else await asyncio.to_thread(lambda: (marquer(connus.trouver(q, genre)), auteurs.trouver(q)))
+        yield json.dumps({"rayons": l, "auteurs": gens, "numero": None, "pannes": [], "reste": 1, "provisoire": True}, ensure_ascii=False) + "\n"
         if vite:
             return
+        qui = None if numero else asyncio.create_task(auteurs.chercher(q))
         try:
             async for r in sources.chercher(q, genre):
                 r["rayons"] = await asyncio.to_thread(marquer, r["rayons"])
+                if qui and qui.done() and not qui.exception():
+                    r["auteurs"], qui = qui.result(), None
                 yield json.dumps(r, ensure_ascii=False) + "\n"
+            if qui:  # les noms arrivent parfois après les livres
+                try:
+                    r["auteurs"] = await asyncio.wait_for(qui, 10)
+                    yield json.dumps(r, ensure_ascii=False) + "\n"
+                except Exception as e:
+                    logging.getLogger("tomarr").info("auteurs : %s", type(e).__name__)
         except Exception as e:
             logging.getLogger("tomarr").warning("recherche : %s", type(e).__name__)
             yield json.dumps({"erreur": "La recherche n'a pas abouti. Réessaie dans un instant."}) + "\n"

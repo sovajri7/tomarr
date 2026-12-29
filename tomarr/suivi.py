@@ -34,6 +34,8 @@ async def lancer(contenu, indices=None, priorite=1):
 
 def ajouter(h, o, tomes, numero, version, indices, demande=None, attendus=(), signature="", remplace=None):
     v = {k: version.get(k) for k in ("titre", "indexeur", "taille", "langue")}
+    if version.get("sur"):
+        v["sur"] = True  # quelqu'un a dit oui à cette version : elle ne sera pas écartée après coup
     if version.get("direct"):
         c = version["contenu"]
         v.update(direct=c["direct"], nom=c["fichiers"][0]["nom"], source=(version.get("source") or {}).get("id"), page=version.get("page"))
@@ -86,9 +88,32 @@ def _rate(l):
         demandes.echec(l["demande"], json.loads(l["attendus"]))
 
 
+def _juge(l, v, torts):
+    """Qui décide quand un fichier n'a pas l'air d'être le bon : ce que Tomarr a choisi seul est écarté, ce que tu as choisi toi-même est rangé avec un mot, ce que tu as déposé n'est pas discuté."""
+    if l["hash"].startswith("depot-"):
+        return None
+
+    def juge(tort):
+        if l["demande"] and not v.get("sur"):
+            torts.append(tort)
+            return True
+        return False
+    return juge
+
+
+def _oublier_faux(l, v, torts):
+    """Cette version ne reviendra pas. Une série lue en ligne garde sa chance : c'est toujours la même version, qui grandit."""
+    from . import demandes
+    if torts and l["signature"] and (source(v.get("source")) or {}).get("type") != "ligne":
+        demandes.refuser_version(l["demande"], l["signature"])
+    if torts and not base.sql("SELECT 1 FROM depots WHERE telechargement=? LIMIT 1", l["id"]):  # rien de bon dedans : la demande continue seule, il n'y a rien à décider
+        journal.info("écarté : %s", " ; ".join(torts)[:300])
+        base.executer("DELETE FROM telechargements WHERE id=?", l["id"])
+
+
 async def ranger(l, torrent, liste_fichiers):
     from . import demandes
-    i, o, reussi = l["id"], json.loads(l["oeuvre"]), False
+    i, o, reussi, v, torts = l["id"], json.loads(l["oeuvre"]), False, json.loads(l["version"]), []
     detail = json.loads(l["detail"])
     boucle = asyncio.get_running_loop()
     if (langue := json.loads(l["version"]).get("langue")) in ("fr", "en"):
@@ -115,7 +140,7 @@ async def ranger(l, torrent, liste_fichiers):
         def avance(f, nom):
             boucle.call_soon_threadsafe(lambda: maj(i, progres=round(f, 3), message=nom))
         async with _places:
-            faits, soucis = await asyncio.to_thread(fichiers.preparer, chemins, o["oeuvre"], o["tomes"], o["numero"], avance, list(detail), depose)
+            faits, soucis = await asyncio.to_thread(fichiers.preparer, chemins, o["oeuvre"], o["tomes"], o["numero"], avance, list(detail), depose, _juge(l, v, torts))
         await asyncio.sleep(0)
         attendus = json.loads(l["attendus"])
         reussi = not attendus or set(attendus) <= {d["numero"] for d in detail} or attendus == [None]
@@ -130,6 +155,7 @@ async def ranger(l, torrent, liste_fichiers):
     finally:
         _en_cours.discard(i)
         try:
+            _oublier_faux(l, v, torts)
             if detail:
                 demandes.depose(o["oeuvre"], {d["numero"] for d in detail})
             if not reussi:
@@ -151,7 +177,7 @@ async def recevoir_colis(l):
     i, o, v = l["id"], json.loads(l["oeuvre"]), json.loads(l["version"])
     if v.get("langue") in ("fr", "en"):
         o["oeuvre"]["langue"] = v["langue"]
-    detail, sortie, soucis = json.loads(l["detail"]), json.loads(l["sortie"]), []
+    detail, sortie, soucis, torts = json.loads(l["detail"]), json.loads(l["sortie"]), [], []
     dossier, boucle, dernier, suite = fichiers.dossier_temp() / f"direct-{i}", asyncio.get_running_loop(), [0.0], 0
     vivant = lambda: bool(base.sql("SELECT 1 FROM telechargements WHERE id=? AND etat='telechargement'", i))
 
@@ -163,7 +189,7 @@ async def recevoir_colis(l):
 
     async def ranger_lot(lot):
         async with _places:
-            faits, maux = await asyncio.to_thread(fichiers.preparer, [dossier / c["nom"] for c in lot], o["oeuvre"], o["tomes"], o["numero"] if len(tout) == 1 else None, lambda f, t: None, list(detail), lambda d: boucle.call_soon_threadsafe(depose, d))
+            faits, maux = await asyncio.to_thread(fichiers.preparer, [dossier / c["nom"] for c in lot], o["oeuvre"], o["tomes"], o["numero"] if len(tout) == 1 else None, lambda f, t: None, list(detail), lambda d: boucle.call_soon_threadsafe(depose, d), _juge(l, v, torts))
         await asyncio.sleep(0)
         sortie.extend(faits)
         soucis.extend(maux)
@@ -238,6 +264,7 @@ async def recevoir_colis(l):
         if not vivant():  # terminé, raté ou retiré ; un arrêt de Tomarr, lui, garde ce qui est déjà là
             shutil.rmtree(dossier, ignore_errors=True)
             try:
+                _oublier_faux(l, v, torts)
                 if detail:
                     demandes.depose(o["oeuvre"], {d["numero"] for d in detail})
                 if not reussi:

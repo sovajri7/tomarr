@@ -46,7 +46,7 @@ Tu peux t'arrêter en route et y revenir par **Réglages > Premiers pas**.
 
 * [Ce que Tomarr sait faire](#ce-que-tomarr-sait-faire)
 * [Les autres façons d'installer](#les-autres-façons-dinstaller) : Portainer et NAS, Windows et Mac, avec tes applications, à la main
-* [S'en servir](#sen-servir) : demander, lire, garder hors connexion, liseuses, inviter
+* [S'en servir](#sen-servir) : chercher, lire, télécharger, liseuses, inviter
 * [Tous les réglages](#tous-les-réglages)
 * [Mettre à jour, sauvegarder, déménager](#mettre-à-jour-sauvegarder-déménager)
 * [L'ouvrir depuis l'extérieur](#louvrir-depuis-lextérieur)
@@ -60,10 +60,12 @@ Tu peux t'arrêter en route et y revenir par **Réglages > Premiers pas**.
 | --- | --- |
 | **Découvrir** | Des rayons par genre, les tendances, les prix littéraires, un calendrier des sorties et des conseils d'après tes lectures. |
 | **Demander** | Un tome, une série entière, ou la suite dès qu'elle sort. Tomarr continue de chercher tant qu'il n'a pas trouvé. |
+| **Chercher** | Par titre, par série, par auteur ou par ISBN, dans ta bibliothèque comme dans les catalogues. |
 | **Choisir la bonne version** | Langue, format, qualité, taille, mots à préférer ou à interdire. Une règle pour tout, et une autre par genre si tu veux. |
+| **Vérifier** | Chaque fichier est ouvert avant d'être rangé. Un tome d'une page ou un autre livre sous un faux nom est écarté, et la recherche continue. |
 | **Ranger** | Le livre arrive dans Grimmory avec sa fiche, sa couverture et son numéro de tome. Les volumes trop lourds sont allégés. |
 | **Lire** | BD, mangas, webtoons, romans, PDF et livres audio, dans le navigateur. Ta page te suit d'un appareil à l'autre. |
-| **Hors connexion** | Garde des livres sur ton téléphone pour le train ou l'avion. |
+| **Télécharger** | Tes livres restent dans Tomarr, sur ton téléphone ou ton ordinateur, pour le train ou l'avion. |
 | **Liseuses** | Kindle, Kobo, PocketBook, et toute application qui lit un catalogue OPDS. |
 | **Déposer** | Glisse tes propres fichiers dans la page : ils sont reconnus, complétés et rangés comme les autres. |
 | **Partager** | Un lien d'invitation, et chacun a son compte, ses lectures et ses droits. |
@@ -128,13 +130,30 @@ Depuis le dossier de Tomarr, sans rien perdre de tes réglages :
 
 ## S'en servir
 
+### Chercher
+
+La même barre comprend plusieurs choses :
+
+| Tu tapes | Tu obtiens |
+| --- | --- |
+| un titre ou une série | le livre ou la série, avec tous ses tomes |
+| un auteur | sa page, et ses livres dans les résultats dès que son nom est complet |
+| un ISBN, avec ou sans tirets | le livre exact, et la série dont il fait partie |
+| l'adresse d'une fiche AniList, Apple Books ou Audible, ou d'une librairie qui y met l'ISBN | le livre de cette fiche |
+
+Depuis **Bibliothèque**, la recherche regarde ce que tu as déjà. Depuis **Découvrir**, elle cherche ce que tu peux ajouter.
+
 ### Demander un livre
 
-Cherche un titre, un auteur ou une série, puis touche **Demander**. Pour une série, choisis les tomes : tous, quelques-uns, ou aussi ceux à venir. L'avancement se suit dans **Demandes**. Si rien ne convient, Tomarr te propose ce qui existe, une autre édition ou une version anglaise. Un refus est définitif, il ne te le proposera plus.
+Ouvre un livre ou une série, puis touche **Demander**. Pour une série, choisis les tomes : tous, quelques-uns, ou aussi ceux à venir. L'avancement se suit dans **Demandes**. Si rien ne convient, Tomarr te propose ce qui existe, une autre édition ou une version anglaise. Un refus est définitif, il ne te le proposera plus.
 
 ### Prendre un livre à une adresse
 
 Colle dans la recherche l'adresse d'une page, d'un torrent ou un lien magnet. Tomarr l'ouvre, montre ce qu'on peut y prendre et te laisse choisir. Pour une série publiée chapitre par chapitre, il peut surveiller la page et prendre les suivants.
+
+### Ce n'est pas le bon livre
+
+Sur la page d'un livre arrivé par Tomarr, l'admin peut toucher **Ce n'est pas le bon livre**. Il est supprimé, cette version ne revient plus, et Tomarr en cherche une autre.
 
 ### Déposer tes fichiers
 
@@ -146,9 +165,9 @@ Colle dans la recherche l'adresse d'une page, d'un torrent ou un lien magnet. To
 
 Ouvre un livre et touche **Lire**. Les flèches ou un glissement tournent les pages, `f` met en plein écran, `m` cache les barres. Les webtoons défilent, les mangas se lisent de droite à gauche, et le tome suivant s'enchaîne.
 
-### Hors connexion
+### Télécharger, pour lire sans réseau
 
-Sur la page d'un livre, touche **Garder hors connexion**. Tu le retrouves dans **Compte > Hors connexion**, même en mode avion. Les navigateurs exigent pour cela une adresse en `https` : voir [l'ouvrir depuis l'extérieur](#louvrir-depuis-lextérieur). Sur téléphone, ajoute Tomarr à l'écran d'accueil, il s'ouvre alors comme une application.
+Sur la page d'un livre ou d'une série, touche **Télécharger**. Le livre reste dans Tomarr, et tu le retrouves dans **Téléchargements**, même en mode avion. Les navigateurs exigent pour cela une adresse en `https` : voir [l'ouvrir depuis l'extérieur](#louvrir-depuis-lextérieur). Sur téléphone, ajoute Tomarr à l'écran d'accueil, il s'ouvre alors comme une application. Pour une copie dans tes fichiers, touche plutôt **Enregistrer le fichier**.
 
 ### Les liseuses
 

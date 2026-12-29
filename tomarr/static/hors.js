@@ -1,15 +1,26 @@
-import { S, h, api, annoncer, majuscule, icone, image, cadre, couleur, aller, afficher, retour, pluriel, taille, tirages, num, moi, lire as ouvrirLivre, mesure, fenetre, oublierEcrans, delai } from "./outils.js";
+import { S, h, api, annoncer, majuscule, icone, image, cadre, couleur, aller, afficher, retour, pluriel, taille, tirages, num, moi, lire as ouvrirLivre, mesure, fenetre, oublierEcrans, delai, admin } from "./outils.js";
 
 /* ---------- lire sans réseau : ce qui est gardé sur cet appareil ---------- */
 const INDEX = "tomarr-hors", AILLEURS = "tomarr-ici-", BOUT = 2 << 20, cache = id => "tomarr-livre-" + id;
 /* un navigateur ne garde rien pour une adresse en http : il faut l'adresse en https */
 export const possible = () => isSecureContext && "caches" in window && !!navigator.serviceWorker;
+const sure = () => S.etat?.sure ? S.etat.sure.replace(/\/$/, "") + "/" + location.hash : "";
+const POURQUOI = "Tu as ouvert Tomarr à une adresse qui commence par http. Un navigateur ne garde des livres que pour une adresse sécurisée, en https.";
+const versSure = () => sure() ? h("a", { class: "bouton", href: sure() }, "Ouvrir l'adresse sécurisée") : admin() && h("button", { type: "button", class: "bouton", onclick: () => { document.querySelector("dialog[open]")?.close(); aller({ vue: "reglages" }); } }, "Ouvrir les réglages");
+const suite = () => sure() ? "Tu devras peut-être t'y connecter une fois." : admin() ? "Donne à Tomarr une adresse en https, puis indique-la dans les réglages." : "Demande-la à la personne qui t'a invité.";
+function expliquer() {
+  const d = fenetre("Télécharger dans Tomarr", { class: "etroite" });
+  d.append(h("header", {}, h("h2", {}, "Il faut l'adresse sécurisée")), h("div", { class: "corps" }, h("p", {}, POURQUOI), h("p", { class: "dit" }, suite())), h("footer", {}, versSure() || null, h("button", { type: "button", class: "bouton doux", onclick: () => d.close() }, "Fermer")));
+  d.showModal();
+}
 const lireIndex = () => { try { const j = JSON.parse(localStorage.getItem(INDEX)); return j?.livres ? j : { qui: null, livres: {} }; } catch { return { qui: null, livres: {} }; } };
 let T = lireIndex();
 /* relu juste avant d'écrire : deux onglets ouverts ne s'effacent pas l'un l'autre */
 function noter(f) { T = lireIndex(); f(T.livres); T.qui = moi().id ?? T.qui; try { localStorage.setItem(INDEX, JSON.stringify(T)); } catch { /* navigation privée */ } prevenir(); }
 addEventListener("storage", e => { if (e.key === INDEX) { T = lireIndex(); prevenir(); } });
-const suiveurs = new Set(), prevenir = () => suiveurs.forEach(f => f());
+const suiveurs = new Set(), prevenir = () => { compter(); suiveurs.forEach(f => f()); };
+/* dans le menu : combien de livres sont en chemin vers cet appareil */
+export function compter() { const n = Object.values(T.livres).filter(x => !x.complet && !x.erreur).length; for (const b of document.querySelectorAll(".en-chemin")) { b.hidden = !n; b.textContent = n; b.title = "En chemin vers cet appareil"; } }
 /* `noeud` se met à jour tant qu'il est dans la page */
 export function suivreHors(noeud, f) { const g = () => noeud.isConnected ? f() : pose && suiveurs.delete(g); let pose = false; setTimeout(() => { pose = true; }, 5000); suiveurs.add(g); }
 
@@ -129,9 +140,10 @@ const direct = async ms => { const a = new AbortController(), t = setTimeout(() 
 function bandeau() {
   const la = document.getElementById("sans-reseau"); if (!S.hors) return la?.remove(); if (la) return;
   const tete = document.querySelector(".toile>.tete"); if (!tete) return;
-  tete.after(h("div", { id: "sans-reseau", role: "status" }, icone("nuage"), h("span", {}, "Pas de connexion"), S.ecran?.vue !== "hors" && gardes().some(x => x.complet) && h("button", { type: "button", class: "lien", onclick: () => aller({ vue: "hors" }) }, "Lire ce qui est sur cet appareil")));
+  tete.after(h("div", { id: "sans-reseau", role: "status" }, icone("nuage"), h("span", {}, "Pas de connexion"), S.ecran?.vue !== "hors" && gardes().some(x => x.complet) && h("button", { type: "button", class: "lien", onclick: () => aller({ vue: "hors" }) }, "Lire mes téléchargements")));
 }
 export function horsLigne(oui) {
+  requestAnimationFrame(compter);
   if (!!S.hors === oui) return bandeau();
   S.hors = oui; bandeau(); prevenir(); clearInterval(essai); if (oui) essai = setInterval(revenir, 15000);
 }
@@ -179,12 +191,12 @@ export async function verifierHors() {
 const iphone = () => /iP(hone|ad|od)/.test(navigator.userAgent) || navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1, posee = () => navigator.standalone || matchMedia("(display-mode: standalone)").matches;
 const part = x => x.total ? Math.floor(100 * x.faits / x.total) : 0;
 export function boutonHors(x) {
-  if (!possible()) return null;
   const b = h("button", { type: "button", class: "bouton doux", onclick: async () => {
-    const e = etatHors(x.id); if (e?.complet) { await retirer([x.id]); return annoncer("Retiré de cet appareil", false, ["Garder", () => garder([x])]); }
-    if (e && !e.erreur) { await retirer([x.id]); return annoncer("Téléchargement arrêté"); } garder([x]); conseil();
+    if (!possible()) return expliquer();
+    const e = etatHors(x.id); if (e?.complet) { await retirer([x.id]); return annoncer("Retiré de tes téléchargements", false, ["Remettre", () => garder([x])]); }
+    if (e && !e.erreur) { await retirer([x.id]); return annoncer("Téléchargement arrêté"); } garder([x]); annoncer("Téléchargement lancé", false, ["Voir", () => aller({ vue: "hors" })]); conseil();
   } });
-  const peindre = () => { const e = etatHors(x.id); b.classList.toggle("oui", !!e?.complet); b.title = e?.complet ? "Le retirer de cet appareil" : e && !e.erreur ? "Arrêter" : ""; b.replaceChildren(icone(e?.complet ? "coche" : "poche"), h("span", {}, e?.complet ? "Sur cet appareil" : e?.erreur ? "Réessayer de le garder" : e ? e.total ? `Sur cet appareil : ${part(e)} %` : "Sur cet appareil : en attente" : "Garder hors connexion")); };
+  const peindre = () => { const e = etatHors(x.id); b.classList.toggle("oui", !!e?.complet); b.title = e?.complet ? "Le retirer de cet appareil" : e && !e.erreur ? "Arrêter" : "Le garder dans Tomarr, pour le lire sans réseau"; b.replaceChildren(icone(e?.complet ? "coche" : "telecharger"), h("span", {}, e?.complet ? "Téléchargé" : e?.erreur ? "Reprendre le téléchargement" : e ? e.total ? `Téléchargement : ${part(e)} %` : "Téléchargement en attente" : "Télécharger")); };
   peindre(); suivreHors(b, peindre); return b;
 }
 function conseil() {
@@ -195,36 +207,37 @@ function conseil() {
 }
 /* une série : combien de tomes prendre d'avance */
 export function garderSerie(s, suivant) {
+  if (!possible()) return expliquer();
   const mot = mesure(s.livres[0].titre).toLowerCase(), tous = s.livres.filter(x => x.lisible), fiche = x => ({ id: x.id, titre: x.titre, serie: s.nom, cle: s.cle, dessin: s.dessin, numero: x.numero, genre: s.genre, image: x.image }), la = tous.filter(x => etatHors(x.id));
-  const k = Math.max(0, tous.findIndex(x => x.id === suivant?.id)), l = tous.slice(k).filter(x => !garde(x.id)), d = fenetre("Garder hors connexion", { class: "etroite" });
-  const choix = (nom, dit, f) => h("button", { type: "button", class: "vers", onclick: () => { d.close(); f(); } }, h("i", {}, icone("poche")), h("span", {}, h("b", {}, nom), dit && h("small", {}, dit)), icone("droite")), de = x => x.length > 1 ? `Du ${num(x[0].numero)} au ${num(x[x.length - 1].numero)}` : "";
-  const prendre = x => { garder(x.map(fiche)); annoncer(`${pluriel(x.length, mot)} en route vers cet appareil`); conseil(); };
-  d.append(h("header", {}, h("h2", {}, "Garder hors connexion"), h("p", { class: "dit" }, s.nom)), h("div", { class: "corps" }, h("div", { class: "groupe" }, [1, 3, 5, 10].filter(n => n < l.length || n === 1 && l.length === 1).map(n => choix(n > 1 ? `Les ${n} prochains ${mot}s` : `Le ${mot} ${num(l[0].numero)}`, de(l.slice(0, n)), () => prendre(l.slice(0, n)))),
+  const k = Math.max(0, tous.findIndex(x => x.id === suivant?.id)), l = tous.slice(k).filter(x => !garde(x.id)), d = fenetre("Télécharger", { class: "etroite" });
+  const choix = (nom, dit, f) => h("button", { type: "button", class: "vers", onclick: () => { d.close(); f(); } }, h("i", {}, icone("telecharger")), h("span", {}, h("b", {}, nom), dit && h("small", {}, dit)), icone("droite")), de = x => x.length > 1 ? `Du ${num(x[0].numero)} au ${num(x[x.length - 1].numero)}` : "";
+  const prendre = x => { garder(x.map(fiche)); annoncer(`${pluriel(x.length, mot)} à télécharger`, false, ["Voir", () => aller({ vue: "hors" })]); conseil(); };
+  d.append(h("header", {}, h("h2", {}, "Télécharger"), h("p", { class: "dit" }, s.nom)), h("div", { class: "corps" }, h("div", { class: "groupe" }, [1, 3, 5, 10].filter(n => n < l.length || n === 1 && l.length === 1).map(n => choix(n > 1 ? `Les ${n} prochains ${mot}s` : `Le ${mot} ${num(l[0].numero)}`, de(l.slice(0, n)), () => prendre(l.slice(0, n)))),
     l.length > 1 && choix(k ? "Tout ce qui me reste à lire" : "Toute la série", `${pluriel(l.length, mot)}, ${de(l).toLowerCase()}`, () => prendre(l)),
     la.length > 0 && h("button", { type: "button", class: "vers", onclick: async () => { d.close(); await retirer(la.map(x => x.id)); annoncer(`${s.nom} : retiré de cet appareil`); } }, h("i", {}, icone("croix")), h("span", {}, h("b", {}, "Tout retirer de cet appareil"), h("small", {}, tirages(la.map(x => x.numero), mot === "tome" ? "T" : "Ch. "))), icone("droite")))),
     h("footer", {}, h("button", { type: "button", class: "bouton doux", onclick: () => d.close() }, "Fermer")));
   d.showModal(); if (matchMedia("(hover:none)").matches) document.activeElement?.blur();  // pas de cadre blanc autour du premier choix sur un téléphone
 }
 
-/* ---------- la page « Hors connexion » ---------- */
+/* ---------- la page « Téléchargements » ---------- */
 function vueHors() {
-  const zone = h("div", {}), dit = h("p", { class: "dit" }), j = cadre("hors", h("div", { class: "page" }, S.hors ? null : retour(), h("div", { class: "titre" }, h("div", {}, h("h1", {}, "Hors connexion"), dit)), zone)); couleur(null); bandeau();
+  const zone = h("div", {}), dit = h("p", { class: "dit" }), j = cadre("hors", h("div", { class: "page" }, h("div", { class: "titre" }, h("div", {}, h("h1", {}, "Téléchargements"), dit)), zone)); couleur(null); bandeau();
   const enSerie = x => x.serie && !["livre", "audio"].includes(x.genre);
   const carte = (x, seule) => {
     const tome = enSerie(x) ? `${mesure(x.titre)} ${num(x.numero)}` : "", nom = tome && seule !== true ? tome : tome ? x.serie : x.titre, avance = x.ici?.part || 0, e = h("div", { class: "livre garde" + (x.genre === "audio" ? " carre" : "") + (x.complet ? "" : " attend") });
     e.append(h("button", { type: "button", class: "ouvrir", disabled: !x.complet, title: x.complet ? `${x.genre === "audio" ? "Écouter" : "Lire"} ${nom}` : "", onclick: () => ouvrirLivre(x.id, x.genre) }, h("span", { class: "dos" }, image(x.image && x.complet ? adresseHors(x.id, x.image) : x.image, nom, false, "petite", x.auteur), x.complet ? avance > 0 && avance < 99.5 && h("span", { class: "avance" }, h("i", { style: `width:${avance}%` })) : h("span", { class: "avance" }, h("i", { style: `width:${part(x)}%` })), avance >= 99.5 && h("i", { class: "lu", title: "Lu" }, icone("coche"))),
-      h("span", { class: "nom" }, nom), h("span", { class: "qui" + (x.erreur ? " ko" : "") }, x.erreur || (tome && seule === true ? tome : x.complet ? taille(x.octets) : x.total ? `${part(x)} %` : "En attente"))), h("button", { type: "button", class: "rond oter", title: "Retirer de cet appareil", "aria-label": `Retirer ${nom} de cet appareil`, onclick: () => { retirer([x.id]); annoncer("Retiré de cet appareil", false, S.hors ? null : ["Garder", () => garder([x])]); } }, icone("croix"))); return e;
+      h("span", { class: "nom" }, nom), h("span", { class: "qui" + (x.erreur ? " ko" : "") }, x.erreur || (tome && seule === true ? tome : x.complet ? taille(x.octets) : x.total ? `${part(x)} %` : "En attente"))), h("button", { type: "button", class: "rond oter", title: "Retirer de cet appareil", "aria-label": `Retirer ${nom} de cet appareil`, onclick: () => { retirer([x.id]); annoncer("Retiré de tes téléchargements", false, S.hors ? null : ["Remettre", () => garder([x])]); } }, icone("croix"))); return e;
   };
   let vu = "";
   async function peindre() {
     if (j !== S.jeton) return; const l = gardes(), prets = l.filter(x => x.complet), routes = l.filter(x => !x.complet).sort((a, b) => (a.serie || a.titre).localeCompare(b.serie || b.titre, "fr") || (a.numero ?? 0) - (b.numero ?? 0)), lus = prets.filter(x => (x.ici?.part || 0) >= 99.5), signe = !!S.hors + JSON.stringify(l.map(x => [x.id, x.complet, x.erreur, part(x), x.total > 0])); if (signe === vu) return; vu = signe;
     dit.textContent = !possible() ? "" : prets.length ? `${pluriel(prets.length, "livre")} sur cet appareil, ${taille(prets.reduce((s, x) => s + x.octets, 0))}` : "";
-    if (!l.length) return zone.replaceChildren(h("div", { class: "rien" }, h("p", {}, !possible() ? "Pour garder des livres sur cet appareil, ouvre Tomarr à son adresse sécurisée, celle qui commence par https." : S.hors ? "Rien n'est gardé sur cet appareil. Quand la connexion reviendra, ouvre un livre et touche « Garder hors connexion »." : "Ouvre un livre ou une série et touche « Garder hors connexion » : tu pourras le lire ou l'écouter sans réseau, dans le train ou l'avion."), possible() && !S.hors && h("button", { type: "button", class: "bouton", onclick: () => aller({ vue: "collection" }) }, "Choisir dans la bibliothèque")));
+    if (!l.length) return zone.replaceChildren(h("div", { class: "rien" }, h("p", {}, !possible() ? POURQUOI : S.hors ? "Rien n'est téléchargé sur cet appareil. Quand la connexion reviendra, ouvre un livre et touche « Télécharger »." : "Ouvre un livre ou une série et touche « Télécharger ». Il reste dans Tomarr, et tu le lis ou l'écoutes ici, même sans réseau."), !possible() && h("p", { class: "dit" }, suite()), !possible() && versSure(), possible() && !S.hors && h("button", { type: "button", class: "bouton", onclick: () => aller({ vue: "collection" }) }, "Choisir dans la bibliothèque")));
     /* une rangée par série dont on a plusieurs tomes ; le reste ensemble, ce que l'on lit en premier */
     const par = new Map(), quand = l_ => Math.max(...l_.map(x => x.ici?.quand || x.quand || 0)); for (const x of prets) if (enSerie(x)) { if (!par.has(x.serie)) par.set(x.serie, []); par.get(x.serie).push(x); }
     const seuls = prets.filter(x => !enSerie(x) || par.get(x.serie).length < 2).sort((a, b) => quand([b]) - quand([a])); for (const [k, v] of [...par]) if (v.length < 2) par.delete(k);
     const bloc = (titre, l_, outil, seul) => h("section", { class: "bloc" }, h("div", { class: "bloc-tete" }, titre && h("h2", {}, titre), outil), h("div", { class: "mur serre" + (l_.every(x => x.genre === "audio") ? " carres" : "") }, l_.map(x => carte(x, seul))));
-    zone.replaceChildren(...[routes.length && bloc("En route", routes, h("span", { class: "dit" }, S.hors ? "La suite quand la connexion reviendra" : "Garde Tomarr ouvert le temps du téléchargement"), true),
+    zone.replaceChildren(...[routes.length && bloc("En chemin", routes, h("span", { class: "dit" }, S.hors ? "La suite quand la connexion reviendra" : "Garde Tomarr ouvert jusqu'à la fin"), true),
       seuls.length && bloc(par.size || routes.length ? "Livres" : "", seuls, null, true),
       ...[...par].sort((a, b) => quand(b[1]) - quand(a[1])).map(([c, l_]) => bloc(c, l_.sort((a, b) => (a.numero ?? 0) - (b.numero ?? 0)), deuxTemps("Retirer la série", `Retirer les ${l_.length} ?`, () => retirer(l_.map(x => x.id))))),
       lus.length > 0 && h("p", { class: "pied" }, deuxTemps(lus.length > 1 ? `Retirer les ${lus.length} livres déjà lus` : "Retirer le livre déjà lu", `Libérer ${taille(lus.reduce((s, x) => s + x.octets, 0))} ?`, () => retirer(lus.map(x => x.id))))].filter(Boolean));
