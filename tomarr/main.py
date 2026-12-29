@@ -19,7 +19,7 @@ from fastapi import Body, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.gzip import GZipMiddleware
 
-from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, comptes, connus, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, reponses, souhaits, sources, suivi
+from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, reponses, souhaits, sources, suivi
 from .comptes import connecte
 from .texte import FORMATS, GENRES, numero_fichier, est_chapitre
 
@@ -334,14 +334,19 @@ async def logo(source: str, site: str):
 
 
 @app.get("/api/image", dependencies=[Depends(connecte)])
-async def relayer(u: str):
-    """Une couverture que le navigateur n'a pas réussi à prendre lui-même. Seulement chez les catalogues que Tomarr connaît."""
-    r = await logos.relayer(u)
-    if not r:
-        raise HTTPException(404, "pas d'image")
-    return Response(r[1], media_type=r[0], headers={"Cache-Control": "private, max-age=604800"})
+async def relayer(u: str, g: int = 0):
+    """Une couverture que le navigateur n'a pas réussi à prendre lui-même. Seulement chez les catalogues que Tomarr connaît. `g` : pour la page du livre."""
+    if not (r := _relais.get((u, g))):
+        if not (r := await logos.relayer(u)):
+            raise HTTPException(404, "pas d'image")
+        b = await anyio.to_thread.run_sync(couvertures.reduire, r[1], 1000 if g else 450, 250_000 if g else 60_000, limiter=COUVERTURES)
+        r = _relais[u, g] = (logos.nature(b) or r[0], b)
+        while sum(len(x[1]) for x in _relais.values()) > 40_000_000:
+            _relais.pop(next(iter(_relais)), None)
+    return Response(r[1], media_type=r[0], headers={"Cache-Control": "private, max-age=2592000"})
 
 
+_relais = {}  # les dernières relayées : le même mur, ouvert par un autre ami, ne redemande rien au catalogue
 COUVERTURES = anyio.CapacityLimiter(8)  # un mur entier de couvertures ne prend pas la place des autres réponses, et ménage Grimmory
 
 

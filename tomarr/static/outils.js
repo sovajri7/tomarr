@@ -170,14 +170,17 @@ export function fenetre(titre, attrs = {}) {
 
 /* ---------- images ---------- */
 /* chaque catalogue sait servir ses couvertures en plusieurs tailles : une étagère n'a pas besoin de l'affiche */
+/* timbre : une ligne du calendrier. petite : une étagère. moyenne : la même sur l'écran fin d'un téléphone. grande : la page du livre */
+const APPLE = { mini: "60x90", timbre: "120x180", petite: "300x450", moyenne: "450x675", grande: "600x900" };
 export function vignette(u, t) {
   if (!u) return u;
   if (u.startsWith("/api/couverture/")) return t === "grande" ? u + "&g=1" : u;
-  if (u.includes(".pstatic.net/")) return "/api/image?u=" + encodeURIComponent(u);  // WEBTOON ne donne ses images qu'à Tomarr
-  if (u.includes("mzstatic.com")) return u.replace(/\/\d+x\d+bb/, { mini: "/60x90bb", petite: "/300x450bb", grande: "/600x900bb" }[t]);
-  if (u.includes("anilist.co")) return u.replace(/\/cover\/(large|medium|small)\//, (_, a) => `/cover/${{ mini: "small", petite: "medium", grande: a === "large" ? "large" : "medium" }[t]}/`);
-  if (u.includes("openlibrary.org")) return u.replace(/-L\.jpg$/, { mini: "-S.jpg", petite: "-M.jpg", grande: "-L.jpg" }[t]);
-  return u.replace(/\._SL500_/, { mini: "._SL75_", petite: "._SL300_", grande: "._SL500_" }[t]);
+  if (u.includes(".pstatic.net/")) return "/api/image?u=" + encodeURIComponent(u) + (t === "grande" ? "&g=1" : "");  // WEBTOON ne donne ses images qu'à Tomarr
+  if (u.includes("mzstatic.com")) return u.replace(/\/\d+x\d+bb(\.\w+)?/, (_, e) => `/${APPLE[t]}bb${e ? ".webp" : ""}`);  // trois fois plus léger que le même en JPEG
+  if ((/anilist\.co\/.*\.png$/.test(u) || u.includes("epagine.fr/")) && t !== "mini") return "/api/image?u=" + encodeURIComponent(u) + (t === "grande" ? "&g=1" : "");  // jusqu'à un demi-méga chacune chez eux, trente kilos une fois réduites
+  if (u.includes("anilist.co")) return u.replace(/\/cover\/(large|medium|small)\//, (_, a) => `/cover/${t === "mini" ? "small" : ["moyenne", "grande"].includes(t) && a === "large" ? "large" : "medium"}/`);
+  if (u.includes("openlibrary.org")) return u.replace(/-L\.jpg$/, { mini: "-S.jpg", timbre: "-M.jpg", petite: "-M.jpg" }[t] || "-L.jpg");
+  return u.replace(/\._SL500_/, { mini: "._SL75_", timbre: "._SL160_", petite: "._SL300_", moyenne: "._SL450_", grande: "._SL500_" }[t]);
 }
 /* un livre sans couverture reçoit une reliure de toile, avec son titre et son auteur */
 export function sansImage(texte, qui) {
@@ -187,9 +190,9 @@ export function sansImage(texte, qui) {
 /* `src` : une adresse, ou plusieurs par ordre de préférence. Un catalogue qui flanche est redemandé par Tomarr avant de passer à la suivante */
 export function image(src, texte, tot, t = "petite", qui = "") {
   const l = [src].flat().filter(Boolean); if (!l.length) return sansImage(texte, qui);
-  const petite = vignette(l[0], t), grande = l[0].startsWith("/api/couverture/") ? petite : vignette(l[0], "grande");  // la petite d'un de tes livres est déjà nette sur un écran fin
-  const i = h("img", { alt: "", loading: tot ? "eager" : "lazy", decoding: "async", referrerpolicy: "no-referrer", src: petite, srcset: grande !== petite ? `${petite} 1x, ${grande} 2x` : null });
-  const relais = u => /^https:/.test(u) ? ["/api/image?u=" + encodeURIComponent(vignette(u, t))] : [], suite = [...(petite !== l[0] ? [l[0]] : []), ...relais(l[0]), ...l.slice(1).flatMap(u => [vignette(u, t), ...relais(u)])];
+  const petite = vignette(l[0], t), fine = l[0].startsWith("/api/couverture/") ? petite : vignette(l[0], { mini: "timbre", petite: "moyenne" }[t] || t);  // la petite d'un de tes livres est déjà nette sur un écran fin
+  const i = h("img", { alt: "", loading: tot ? "eager" : "lazy", decoding: "async", referrerpolicy: "no-referrer", src: petite, srcset: fine !== petite ? `${petite} 1x, ${fine} 2x` : null });
+  const relais = u => /^https:/.test(u) ? ["/api/image?u=" + encodeURIComponent(vignette(u, t)) + (t === "grande" ? "&g=1" : "")] : [], suite = [...(petite !== l[0] ? [l[0]] : []), ...relais(l[0]), ...l.slice(1).flatMap(u => [vignette(u, t), ...relais(u)])];
   let vide = false;
   const secours = () => {
     if (vide) while (suite.length && suite[0].startsWith("/api/image")) suite.shift();  // le catalogue a répondu qu'il n'a rien : inutile d'insister

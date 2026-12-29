@@ -67,10 +67,11 @@ async function plusJamaisAnglais() {
 }
 function propositions(d) {
   const o = d.oeuvre, p = d.propose, mieux = p.every(x => x.mieux), choisir = h("button", { type: "button", class: "lien", onclick: fiche(o, d.voulus) }, "Choisir moi-même");
-  const edition = p[0].edition, doute = p[0].doute;
-  const question = edition ? `Introuvable dans l'édition demandée, mais trouvé en ${edition}` : doute ? "Rien sous ce titre exact, est-ce celui-ci ?" : mieux ? `Une meilleure version existe, ${p[0].raison}` : d.anglais ? "Trouvé en anglais, pas en français" : p.length > 1 ? `${p.length} versions trouvées` : "Une version trouvée";
+  const edition = p[0].edition, doute = p[0].doute, audio = p[0].audio;
+  const question = edition ? `Introuvable dans l'édition demandée, mais trouvé en ${edition}` : audio ? "Introuvable en livre, mais il existe en livre audio" : doute === "autre auteur" ? "Même titre, mais pas signé du même nom. Est-ce celui-ci ?" : doute ? "Rien sous ce titre exact, est-ce celui-ci ?" : mieux ? `Une meilleure version existe, ${p[0].raison}` : d.anglais ? "Trouvé en anglais, pas en français" : p.length > 1 ? `${p.length} versions trouvées` : "Une version trouvée";
   const gestes = mieux ? [vif("Remplacer", prendre(d, true), "bouton"), vif("Garder le mien", () => refuser(d, "Tu gardes le tien, cette question ne reviendra pas"))]
     : edition ? [vif("Prendre cette édition", prendre(d), "bouton"), vif("Non, l'édition demandée", () => refuser(d, "Cette édition ne sera plus proposée", { message: "", prochain: 0 }))]
+    : audio ? [vif("Prendre le livre audio", prendre(d), "bouton"), vif("Non, seulement le livre", () => refuser(d, "Tomarr ne cherche que le texte", { message: "", prochain: 0 }))]
     : doute ? [vif("Oui, c'est lui", prendre(d), "bouton"), vif("Non", () => refuser(d, "Celui-là ne reviendra pas", { message: "", prochain: 0 })), choisir]
     : d.anglais ? [vif("Attendre le français", () => refuser(d, `${o.titre} : seulement en français désormais`, { langue: "fr", message: "Pas encore trouvé en français" }), "bouton"), vif("Prendre l'anglais", prendre(d)), admin() && bouton("Plus jamais d'anglais", plusJamaisAnglais, "lien")]
     : [vif("Télécharger", prendre(d), "bouton"), vif("Pas celle-là", () => refuser(d, "Celle-là ne reviendra pas, Tomarr en cherche une autre", { message: "", prochain: 0 })), choisir];

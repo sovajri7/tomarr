@@ -8,7 +8,7 @@ import re
 import time
 from pathlib import Path
 
-from . import adultes, avoir, base, bibliotheque, comptes, connus, demandes, departements, fonds, gouts, indexeurs, libres, palmares, sources
+from . import adultes, avoir, base, bibliotheque, comptes, connus, demandes, departements, fonds, gouts, indexeurs, libres, palmares, sources, tirage
 from .sources import JOUR, _CHAMPS, _json, _anilist, _series, apple, audible, digne, doucement, fiche, norm, oeuvre, un_genre
 from .texte import cle_serie, couverture, mots, nom_probable
 
@@ -296,7 +296,11 @@ def _graines():
 async def _pour_toi(genre, page):
     from . import conseils
     u = comptes.moi()
-    l = [o for o in conseils.encore_bons(await conseils.pour(u), u) if not genre or o["genre"] == genre]
+    l = conseils.encore_bons(await conseils.pour(u), u)
+    if u:
+        l = tirage.tirer("conseils", u, l, lambda o: cle_serie(o["serie"] or o["titre"]), lambda o: o["genre"], lambda o: o.get("raison"))
+    if genre:
+        l = tirage.varier([o for o in l if o["genre"] == genre], lambda o: o.get("raison"))
     return l[(page - 1) * PAR_PAGE:page * PAR_PAGE], len(l) > page * PAR_PAGE
 
 

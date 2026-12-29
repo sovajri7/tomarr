@@ -214,12 +214,13 @@ def _atom(n, chemin, q=""):
         r.append(f'<entry><title>{x(titre)}</title><id>urn:tomarr:{x(vers)}</id><updated>{_date()}</updated><content type="text">{x(detail)}</content><link rel="subsection" href="/opds/{x(vers)}" type="{ACQ}"/></entry>')
     for f in n["livres"]:
         e, i = extension(f), f["id"]
+        dos = " : ".join(filter(None, [f["titre"] if f["titre"] != nom_de(f) else "", base.cache_lire(f"dos {i}")]))  # le résumé, quand Tomarr l'a déjà lu
         try:
             quand = _date(datetime.datetime.fromisoformat((f.get("ajout") or "")[:19]).replace(tzinfo=datetime.UTC).timestamp())
         except ValueError:
             quand = _date()
         r.append(f'<entry><title>{x(nom_de(f))}</title><id>urn:tomarr:livre:{i}</id><updated>{quand}</updated>' + "".join(f"<author><name>{x(a)}</name></author>" for a in f["auteurs"][:4]) + (f"<dc:language>{x(f['langue'])}</dc:language>" if f.get("langue") else "") + "".join(f'<category term="{x(g)}" label="{x(g)}"/>' for g in (f.get("genres") or [])[:5])
-                 + (f'<content type="text">{x(f["titre"])}</content>' if f["titre"] != nom_de(f) else "") + f'<link rel="http://opds-spec.org/image" href="/opds/couverture/{i}" type="image/jpeg"/><link rel="http://opds-spec.org/image/thumbnail" href="/opds/couverture/{i}" type="image/jpeg"/>'
+                 + (f'<content type="text">{x(dos)}</content>' if dos else "") + f'<link rel="http://opds-spec.org/image" href="/opds/couverture/{i}" type="image/jpeg"/><link rel="http://opds-spec.org/image/thumbnail" href="/opds/couverture/{i}" type="image/jpeg"/>'
                  f'<link rel="http://opds-spec.org/acquisition" href="/opds/livre/{i}/{quote(nom_fichier(f))}" type="{MIMES[e]}" length="{int(f.get("ko") or 0) * 1000}"/></entry>')
     return Response("".join(r) + "</feed>", media_type=genre + ";charset=utf-8")
 

@@ -8,6 +8,7 @@ import time
 
 from . import auteurs as fiches_auteurs
 from . import avoir, base, bibliotheque, indexeurs, qbit, regles, sources, suivi
+from .texte import _auteur_vu as texte_auteur
 from .texte import DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, autre_serie, cle_serie, contient, couverture, groupe, mots, norm, numero_fichier, parlants, rang_format
 
 journal = logging.getLogger("tomarr")
@@ -229,7 +230,7 @@ def reconcilier():
             _alleger(d)
 
 
-MOTEUR = 18  # à augmenter quand Tomarr apprend à mieux reconnaître les titres : ce qui était introuvable mérite un nouvel essai
+MOTEUR = 19  # à augmenter quand Tomarr apprend à mieux reconnaître les titres : ce qui était introuvable mérite un nouvel essai
 
 
 def reveiller():
@@ -257,6 +258,10 @@ def relancer(i, forcer=False):
     toucher(i)
     if forcer and d["propose"] and d["propose"][0].get("edition"):
         maj(i, **_autre_edition(d))
+        return _reveil.set()
+    if forcer and d["propose"] and d["propose"][0].get("audio"):  # le livre audio à la place du texte
+        o = d["oeuvre"]
+        maj(i, oeuvre={**o, "genre": "audio", "id": f"audio:{norm(o['titre'])}", "isbn13": None}, tomes=[], prochain=0, essais=0, vus=[], message="", propose=[{"ok": True, "signature": d["propose"][0]["signature"]}])
         return _reveil.set()
     if forcer and d["propose"] and d["propose"][0].get("mieux"):  # tu acceptes un remplacement
         maj(i, mieux=0, propose=[{"ok": True, "mieux": True}])
@@ -286,8 +291,8 @@ def _refuser(i):
     k = {"propose": [], "refus": [*d["refus"], *s]}
     if d["propose"] and d["propose"][0].get("mieux"):
         k["refus"] += [f"mieux|{n}" for p in d["propose"] for n in (p.get("tomes") or [None])]
-    elif any(p.get("edition") or p.get("doute") for p in d["propose"]):  # ni cette édition, ni un autre titre approchant
-        k["refus"] += [f"edition|{p['edition']}" if p.get("edition") else "doute|" for p in d["propose"]]
+    elif any(p.get("edition") or p.get("doute") or p.get("audio") for p in d["propose"]):  # ni cette édition, ni un autre titre approchant, ni le livre audio
+        k["refus"] += [f"edition|{p['edition']}" if p.get("edition") else "audio|" if p.get("audio") else "doute|" for p in d["propose"]]
         k.update(prochain=0, message="")
     elif en_repli(d):
         k.update(langue="fr", message="Pas encore trouvé en français")
@@ -452,12 +457,25 @@ def _proche(d, l, reste, vus, c):
         p = v["tomes"]
         if pourquoi_pas({**v, "correspond": True, "note": max(v["note"], 60)}, cc, vus, p[1] - p[0] + 1 if p else 1) is None:
             s = v["sources"] if v["sources"] is not None else 3
-            bons.append(((v["integrale"] or bool(p and p[1] - p[0] > 2)) if q["sorte"] == "edition" else True, q["dit"] == "titre plus long", s, v))
+            bons.append((q["dit"] != "autre auteur", (v["integrale"] or bool(p and p[1] - p[0] > 2)) if q["sorte"] == "edition" else True, q["dit"] == "titre plus long", s, v))
     if not bons:
         return None
-    v = max(bons, key=lambda x: x[:3])[3]
+    v = max(bons, key=lambda x: x[:4])[4]
     return {"signature": signature(v), "titre": v["titre"], "langue": v["langue"], "direct": bool(v.get("direct")), "indexeur": v["indexeur"], "taille": v["taille"], "sources": v["sources"], "tomes": [],
             **({"edition": v["doute"]["dit"]} if v["doute"]["sorte"] == "edition" else {"doute": v["doute"]["dit"]})}
+
+
+async def _en_audio(d, c):
+    """Le texte est introuvable : existe-t-il au moins en livre audio, du même auteur ? À proposer, jamais pris d'office."""
+    o = {**d["oeuvre"], "genre": "audio"}
+    if d["oeuvre"]["genre"] != "livre" or o["est_serie"] or not o["auteurs"] or "audio|" in d["refus"] or any(k in index() for k in cles(o)) or await asyncio.to_thread(acquis, o):
+        return None
+    refusee, (l, _) = _refusees(d), await _versions(o)
+    bons = [v for v in l if not refusee(v) and set(v["formats"]) & set(EXT_AUDIO) and texte_auteur(o["auteurs"], v["titre"]) and acceptable(v, {**regles.pour("audio"), "langue": "fr"}, ())]
+    if not bons:
+        return None
+    v = max(bons, key=lambda v: v.get("rang", v["note"]))
+    return {"signature": signature(v), "titre": v["titre"], "langue": v["langue"], "direct": bool(v.get("direct")), "indexeur": v["indexeur"], "taille": v["taille"], "sources": v["sources"], "tomes": [], "audio": True}
 
 
 def classer(l, reste, connu, ouvert, unique=None):
@@ -725,6 +743,9 @@ async def traiter(i):
             reste = await tenter(toute, reste, None, cl, prendre_seul)
 
     if not pris and not propose and (reste or ouvert) and (autre := autre or _proche(d, toute, reste, vus, c)):
+        propose.append(autre)
+        proposes.add(autre["signature"])
+    if not pris and not propose and reste and not pannes and (autre := await _en_audio(d, c)):
         propose.append(autre)
         proposes.add(autre["signature"])
     k = {"vus": sorted(vus - proposes)[-300:] if agir else d["vus"], "propose": propose or remplacements, "connu": connu}

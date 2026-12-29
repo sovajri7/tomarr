@@ -67,7 +67,8 @@ RE_ANNEE = re.compile(r"(?<!\d)(19[5-9]\d|20[0-4]\d)(?!\d)")
 RE_FR = re.compile(r"(?<![a-z])(french|truefrench|vff|vfi|vf|fran[cç]ais|fra|fre|fr)(?![a-z])", re.I)
 RE_MULTI = re.compile(r"(?<![a-z])multi(?![a-z])", re.I)
 # « Anglais » ne compte qu'entre crochets ou en étiquette : « Le Patient anglais » est un livre français
-RE_EN = re.compile(r"(?<![a-z])(english|eng|en)(?![a-z])|[\[(][^\])]*(?<![a-z])anglais(?![a-z])[^\])]*[\])]|(?<![a-z])(?:version|vo)[ ._-]anglaise?(?![a-z])|[.]anglais(?![a-z])", re.I)
+# « L'Avenir en commun », « Le tour du monde EN 80 jours » : « en » n'est une langue qu'entre crochets, ou en capitales devant un format ou à la fin
+RE_EN = re.compile(r"(?<![a-z])(?:english|eng)(?![a-z])|[\[(](?:[^\])]*[ /,+|-])?en[\])]|[-–|/]\s*en\s*$|(?-i:(?<![A-Za-z])EN)(?=\s*$|\s*[\[\](){}|/+]|[\s._-]+(?:epub|pdf|cb[zr7]|azw3?|mobi|mp3|m4[ab]|ebook|digital|scan)|-[A-Za-z0-9]+$)|[\[(][^\])]*(?<![a-z])anglais(?![a-z])[^\])]*[\])]|(?<![a-z])(?:version|vo)[ ._-]anglaise?(?![a-z])|[.]anglais(?![a-z])", re.I)
 RE_AUTRE = re.compile(r"(?<![a-z])(pt-?br|brazilian|portugu[eê]s|german|deutsch|spanish|espa[nñ]ol|castellano|italian|ita|portuguese|polish|rus|russian)(?![a-z])", re.I)
 RE_FORMAT = re.compile(r"(?<![a-z0-9])(epub|azw3|azw|mobi|fb2|pdf|cbz|cbr|cb7|m4b|m4a|mp3|flac|opus)(?![a-z0-9])", re.I)
 
@@ -75,8 +76,22 @@ RE_FORMAT = re.compile(r"(?<![a-z0-9])(epub|azw3|azw|mobi|fb2|pdf|cbz|cbr|cb7|m4
 RE_BIS = re.compile(r"\s*bis(?![a-z0-9])", re.I)
 
 
+RE_TO = re.compile(r"(?<![A-Za-z])TO(?=\d{1,2}(?!\d))")  # « INTEGRALE.TO1 » : la lettre O tapée pour un zéro
+RE_NUMEROTE = re.compile(r"^(.*?\w)\W+(?:n[°ºo]?\.?|nr\.?|#)\s*(\d{1,3})\s*$", re.I)
+
+
+def numero_du_nom(s, noms):
+    """« Kaiju No.8 » porte un numéro qui n'est pas un tome, et chacun l'écrit à sa façon : « Kaiju.N8.T14 », « Kaiju n°8 - Tome 3 »."""
+    if not (vrai := RE_NUMEROTE.match(noms[0] or "")) if noms else True:
+        return s
+    for m in filter(None, map(RE_NUMEROTE.match, dict.fromkeys(n for n in noms if n))):
+        debut = r"[\W_]+".join(map(re.escape, re.findall(r"\w+", m[1])))
+        s = re.sub(rf"(?<![^\W_]){debut}[\W_]+(?:n[°ºo]?|nr|\#)?[\W_]*0*{m[2]}(?!\d)", lambda _: f"{vrai[1]} No {vrai[2]}", s, flags=re.I)
+    return s
+
+
 def nettoyer(s):
-    s = re.sub(r"(?<=\d)\.(?=5\b)", "§", s or "")
+    s = re.sub(r"(?<=\d)\.(?=5\b)", "§", RE_TO.sub("T0", s or ""))
     s = re.sub(r"[_.+\[\](){}|,;!?\"«»]+", " ", s).replace("§", ".")
     return re.sub(r"\s+", " ", s).strip()
 
@@ -158,6 +173,7 @@ def numero_fichier(nom, serie="", genre="manga"):
     """Numéro de tome (ou de chapitre) d'après un nom de fichier ou de dossier."""
     if m := RE_TOME_CHAPITRES.match(nom):
         return int(m[1])
+    nom = numero_du_nom(nom, [serie])
     s = nettoyer(re.sub(r"\.[a-z0-9]{2,4}$", "", nom, flags=re.I))
     if m := RE_TOME.search(s):
         return _tome(m)
@@ -309,6 +325,13 @@ def _vrai_nom(n):
     return len(r) > 1 or bool(r) and len(r[0]) > 4
 
 
+def titre_court(t):
+    """Le titre sans son sous-titre : « L'Avenir en commun. Le programme de la France insoumise… » donne « L'Avenir en commun »."""
+    t = re.split(r"\s+[-–:(]\s*|\s*:\s+", t or "")[0]
+    c = re.split(r"(?<=[a-zà-ÿ]{3})\.\s+(?=[A-ZÀ-Ý])", t)[0]
+    return c if len(mots(c)) > 1 else t
+
+
 def aligner(titre, noms, auteur=False, serie=True):
     """Réécrit le titre d'une version avec les mots exacts du premier nom, partout où l'un des noms y figure à une variante près.
 
@@ -401,12 +424,16 @@ def genre_de(voulu):
 RE_FANZINE = re.compile(r"\s*\(C\d{2,3}\)")
 
 
+RE_A_COTE = re.compile(r"^(.*?\w)\W*\s(?:side|another|gaiden)[ -]story\s*[:–-]\s*(.*\w.*)$", re.I)  # « Goblin Slayer Side Story: Year One » circule sous « Goblin Slayer Year One »
+
+
 def noms_surs(voulu):
     """Les noms sous lesquels une version peut circuler, le sien d'abord. Un nom plus long que le sien n'est gardé que s'il est officiel : « Gantz/Osaka » n'est pas « Gantz »."""
     ref = voulu.get("serie") or voulu.get("titre") or ""
     if not voulu.get("serie"):
         return [ref, re.split(r"\s+[-–:(]\s*|\s*:\s+", ref)[0], *(voulu.get("alias") or [])]
     a, r = [n for n in voulu.get("alias") or [] if n], set(mots(ref))
+    a = [*dict.fromkeys(f"{m[1]} {m[2]}" for n in [ref, *a] if (m := RE_A_COTE.match(n))), *a]
     seuls = [set(mots(n)) for n in a if not set(mots(n)) >= r]
     return [ref, *(n for k, n in enumerate(a) if not (e := set(mots(n))) > r or k < 2 or any(e - r <= x for x in seuls))]
 
@@ -414,6 +441,10 @@ def noms_surs(voulu):
 def _auteur_vu(auteurs, titre):
     t = norm(titre).split()
     return any(m and any(x == m or len(m) > 3 and len(x) > 3 and _son(x) == _son(m) for x in t) for m in ((mots(a)[-1:] or [""])[0] for a in auteurs or []))
+
+
+def sans_auteur(l):
+    return not any(norm(a) not in ("anonyme", "anonymous", "collectif", "inconnu", "divers", "") for a in l or [])
 
 
 def _a_verifier(voulu, titre, v, auteur_vu):
@@ -424,8 +455,13 @@ def _a_verifier(voulu, titre, v, auteur_vu):
         if suite and all(m in EDITIONS for m in suite):
             return {"sorte": "edition", "dit": EDITIONS[suite[0]]}
         return None
-    if not auteur_vu:
+    f = set(v["formats"])
+    if voulu.get("genre") != "audio" and f and f <= set(EXT_AUDIO):
         return None
+    if not auteur_vu:  # « L'épopée de Gilgamesh » n'a pas d'auteur, et un long titre repris mot pour mot mérite d'être montré
+        reste = [m for m in norm(titre).split() if m not in set(mots(ref, True)) | VIDES | TECHNIQUES and not re.search(r"\d", m)]
+        assez = len(mots(ref)) > (1 if sans_auteur(voulu.get("auteurs")) else 2)
+        return {"sorte": "titre", "dit": "autre auteur"} if f and voulu.get("genre") == "livre" and assez and len(reste) < 5 and couverture(ref, titre) == 1 and _d_affilee([ref], titre) else None
     propres = {m for a in voulu.get("auteurs") or [] for m in mots(a, True)}
     t = _jusqu_au_numero([m for m in norm(titre).split() if m not in propres])
     u, r = [m for m in t if m not in VIDES], mots(ref)
@@ -451,7 +487,7 @@ def _jusqu_au_numero(l):
     """Ce qui précède le premier numéro, la première année ou le premier mot technique."""
     r = []
     for m in l:
-        if re.search(r"\d", m) or m in TECHNIQUES and m not in ("edition", "editions"):
+        if re.search(r"\d", m) or m in TECHNIQUES and m not in ("edition", "editions", "en"):
             break
         r.append(m)
     return r
@@ -471,6 +507,7 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
 
     `langue` : celle qu'annonce le site quand le titre n'en dit rien.
     `gouts` : la règle de ce genre (regles.pour) : ses formats, ses mots, le poids voulu. `rang` sert à trier, `ecarte` dit pourquoi Tomarr n'y touchera pas."""
+    titre = numero_du_nom(RE_TO.sub("T0", titre), [voulu.get("serie") or "", *(voulu.get("alias") or [])])
     v, entier = lire_version(titre), titre
     v["langue"] = v["langue"] or langue
     auteur_vu = _auteur_vu(voulu.get("auteurs"), titre)
@@ -521,6 +558,8 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
             sur = bool(parlants(ref))  # « A à L » se lit dans « Jusqu'à l'aube »
         if not sur or not _d_affilee([ref, principal], titre):
             ok, note = False, note - 30
+        elif genre == "livre" and voulu.get("tome_livre") is None and voulu.get("auteurs") and sum(m.isalpha() and len(m) > 2 for m in en_trop) > 1:
+            ok, note = False, note - 30  # « Secrets et mensonges - Charlotte Byrd » quand on cherche celui de Georg Simmel
     if auteur_vu:
         note += 10
 

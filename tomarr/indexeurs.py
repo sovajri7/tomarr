@@ -13,7 +13,7 @@ import httpx
 from defusedxml import ElementTree
 
 from . import adultes, autrenom, base, enligne, flux, fonds, libres, palmares, regles, torrent
-from .texte import RE_AILLEURS, couverture, mots, norm, noms_surs, noter, ordonner
+from .texte import RE_AILLEURS, RE_NUMEROTE, couverture, mots, norm, noms_surs, noter, ordonner, titre_court
 
 CATEGORIES = {"livre": [7000, 7020], "bd": [7000, 7030, 7020], "comic": [7000, 7030, 7020], "manga": [7000, 7030, 7020], "webtoon": [7000, 7030, 7020], "audio": [3030]}
 VERSIONS = {}  # id -> version trouvée : le navigateur n'envoie jamais d'adresse, seulement cet id
@@ -219,9 +219,11 @@ async def interroger(src, idx, texte, cats):
 
 def requetes(o, numero):
     """Le texte à chercher : court, car les trackers exigent que tous les mots soient présents."""
-    t = o.get("serie") or re.split(r"\s+[-–:(]\s*|\s*:\s+", o.get("titre") or "")[0]
+    t = o.get("serie") or titre_court(o.get("titre"))
     t = re.sub(r"\b(?:[ldjcsnm]|qu)[’'`´](?=\w)", "", t, flags=re.I)
-    t = re.sub(r"\s+", " ", re.sub(r"[’'`´\"«»!?:;,()\[\]]", " ", t)).strip()
+    t = re.sub(r"\s+", " ", re.sub(r"[’'`´\"«»!?:;,()\[\]]|(?<=\s)&(?=\s)", " ", t)).strip()
+    if len(mots(t)) > 1:  # « Seven.Deadly.Sins.[INTEGRALE] » : l'article du début manque souvent
+        t = re.sub(r"^(?:the|les?|la|une?)\s+(?=\S)", "", t, flags=re.I)
     # Un titre d'un ou deux mots ramène n'importe quoi : le nom de l'auteur aide.
     if o.get("genre") == "livre" and not o.get("serie") and len(mots(t)) < 3 and o.get("auteurs"):
         t += " " + (plume(o).split() or [""])[-1]
@@ -242,11 +244,12 @@ def secours(o, autres=(), maxi=4):
 
     Une question qui contient tous les mots d'une question déjà posée ne peut rien apporter de plus : elle est sautée."""
     titre, serie = o.get("titre") or "", o.get("serie") or ""
-    ref, noms = serie or re.split(r"\s+[-–:(]\s*|\s*:\s+", titre)[0], []
+    ref, noms = serie or titre_court(titre), []
     colle = _simple(re.sub(r"(?<=\w)[’'`´](?=\w)", "", ref))  # « LAutre Moi », « Hells Paradise »
     auteur = plume(o)
     famille = (auteur.split() or [""])[-1]
     if serie:
+        noms += [f"{m[1]} N{m[2]}"] if (m := RE_NUMEROTE.match(serie)) else []  # « Kaiju.N8.T14 »
         noms += [requetes({"serie": n}, None) for n in [*noms_surs(o)[1:], *autres] if not RE_AILLEURS.search(n)]
         noms += [colle] if colle != _simple(ref) else []
         if (court := re.split(r"\s*:\s+|\s+[-–]\s+", serie)[0]) != serie and len(mots(court)) > 1:

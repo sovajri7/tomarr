@@ -29,11 +29,11 @@ def nette(b):
     return l >= NETTE and 1.15 * l <= h <= 1.85 * l
 
 
-def reduire(b, large):
+def reduire(b, large, leger=250_000):
     """La même image, pas plus large que l'écran ne la montre. Rendue telle quelle si elle est déjà légère."""
     try:
         i = Image.open(io.BytesIO(b))
-        if i.size[0] <= large * 1.1 and len(b) < 250_000:
+        if i.size[0] <= large * 1.1 and len(b) < leger:
             return b
         i.draft("RGB", (large, large * 2))
         i = i.convert("RGB")

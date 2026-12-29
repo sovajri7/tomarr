@@ -8,7 +8,7 @@ import time
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
-from . import base, bibliotheque, calendrier, classement, comptes, demandes, envies, grimmory, lecture, lectures, parcourir, rayons, sources
+from . import base, bibliotheque, calendrier, chezsoi, classement, comptes, demandes, envies, grimmory, lecture, lectures, parcourir, rayons, sources
 from .comptes import connecte
 from .reponses import repondre
 from .texte import GENRES, cle_serie
@@ -73,6 +73,12 @@ def a_lire():
     r = lectures.reprendre(comptes.moi())
     n, depuis = parcourir.depuis_visite(comptes.moi()["id"])
     return {"reprendre": r, "neufs": parcourir.neufs({x["id"] for x in r}, 160), "nouveaux": n, "depuis": depuis}
+
+
+@routes.get("/api/idees")
+def idees(autre: bool = False):
+    """À lire maintenant : ce que tu as déjà et n'as jamais ouvert, choisi pour toi, et qui change d'une visite à l'autre."""
+    return {"idees": chezsoi.idees(comptes.moi(), autre)}
 
 
 @routes.get("/api/livre/{i}")

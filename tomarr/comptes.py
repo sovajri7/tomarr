@@ -33,7 +33,7 @@ DROITS = {
     # demander
     "POST /api/demandes": TOUS, "GET /api/souhaits": TOUS, "DELETE /api/souhaits/{i}": TOUS,
     # lire
-    **dict.fromkeys(("GET /api/bibliotheque", "GET /api/lectures", "GET /api/reprendre", "GET /api/alire", "GET /api/livre/{i}", "GET /api/livre/{i}/pages",
+    **dict.fromkeys(("GET /api/bibliotheque", "GET /api/lectures", "GET /api/reprendre", "GET /api/alire", "GET /api/idees", "GET /api/livre/{i}", "GET /api/livre/{i}/pages",
                      "GET /api/livre/{i}/page/{n}", "GET /api/livre/{i}/texte/{k}", "GET /api/livre/{i}/piece/{nom:path}", "GET /api/livre/{i}/son/{k}", "GET /api/livre/{i}/fichier", "PUT /api/livre/{i}/position", "PUT /api/livres/statut", "GET /api/envies", "PUT /api/envie", "GET /api/calendrier", "PUT /api/livre/{i}/note",
                      "POST /api/etageres", "PUT /api/etageres/{i}", "DELETE /api/etageres/{i}", "PUT /api/etageres/{i}/livres"), TOUS),
     # ses liseuses

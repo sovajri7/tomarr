@@ -1,11 +1,10 @@
-import { S, GENRES, moi, modere, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, cacher, retour, visage, image, tirages, versGenre, oublierEcrans, teinteDe, fixe } from "./outils.js";
+import { S, GENRES, moi, modere, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, cacher, retour, visage, image, tirages, versGenre, oublierEcrans, teinteDe, fixe, lire, unites } from "./outils.js";
 import { allees, choixGenre, piste, sansFin, derouler } from "./etal.js";
 import { envies, voirListe, suivreEnvies, ronds } from "./envies.js";
 import { lireCalendrier, jourDe, nomSortie, ouvrirSortie, dansCombien } from "./calendrier.js";
-import { livre, mur, attente, lecture, ecarter, voulue, ouvrir, pasPourMoi, refaire } from "./cartes.js";
+import { livre, mur, attente, lecture, ecarter, voulue, pasPourMoi, refaire } from "./cartes.js";
 import { lireTout, repartir, tableau, toutRefuser, mienne } from "./demandes.js";
-import { lireCollection, placeDe, lireLectures, ouvrirSerie, face, unLivre, nouveaute } from "./biblio.js";
-import { demander } from "./demander.js";
+import { lireCollection, biblio, cleSerie, placeDe, lireLectures, ouvrirSerie, face, unLivre, nouveaute } from "./biblio.js";
 import { suivre } from "./telechargements.js";
 
 /* ---------- ce qui a déjà été lu, gardé dix minutes ---------- */
@@ -109,36 +108,51 @@ function maListe() {
   return e;
 }
 
-/* ---------- choisi pour toi : de grandes cartes qui disent pourquoi, et où un geste suffit pour garder, demander ou écarter ---------- */
+/* ---------- à lire maintenant, dans la bibliothèque : de grandes cartes qui disent pourquoi. La carte mène à la fiche, le bouton ouvre le livre, la croix l'écarte ---------- */
 /* le résumé prend les lignes entières qui restent sous le titre, et finit par des points de suspension */
 const lignes = new ResizeObserver(l => { for (const d of new Set(l.map(x => x.target.closest(".conseil-dit")))) {
   const s = d?.querySelector("small"); if (!s) continue; s.hidden = false;
   const n = Math.floor((parseFloat(getComputedStyle(d).maxHeight) - (s.offsetTop - d.offsetTop) + 1) / parseFloat(getComputedStyle(s).lineHeight)); s.style.setProperty("--n", n); s.hidden = n < 1;
 } });
-function carteConseil(o) {
-  const e = h("article", { class: "conseil", "data-g": o.genre }), couv = image(o.image, o.titre, false, "petite", o.auteurs[0]), nom = o.serie || o.titre;
-  const vu = h("button", { type: "button", class: "conseil-quoi", onclick: () => ouvrir(o, null, e.querySelector(".vignette img")) }, h("span", { class: "vignette" + (o.genre === "audio" ? " carree" : "") }, couv),
-    h("span", { class: "conseil-dit" }, h("em", {}, o.raison), h("b", {}, o.court || o.titre), h("span", {}, o.auteurs.slice(0, 2).join(", ")), o.resume && h("small", {}, o.resume.replace(/<[^>]+>/g, " "))));
-  e.o = o;
-  e.maj = () => {
-    const d = o.demande;
-    refaire(e, vu, h("div", { class: "conseil-gestes" }, h("button", { type: "button", class: "bouton", onclick: () => demander(o, { apres: e.maj }) }, d ? icone("coche") : null, d ? "Demandé" : "Demander"), ronds({ o }, e.maj),
-      h("button", { type: "button", class: "rond", title: "Ne plus me le proposer", "aria-label": `Ne plus me proposer ${nom}`, onclick: () => pasPourMoi(o, e) }, icone("croix"))));
-  };
-  e.maj(); lignes.observe(vu.lastChild); lignes.observe(vu.querySelector("b")); teinteDe(o.image).then(c => { if (c) { e.style.setProperty("--ct", c.t.toFixed(1)); e.style.setProperty("--ck", c.k.toFixed(3)); } });
+const idee = x => ({ genre: x.genre, serie: x.serie, titre: x.titre });  // ce que retient un « non »
+function carteChezToi(x) {
+  const nom = x.serie || x.titre, audio = x.genre === "audio", { s, v } = placeDe({ livre: x.serie ? null : x.id, serie: x.serie ? cleSerie(x.dessin, x.cle) : null }, biblio()), cible = s ? { s } : { x: v };
+  const e = h("article", { class: "conseil", "data-g": x.genre }), fiche = () => s && x.tomes > 1 ? aller({ vue: "serie", dessin: x.dessin, nom: x.cle }) : aller({ vue: "livre", id: x.id });
+  const vu = h("button", { type: "button", class: "conseil-quoi", onclick: fiche, "aria-label": `Voir la fiche de ${nom}` }, h("span", { class: "vignette" + (audio ? " carree" : "") }, image(x.image, nom, false, "petite", x.auteur)),
+    h("span", { class: "conseil-dit" }, h("em", {}, x.raison), h("b", {}, nom), h("span", {}, x.tomes > 1 ? unites(x.tomes, x.titre) + (x.auteur ? `, ${x.auteur}` : "") : x.auteur), x.resume && h("small", {}, x.resume)));
+  e.x = x;
+  e.maj = () => refaire(e, vu, h("div", { class: "conseil-gestes" }, h("button", { type: "button", class: "bouton", "aria-label": `${audio ? "Écouter" : "Lire"} ${nom}`, onclick: () => lire(x.lire, x.genre) }, icone(audio ? "ecouter" : "lecture"), audio ? "Écouter" : "Lire"), cible.s || cible.x ? ronds(cible, () => e.maj()) : null,
+    h("button", { type: "button", class: "rond", title: "Pas envie, ne plus me le proposer", "aria-label": `Ne plus me proposer ${nom}`, onclick: () => pasPourMoi(idee(x), e) }, icone("croix"))));
+  e.maj(); lignes.observe(vu.lastChild); lignes.observe(vu.querySelector("b")); teinteDe(x.image).then(c => { if (c) { e.style.setProperty("--ct", c.t.toFixed(1)); e.style.setProperty("--ck", c.k.toFixed(3)); } });
   return e;
 }
-function choisis() {
+function chezToi() {
   const { p, e: fleches } = piste("grands-conseils"), onglets = h("div", { class: "onglets", role: "group", "aria-label": "Quelle catégorie ?" });
-  const e = h("section", { class: "rangee choisis", hidden: true, "aria-label": "Choisi pour toi" }, h("div", { class: "rangee-tete" }, h("h2", {}, h("span", {}, icone("etincelle"), "Choisi pour toi")), onglets, fleches), p);
+  const autres = h("button", { type: "button", class: "lien autres", onclick: async () => { autres.disabled = true; try { poser(await api("idees?autre=1")); p.scrollLeft = 0; } catch (x) { annoncer(majuscule(x.message), true); } autres.disabled = false; } }, icone("recharger"), "D'autres idées");
+  const e = h("section", { class: "rangee choisis", hidden: true, "aria-label": "À lire maintenant" }, h("div", { class: "rangee-tete" }, h("h2", {}, h("span", {}, icone("livre"), "À lire maintenant")), onglets, autres, fleches), p);
+  let l = [], g = localStorage.getItem("tomarr-chezmoi") || "", avant = "";
+  function peindre() {
+    const la = GENRES.slice(1).filter(([id]) => l.some(x => x.genre === id)); if (!la.some(x => x[0] === g)) g = "";
+    onglets.replaceChildren(...(la.length > 1 ? [["", "Tout"], ...la] : []).map(([id, nom]) => h("button", { type: "button", "aria-pressed": String(id === g), onclick: () => { g = id; try { localStorage.setItem("tomarr-chezmoi", g); } catch { /* navigation privée */ } p.scrollLeft = 0; peindre(); } }, nom)));
+    derouler(p, l.filter(x => (!g || x.genre === g) && voulue(idee(x))), carteChezToi, null, 9);
+  }
+  const poser = r => { const c = JSON.stringify(r.idees); if (c === avant) return; avant = c; l = r.idees; e.hidden = !l.length; fixe(peindre); };
+  e.maj = async () => poser(await api("idees"));
+  return e;
+}
+
+/* ---------- choisi pour toi, chez les libraires : une rangée comme les autres, chaque couverture dit pourquoi ---------- */
+function choisis() {
+  const { p, e: fleches } = piste(), onglets = h("div", { class: "onglets", role: "group", "aria-label": "Quelle catégorie ?" });
+  const e = h("section", { class: "rangee", hidden: true, "aria-label": "Choisi pour toi" }, h("div", { class: "rangee-tete" }, h("h2", {}, h("span", {}, icone("etincelle"), "Choisi pour toi")), onglets, fleches), p);
   let g = localStorage.getItem("tomarr-choisis") || "", tour = 0, avant = "";
   const la = GENRES.slice(1).filter(x => x[0] !== "audio"); if (!la.some(x => x[0] === g)) g = "";
-  e.maj = async neuf => {
+  e.maj = async () => {
     const n = ++tour, chemin = "pourtoi" + (g && "-" + g), vus = new Set();
     onglets.replaceChildren(...[["", "Tout"], ...la].map(([id, nom]) => h("button", { type: "button", "aria-pressed": String(id === g), onclick: () => { g = id; try { localStorage.setItem("tomarr-choisis", g); } catch { /* navigation privée */ } avant = ""; e.maj(); } }, nom)));
     let r; try { r = await lu("rayon/" + chemin); } catch { return; } if (n !== tour) return;
-    const c = r.oeuvres.map(o => o.id).join(); if (c === avant && !neuf) return; avant = c;
-    const poser = q => q.oeuvres.filter(o => voulue(o) && !vus.has(o.id) && vus.add(o.id)).map(o => carteConseil({ ...o })), l = poser(r); let suite = r.suite;
+    const c = r.oeuvres.map(o => o.id).join(); if (c === avant) return; avant = c;
+    const poser = q => q.oeuvres.filter(o => voulue(o) && !vus.has(o.id) && vus.add(o.id)).map(o => livre({ ...o }, null, true)), l = poser(r); let suite = r.suite;
     fixe(() => { p.scrollLeft = 0; p.replaceChildren(...(l.length ? l : [h("p", { class: "vide" }, "Lis, aime ou demande quelques titres : les conseils viendront d'eux-mêmes.")])); if (l.length || g) e.hidden = false; });
     sansFin(p, async k => { if (!suite) return null; const q = await api(`rayon/${chemin}?page=${k + 1}`); suite = q.suite; return poser(q); });
   };
@@ -155,7 +169,7 @@ function rangee([genre, nom]) {
   const prendre = (c, l) => { coin = c; liste = l; try { localStorage.setItem(cle, JSON.stringify({ coin, liste })); } catch { /* navigation privée */ } peindre(); };
   async function peindre() {
     if (!carte.coins.some(c => c.id === coin)) coin = "";
-    const l = (carte.coins.find(c => c.id === coin)?.listes || carte.listes).filter(x => x.id !== "visages"), ici = l.find(x => x.id === liste) || !coin && l.find(x => x.nom === "Pour toi") || l[0], n = ++tour; if (!ici) return e.remove();
+    const l = (carte.coins.find(c => c.id === coin)?.listes || carte.listes).filter(x => x.id !== "visages"), ici = l.find(x => x.id === liste) || l[0], n = ++tour; if (!ici) return e.remove();
     choix.replaceChildren(choixGenre(carte.coins, coin, id => prendre(id, "")));
     onglets.replaceChildren(...l.map(x => h("button", { type: "button", "aria-pressed": String(x === ici), onclick: () => prendre(coin, x.id) }, x.nom)));
     if (p.firstChild?.className !== "fantome") p.replaceChildren(...attente(10)); p.scrollLeft = 0;
@@ -196,10 +210,11 @@ function aCompleter() {
 }
 /* ---------- ce qui sort bientôt et qui te regarde ---------- */
 function bientot() {
-  const l = h("ul", { class: "dates" }), e = h("section", { class: "rangee", hidden: true, "aria-label": "Bientôt" }, h("div", { class: "rangee-tete" }, h("h2", {}, h("button", { type: "button", onclick: () => aller({ vue: "calendrier" }), title: "Ouvrir le calendrier" }, icone("calendrier"), "Bientôt")), h("button", { type: "button", class: "lien", onclick: () => aller({ vue: "calendrier" }) }, "Tout le calendrier")), l);
+  let avant = ""; const l = h("ul", { class: "dates" }), e = h("section", { class: "rangee", hidden: true, "aria-label": "Bientôt" }, h("div", { class: "rangee-tete" }, h("h2", {}, h("button", { type: "button", onclick: () => aller({ vue: "calendrier" }), title: "Ouvrir le calendrier" }, icone("calendrier"), "Bientôt")), h("button", { type: "button", class: "lien", onclick: () => aller({ vue: "calendrier" }) }, "Tout le calendrier")), l);
   e.maj = r => {
     const auj = jourDe(new Date()), s = r.sorties.filter(x => x.date >= auj && x.sorte !== "autre" && !x.eu), mieux = [...s.filter(x => x.sorte === "serie"), ...s.filter(x => x.sorte === "auteur"), ...s.filter(x => x.sorte === "gout")].slice(0, 8).sort((a, b) => a.date < b.date ? -1 : 1); e.hidden = !mieux.length;
-    l.replaceChildren(...mieux.map(x => { const d = new Date(x.date + "T12:00:00"); return h("li", { "data-g": x.oeuvre.genre }, h("button", { type: "button", onclick: () => ouvrirSortie(x) }, h("time", { dateTime: x.date }, h("b", {}, String(d.getDate())), d.toLocaleDateString("fr-FR", { month: "short" })), h("span", { class: "vignette" }, image([x.image, x.oeuvre.image], x.titre)), h("span", {}, h("b", {}, nomSortie(x)), h("small", {}, dansCombien(x.date) ? majuscule(dansCombien(x.date)) : x.mot)))); }));
+    const c = auj + JSON.stringify(mieux); if (c === avant) return; avant = c;  // les mêmes dates : on ne recharge pas leurs images
+    l.replaceChildren(...mieux.map(x => { const d = new Date(x.date + "T12:00:00"); return h("li", { "data-g": x.oeuvre.genre }, h("button", { type: "button", onclick: () => ouvrirSortie(x) }, h("time", { dateTime: x.date }, h("b", {}, String(d.getDate())), d.toLocaleDateString("fr-FR", { month: "short" })), h("span", { class: "vignette" }, image([x.image, x.oeuvre.image], x.titre, false, "timbre")), h("span", {}, h("b", {}, nomSortie(x)), h("small", {}, dansCombien(x.date) ? majuscule(dansCombien(x.date)) : x.mot)))); }));
   };
   return e;
 }
@@ -225,13 +240,13 @@ function seuil() {
 /* ---------- l'accueil : lire, trancher, puis découvrir rangée par rangée ---------- */
 function vueAccueil() {
   S.genre = "tout";
-  const reprendre = aReprendre(), conseils = choisis(), derniers = derniersAjouts(), liste = maListe(), bloc = tableau(), entree = seuil(), decider = h("div", { class: "a-decider", hidden: true }), appel = h("div", {}), manque = aCompleter(), dates = bientot(), rang = S.etat.ordre || [], rangees = GENRES.slice(1).sort((a, b) => rang.indexOf(a[0]) - rang.indexOf(b[0])).map(rangee);
+  const reprendre = aReprendre(), chezMoi = chezToi(), conseils = choisis(), derniers = derniersAjouts(), liste = maListe(), bloc = tableau(), entree = seuil(), decider = h("div", { class: "a-decider", hidden: true }), appel = h("div", {}), manque = aCompleter(), dates = bientot(), rang = S.etat.ordre || [], rangees = GENRES.slice(1).sort((a, b) => rang.indexOf(a[0]) - rang.indexOf(b[0])).map(rangee);
   const relie = S.etat.indexeurs && S.etat.qbit;
   if (!relie && admin()) appel.append(h("div", { class: "appel" }, h("p", {}, "Pour télécharger, relie Tomarr à " + (!S.etat.indexeurs && !S.etat.qbit ? "tes sources et à qBittorrent." : !S.etat.indexeurs ? "tes sources." : "qBittorrent.")), h("button", { type: "button", class: "bouton", onclick: () => aller({ vue: "premiers-pas" }) }, "Terminer l'installation")));
-  cadre("accueil", h("div", { class: "page" }, entree, appel, reprendre, conseils, derniers, decider, liste, dates, rangees[0], modere() && manque, ...rangees.slice(1))); couleur(null);
+  cadre("accueil", h("div", { class: "page" }, entree, appel, reprendre, chezMoi, derniers, decider, liste, dates, modere() && manque, conseils, ...rangees)); couleur(null);
   S.ecran.maj = async neuf => {
     const chez = Promise.all([lireCollection(neuf), lireLectures().catch(() => null)]).then(([c]) => c); chez.then(c => fixe(() => { manque.maj(c); liste.maj(c); })).catch(() => {});
-    lireCalendrier().then(r => fixe(() => dates.maj(r))).catch(() => {}); conseils.maj().catch(() => {});
+    chez.catch(() => null).then(() => chezMoi.maj()).catch(() => {}); lireCalendrier().then(r => fixe(() => dates.maj(r))).catch(() => {}); conseils.maj().catch(() => {});
     const [r, d] = await Promise.all([api("alire").catch(() => ({ reprendre: [], neufs: [] })), modere() ? lireTout() : api("souhaits")]);
     fixe(() => reprendre.maj(r.reprendre)); chez.catch(() => null).then(() => fixe(() => derniers.maj(r.neufs)));
     if (!modere()) {  // un ami voit où en sont les siennes

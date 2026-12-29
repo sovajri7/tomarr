@@ -64,11 +64,13 @@ export async function pasPourMoi(o, e) {
   try { await ecarter("idee", o.genre, nom); annoncer(`${nom} ne te sera plus proposé`, false, ["Annuler", async () => { await ecarter("idee", o.genre, nom, false); refusees.delete(cleIdee(o)); ou?.insertBefore(e, suivante?.isConnected ? suivante : null); }]); } catch (x) { annoncer(majuscule(x.message), true); if (e) ou?.prepend(e); }
 }
 
-/* ---------- à lire : la carte a la couleur de sa couverture, un clic ouvre le livre ---------- */
+/* ---------- à lire : la carte a la couleur de sa couverture, un clic ouvre le livre, et le petit bouton mène à sa fiche ---------- */
 export function lecture(x) {
   const tome = x.serie && x.numero !== null, neuf = x.avance === undefined, l = x.nums || [], suite = l.length > 1;
-  const e = h("button", { type: "button", class: "lecture" + (neuf ? " neuve" : ""), onclick: () => suite ? aller({ vue: "serie", dessin: x.dessin, nom: x.cle }) : lire(x.lire, x.genre), "aria-label": `${x.genre === "audio" ? "Écouter" : "Lire"} ${tome ? `${x.serie}, tome ${num(x.numero)}` : x.titre}` }, h("span", { class: "vignette" }, image(x.image, x.titre, true, "petite", x.auteur)),
-    h("span", { class: "lecture-dit" }, h("b", {}, tome ? x.serie : x.titre), h("span", {}, tome ? suite ? tirages(l, lettre(x.titre)) : `${mesure(x.titre)} ${num(x.numero)}` : x.auteur), neuf ? h("em", {}, !x.frais ? (suite ? unites(l.length, x.titre) : "Pas encore lu") : suite ? `${l.length} nouveaux ${mesure(x.titre).toLowerCase()}s` : "Nouveau") : x.suite ? h("em", {}, "La suite") : h("span", { class: "avancement" }, h("span", { class: "avance" }, h("i", { style: `width:${Math.max(3, x.avance)}%` })), x.avance ? `${x.avance} %` : "Commencé")));
+  const nom = tome ? `${x.serie}, tome ${num(x.numero)}` : x.titre, ouvre = () => suite ? aller({ vue: "serie", dessin: x.dessin, nom: x.cle }) : lire(x.lire, x.genre);
+  const e = h("div", { class: "lecture" + (neuf ? " neuve" : "") }, h("span", { class: "vignette" }, image(x.image, x.titre, true, "petite", x.auteur)),
+    h("div", { class: "lecture-dit" }, h("button", { type: "button", class: "lecture-ouvre", onclick: ouvre, "aria-label": `${x.genre === "audio" ? "Écouter" : "Lire"} ${nom}` }, h("b", {}, tome ? x.serie : x.titre)), h("span", {}, tome ? suite ? tirages(l, lettre(x.titre)) : `${mesure(x.titre)} ${num(x.numero)}` : x.auteur), neuf ? h("em", {}, !x.frais ? (suite ? unites(l.length, x.titre) : "Pas encore lu") : suite ? `${l.length} nouveaux ${mesure(x.titre).toLowerCase()}s` : "Nouveau") : x.suite ? h("em", {}, "La suite") : h("span", { class: "avancement" }, h("span", { class: "avance" }, h("i", { style: `width:${Math.max(3, x.avance)}%` })), x.avance ? `${x.avance} %` : "Commencé"),
+      !suite && h("button", { type: "button", class: "lecture-fiche", "aria-label": `Voir la fiche de ${nom}`, onclick: () => aller({ vue: "livre", id: x.id }) }, "Voir la fiche")));
   teinteDe(x.image).then(c => { if (c) { e.style.setProperty("--ct", c.t.toFixed(1)); e.style.setProperty("--ck", c.k.toFixed(3)); } });
   return e;
 }

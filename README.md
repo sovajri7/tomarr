@@ -58,8 +58,8 @@ Tu peux t'arrêter en route et y revenir par **Réglages > Premiers pas**.
 
 | | |
 | --- | --- |
-| **Découvrir** | Des rayons par genre, les tendances, les prix littéraires, un calendrier des sorties et des conseils d'après tes lectures. |
-| **Demander** | Un tome, une série entière, ou la suite dès qu'elle sort. Tomarr continue de chercher tant qu'il n'a pas trouvé. |
+| **Découvrir** | Des rayons par genre, les tendances, les prix littéraires, un calendrier des sorties et des conseils d'après tes lectures, qui changent d'une visite à l'autre. |
+| **Demander** | Un tome, une série entière, ou la suite dès qu'elle sort. Tomarr continue de chercher tant qu'il n'a pas trouvé, et te propose une autre édition ou le livre audio quand il n'y a rien d'autre. |
 | **Chercher** | Par titre, par série, par auteur ou par ISBN, dans ta bibliothèque comme dans les catalogues. |
 | **Choisir la bonne version** | Langue, format, qualité, taille, mots à préférer ou à interdire. Une règle pour tout, et une autre par genre si tu veux. |
 | **Vérifier** | Chaque fichier est ouvert avant d'être rangé. Un tome d'une page ou un autre livre sous un faux nom est écarté, et la recherche continue. |
@@ -169,6 +169,15 @@ Ouvre un livre et touche **Lire**. Les flèches ou un glissement tournent les pa
 
 Sur la page d'un livre ou d'une série, touche **Télécharger**. Le livre reste dans Tomarr, et tu le retrouves dans **Téléchargements**, même en mode avion. Les navigateurs exigent pour cela une adresse en `https` : voir [l'ouvrir depuis l'extérieur](#louvrir-depuis-lextérieur). Sur téléphone, ajoute Tomarr à l'écran d'accueil, il s'ouvre alors comme une application. Pour une copie dans tes fichiers, touche plutôt **Enregistrer le fichier**.
 
+### Sur le téléphone, comme une application
+
+Tomarr s'installe sans passer par un magasin d'applications. Il lui faut une adresse en `https`.
+
+* **iPhone et iPad** : ouvre Tomarr dans Safari, touche **Partager**, puis **Sur l'écran d'accueil**.
+* **Android** : ouvre Tomarr dans Chrome, touche les trois points, puis **Ajouter à l'écran d'accueil**.
+
+Il s'ouvre alors en plein écran, avec son icône, et garde tes livres téléchargés pour lire sans réseau. Si le réseau coupe pendant un téléchargement, les pages déjà reçues sont gardées et la suite reprend toute seule.
+
 ### Les liseuses
 
 Chacun relie la sienne depuis **Compte > Liseuses**.
@@ -178,7 +187,7 @@ Chacun relie la sienne depuis **Compte > Liseuses**.
 | **Kindle** | Les livres arrivent par e-mail. L'admin règle une fois le compte qui envoie. |
 | **Kobo** | Par son navigateur, prêt en une minute, ou toute seule à chaque synchronisation après un branchement au câble. |
 | **PocketBook, Vivlio, Tolino, Boox** | Par leur navigateur : ouvre `/liseuse` à l'adresse de Tomarr et recopie le code affiché. |
-| **KOReader, Moon+ Reader, Librera, Panels** | Par le catalogue OPDS. Tomarr donne l'adresse, le nom et un mot de passe à recopier. KOReader garde aussi ta page. |
+| **KOReader, Moon+ Reader, Librera, Panels** | Par le catalogue OPDS. Tomarr donne l'adresse, le nom et un mot de passe à recopier. KOReader garde aussi ta page : dans ses menus, touche la loupe, **Catalogue OPDS**, les trois traits en haut à gauche, puis **Ajouter un catalogue**. |
 
 ### Inviter des proches
 
