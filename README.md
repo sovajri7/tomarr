@@ -10,7 +10,7 @@ L'interface est en français. Tomarr tourne chez toi, dans Docker.
 
 ## Installer en une commande
 
-Il te faut une machine avec [Docker](https://docs.docker.com/get-docker/) : un serveur Linux, un mini PC, un NAS. Dans un terminal :
+Il te faut une machine avec [Docker](https://docs.docker.com/get-docker/) : un serveur Linux, un mini PC, un NAS. L'installation complète prend environ 4 Go de disque et 2 Go de mémoire, sans compter tes livres. Dans un terminal :
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/sovajri7/tomarr/main/installer.sh | sh
