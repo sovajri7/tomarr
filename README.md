@@ -52,6 +52,7 @@ Tu peux t'arrêter en route et y revenir par **Réglages > Premiers pas**.
 * [L'ouvrir depuis l'extérieur](#louvrir-depuis-lextérieur)
 * [En cas de souci](#en-cas-de-souci)
 * [Comment c'est fait](#comment-cest-fait)
+* [Licence](#licence)
 
 ## Ce que Tomarr sait faire
 
@@ -350,4 +351,8 @@ Côté sécurité : le conteneur tourne sans droits d'administrateur, ta bibliot
 
 Tomarr ne fournit aucun contenu. Il interroge les sources que tu ajoutes : à toi de t'assurer que tu as le droit de télécharger ce que tu demandes.
 
-La police Bricolage Grotesque est sous [licence OFL](tomarr/static/OFL.txt). Le dossier `grimmory/` contient du code dérivé de Grimmory, sous [licence AGPL-3.0](grimmory/LICENSE).
+## Licence
+
+Copyright (C) 2026 sovajri7. Tomarr est un logiciel libre, sous [licence AGPL-3.0](LICENSE) : tu peux l'utiliser, le modifier et le partager. Si tu distribues une version modifiée, ou si tu l'ouvres à d'autres sur un réseau, son code doit leur être accessible sous la même licence. Il est fourni sans garantie.
+
+Le dossier `grimmory/` contient du code dérivé de [Grimmory](https://github.com/grimmory-tools/grimmory), sous la même licence. La police Bricolage Grotesque est sous [licence OFL](tomarr/static/OFL.txt).
