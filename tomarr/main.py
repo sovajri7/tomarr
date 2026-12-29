@@ -316,8 +316,10 @@ async def galerie(genre: str = "tout"):
 
 
 @app.get("/api/portrait", dependencies=[Depends(connecte)])
-async def portrait(nom: str):
-    return {"image": (await portraits.chercher([nom])).get(nom) if 2 < len(nom) < 90 and "|" not in nom else None}
+async def portrait(nom: str, famille: str = "", ref: str = ""):
+    if not 2 < len(nom) < 90 or "|" in nom:
+        return {"image": None}
+    return {"image": (await portraits.chercher([nom])).get(nom) or (await portraits.dessinateur(nom, ref if ref.isdigit() and len(ref) < 10 else None) if famille == "dessin" else None)}
 
 
 @app.get("/api/logo/{source}/{site}", dependencies=[Depends(connecte)])

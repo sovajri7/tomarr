@@ -269,7 +269,7 @@ function vueCategorie(e) {
 async function vueAuteur(e) {
   const actions = h("div", { class: "pied" }), tete = visage(e.image, e.nom), place = h("div");
   cadre("auteur", h("div", { class: "page" }, retour(), h("div", { class: "titre auteur-tete" }, tete, h("div", {}, h("h1", {}, e.nom), actions)), place)); couleur({ livre: "livre", audio: "audio" }[e.famille]);
-  if (!e.image) api("portrait?nom=" + encodeURIComponent(e.nom)).then(r => { if (r.image) tete.replaceWith(visage(r.image, e.nom)); }).catch(() => {});
+  if (!e.image) api(`portrait?nom=${encodeURIComponent(e.nom)}&famille=${e.famille}`).then(r => { if (r.image) tete.replaceWith(visage(r.image, e.nom)); }).catch(() => {});
   const bouton = (id, ref) => {
     if (!modere()) return [];
     const b = h("button", { type: "button", class: "bouton" + (id ? " doux" : ""), onclick: async () => {

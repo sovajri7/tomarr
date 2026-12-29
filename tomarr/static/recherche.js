@@ -13,7 +13,7 @@ export function desAuteurs(l) {
   if (!l?.length) return null;
   return h("section", { class: "auteurs-trouves", "aria-label": "Auteurs" }, l.map(a => {
     const v = h("span", { class: "rond-visage" }, visage(a.image || portraits.get(a.nom), a.nom)), b = h("button", { type: "button", class: "auteur-trouve", onclick: () => aller({ vue: "auteur", nom: a.nom, famille: a.famille, ref: a.ref || undefined, image: a.image || portraits.get(a.nom) || undefined }) }, v, h("span", {}, h("b", {}, a.nom), h("small", {}, a.chez ? `${pluriel(a.chez, "livre")} dans la bibliothèque` : "Toute son œuvre")));
-    if (!a.image && a.chez && !portraits.has(a.nom)) { portraits.set(a.nom, null); api("portrait?nom=" + encodeURIComponent(a.nom)).then(r => { if (r.image) { portraits.set(a.nom, r.image); v.replaceChildren(visage(r.image, a.nom)); } }).catch(() => {}); }
+    if (!a.image && a.chez && !portraits.has(a.nom)) { portraits.set(a.nom, null); api(`portrait?nom=${encodeURIComponent(a.nom)}&famille=${a.famille}`).then(r => { if (r.image) { portraits.set(a.nom, r.image); v.replaceChildren(visage(r.image, a.nom)); } }).catch(() => {}); }
     return b;
   }));
 }

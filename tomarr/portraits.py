@@ -1,7 +1,8 @@
 """Les visages des auteurs et des lecteurs, tels que Wikipédia les montre."""
 import re
+import time
 
-from . import base, bibliotheque, departements
+from . import auteurs, base, bibliotheque, departements, sources
 from .sources import JOUR, client
 from .texte import norm
 
@@ -32,6 +33,21 @@ async def chercher(noms):
             r[n] = u.split("?")[0] if u.startswith("https://") and RE_METIER.search(p.get("description") or "") else ""
             base.cache_ecrire("portrait " + norm(n), r[n], 30 * JOUR)
     return {n: v or None for n, v in r.items()}
+
+
+async def dessinateur(nom, ref=None):
+    """Mangakas et auteurs de webtoons, que Wikipédia montre rarement : la photo de leur fiche AniList."""
+    cle, hote = f"visage {ref or norm(nom)}", "graphql.anilist.co"
+    if (v := base.cache_lire(cle)) is None:
+        if sources._pause.get(hote, 0) > time.time():
+            return None  # AniList souffle un peu : la photo viendra à la prochaine visite
+        try:
+            j = await sources._json("https://" + hote, JOUR, "POST", json={"query": "query(%s){Page(perPage:6){staff(%s){name{full} image{large} staffMedia(type:MANGA,perPage:1){nodes{id}}}}}" % (("$i:Int", "id:$i") if ref else ("$n:String", "search:$n")), "variables": {"i": int(ref)} if ref else {"n": nom}})
+            v = next((u for s in j["data"]["Page"]["staff"] if s["staffMedia"]["nodes"] and (ref or auteurs._meme(nom, s["name"]["full"])) and (u := (s.get("image") or {}).get("large") or "").startswith("https://") and "default" not in u), "")
+        except Exception:
+            return None
+        base.cache_ecrire(cle, v, 30 * JOUR)
+    return v or None
 
 
 async def galerie(genre):

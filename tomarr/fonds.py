@@ -114,7 +114,13 @@ def rayons_de(o, siens, rayon=None):
 def proches(o, rayons, n=60, large=1800):
     """Des mêmes rayons, ou des mêmes thèmes pour une BD : d'abord ce dont le résumé parle de la même chose et ce qui a été beaucoup lu. Un titre par auteur, deux au plus."""
     texte = lambda x: {m for m in norm(f"{x['titre']} {x['resume']}").split() if len(m) > 4}
-    themes = {k for k, m in THEMES.items() if m.search(f"{o['titre']} {o['resume']}")} if o["genre"] == "bd" else set()
+    themes, rares = set(), {}
+    if o["genre"] == "bd":
+        tomes = [x["themes"].split() for x in base.sql("SELECT themes FROM fonds WHERE genre='bd' AND cle=?", cle_serie(o["serie"] or o["titre"]))]
+        themes = _dominants(tomes) or {k for k, m in THEMES.items() if m.search(f"{o['titre']} {o['resume']}")}
+        vus = collections.Counter(k for x in _lignes() if x[0] == "bd" for k in x[2])
+        rares = {k: math.log(1 + sum(vus.values()) / v) for k, v in vus.items()}  # « western » en dit plus long que « famille »
+    norme = lambda s: math.sqrt(sum(rares.get(k, 1) ** 2 for k in s)) or 1
     l = [x for x in _lignes() if x[0] == o["genre"] and (o["genre"] == "comic" or (not themes or themes & x[2] if o["genre"] == "bd" else x[1] in rayons))][:large]
     par_id, lot = {x[5]: x for x in l}, prendre(l)
     sacs, siens, freq = [texte(x) for x in lot], texte(o), collections.Counter()
@@ -124,7 +130,7 @@ def proches(o, rayons, n=60, large=1800):
     notes = []
     for k, (x, s) in enumerate(zip(lot, sacs)):
         x0 = par_id[x["id"].removeprefix("serie:")]
-        memes = len(themes & x0[2]) / len(themes) if themes else 0
+        memes = 4 * sum(rares.get(k, 1) ** 2 for k in themes & x0[2]) / norme(themes) / norme(x0[2]) if themes else 0
         notes.append((min(3, sum(poids[m] for m in s if m in poids) / math.sqrt(len(s) + 20)) + memes + 1.6 * (rayons or {}).get(x0[1], 0) + 0.7 * math.log10(x0[3] + 1), k))
     r, par, eux = [], collections.Counter(), {norm(a) for a in o["auteurs"]}
     for _, k in sorted(notes, reverse=True):
@@ -135,6 +141,12 @@ def proches(o, rayons, n=60, large=1800):
             if len(r) >= n:
                 break
     return r
+
+
+def _dominants(l):
+    """Les thèmes d'une série : un seul tome où passe un dragon n'en fait pas de la fantasy."""
+    n = collections.Counter(k for x in l for k in set(x))
+    return {k for k, v in n.items() if v >= len(l) / 3}
 
 
 def _lignes():
@@ -154,7 +166,7 @@ def _lignes():
         r = []
         for (genre, _), lot in groupes.items():
             tete = min(lot, key=lambda l: (l["numero"] is None, l["numero"] or 0))
-            r.append((genre, tete["rayon"], set().union(*(l["themes"].split() for l in lot)), max(l["avis"] for l in lot), max(l["date"] for l in lot), tete["id"], tete["numero"] is not None))
+            r.append((genre, tete["rayon"], _dominants([l["themes"].split() for l in lot]), max(l["avis"] for l in lot), max(l["date"] for l in lot), tete["id"], tete["numero"] is not None))
         r.sort(key=lambda x: (x[3], x[4]), reverse=True)  # les plus lus d'abord, puis les plus récents
         _index.update(cle=(v, time.time()), l=r, par={})
         return r

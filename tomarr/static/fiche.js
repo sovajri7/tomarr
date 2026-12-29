@@ -4,7 +4,7 @@ import { prevue, etiquetteLangue, bande, pasPourMoi, livre } from "./cartes.js";
 import { suivre } from "./telechargements.js";
 import { lireBiblio } from "./biblio.js";
 import { duo } from "./envies.js";
-import { piste } from "./etal.js";
+import { auteur, alentours, autourDe, montrerTout } from "./autour.js";
 import { prendreLien } from "./lien.js";
 import { deposer } from "./deposer.js";
 import { geste, plus as boutonPlus } from "./menu.js";
@@ -13,7 +13,6 @@ import { geste, plus as boutonPlus } from "./menu.js";
 async function vueFiche(e) {
   if (!e.oeuvre) return S.vues.accueil({});
   let o = e.oeuvre, ailleurs = [], tomes = [], numero = e.numero ?? null, suivis = {}, tousVus = false, vueDe = -1, commences = [];
-  const portraits = {};
   const face = h("div", { class: "face" }), tete = h("div"), actions = h("div", { class: "agir" }), blocTomes = h("section", { class: "bloc", hidden: true }), blocVersions = h("section", { class: "bloc" }), autour = h("div", { class: "autour" });
   const recit = h("div", { class: "recit" });
   const j = cadre("fiche", h("div", { class: "page" }, retour(), h("article", { class: "fiche" }, h("div", { class: "cote" }, face), h("div", { class: "propos" }, tete, actions, recit, blocTomes, blocVersions)), autour)); couleur(o.genre);
@@ -29,7 +28,7 @@ async function vueFiche(e) {
     const plus = h("button", { type: "button", class: "lien", hidden: true, onclick: () => { resume.classList.toggle("court"); plus.textContent = resume.classList.contains("court") ? "Lire la suite" : "Réduire"; } }, "Lire la suite");
     const seul = !o.est_serie && o.serie && o.numero != null && o.genre !== "audio";  // un tome porte le nom de sa série, comme quand on y arrive par elle
     const sur = seul ? `Tome ${num(o.numero)}${/tome \d+$/i.test(o.titre) || o.titre === o.serie ? "" : " : " + o.titre}` : !o.est_serie && o.serie ? `${o.serie}${o.numero != null ? ", tome " + num(o.numero) : ""}` : t ? `Tome ${num(numero)}${t.titre ? " : " + t.titre : ""}` : null;
-    tete.replaceChildren(h("h1", {}, seul ? o.serie : o.titre), h("p", { class: "auteurs" }, sur, sur && o.auteurs.length ? ", par " : null, o.auteurs.map((a, i) => [i ? (o.libre || i > 3 ? ", " : " ") : null, h("span", { class: "un-auteur" }, h("button", { type: "button", class: "lien-auteur", title: `Tous les livres de ${a}`, onclick: () => aller({ vue: "auteur", nom: a, famille: famille(o.genre), ref: o.refs?.[a], image: portraits[a] }) }, portraits[a] && visage(portraits[a], a), a), i < 3 && !o.libre && modere() && cloche(a))])),
+    tete.replaceChildren(h("h1", {}, seul ? o.serie : o.titre), h("p", { class: "auteurs" }, sur, sur && o.auteurs.length ? ", par " : null, o.auteurs.map((a, i) => [i ? (o.libre || i > 3 ? ", " : " ") : null, auteur(a, { genre: o.genre, ref: o.refs?.[a], photo: i < 3 && !o.libre }, i < 3 && !o.libre && modere() && cloche(a))])),
       h("p", { class: "faits" }, etiquetteLangue(o.langue), faits.join(", ")));
     recit.replaceChildren(...(texte ? [resume, plus] : []), ...(infos.length ? [h("details", { class: "pli", open: !!ouvert }, h("summary", {}, "Détails"), h("dl", { class: "infos" }, infos.map(([a, b]) => [h("dt", {}, a), h("dd", {}, b)])))] : []));
     requestAnimationFrame(() => { plus.hidden = resume.scrollHeight <= resume.clientHeight + 4; });
@@ -85,25 +84,17 @@ async function vueFiche(e) {
     blocTomes.hidden = !(o.est_serie && tomes.length);
     if (blocTomes.hidden) return;
     const possedes = tomes.filter(t => t.possede).length, poses = tomes.filter(t => t.depose).length, voulus = tomes.filter(t => t.demande).length;
-    const manquent = tomes.length - possedes - poses, cols = Math.max(4, Math.floor(((blocTomes.clientWidth || blocTomes.parentNode.clientWidth) + 12) / 92)), max = cols * 2, court = !tousVus && tomes.length > max + cols;
-    let debut = 0;
-    if (court) {  // deux rangées suffisent : autour du tome choisi, sinon du premier qui manque
-      const k = numero !== null ? tomes.findIndex(t => t.numero === numero) : possedes ? tomes.findIndex(t => !t.possede && !t.depose) : 0;
-      debut = Math.min(tomes.length - max, Math.max(0, Math.floor((k < 0 ? 0 : k) / cols) * cols - (k > cols ? cols : 0)));
-      if (garder && vueDe >= 0 && (k < 0 || k >= vueDe && k < vueDe + max)) debut = vueDe;  // ce qui est sous le doigt ne bouge pas
-      vueDe = debut;
-    }
-    const rang = h("div", { class: "tomes" + (possedes + poses && manquent ? " partiel" : "") }, (court ? tomes.slice(debut, debut + max) : tomes).map(t => h("button", { type: "button", class: "tome" + (t.possede || t.depose ? " eu" : t.demande ? " voulu" : ""), "aria-pressed": String(t.numero === numero), "aria-label": `Tome ${num(t.numero)}${t.titre ? ", " + t.titre : ""}${t.possede ? ", déjà dans ta bibliothèque" : t.depose ? ", dans le bookdrop" : t.demande ? ", demandé" : ""}`, title: t.titre || null, onclick: () => choisir(t.numero === numero ? null : t.numero) },
+    const manquent = tomes.length - possedes - poses, { debut, fin, court } = autourDe(blocTomes, tomes.length, numero !== null ? tomes.findIndex(t => t.numero === numero) : possedes ? tomes.findIndex(t => !t.possede && !t.depose) : 0, tousVus, { dernier: garder ? vueDe : -1 }); vueDe = court ? debut : -1;
+    const rang = h("div", { class: "tomes" + (possedes + poses && manquent ? " partiel" : "") }, tomes.slice(debut, fin).map(t => h("button", { type: "button", class: "tome" + (t.possede || t.depose ? " eu" : t.demande ? " voulu" : ""), "aria-pressed": String(t.numero === numero), "aria-label": `Tome ${num(t.numero)}${t.titre ? ", " + t.titre : ""}${t.possede ? ", déjà dans ta bibliothèque" : t.depose ? ", dans le bookdrop" : t.demande ? ", demandé" : ""}`, title: t.titre || null, onclick: () => choisir(t.numero === numero ? null : t.numero) },
       h("span", { class: "dos" }, image([t.image, t.secours], num(t.numero))), h("b", {}, num(t.numero)))));
     blocTomes.replaceChildren(h("div", { class: "bloc-tete" }, h("h2", {}, pluriel(tomes.length, "tome")), h("span", { class: "dit" }, [possedes && (manquent || poses ? `${possedes} dans ta bibliothèque` : "tous dans ta bibliothèque"), poses && `${poses} en rangement`, possedes && manquent && `${manquent} qui ${manquent > 1 ? "manquent" : "manque"}`, voulus && (voulus === manquent && possedes ? (voulus > 1 ? "déjà demandés" : "déjà demandé") : pluriel(voulus, "demandé"))].filter(Boolean).join(", ")),
-      numero !== null && h("button", { type: "button", class: "lien", onclick: () => choisir(null) }, "Revenir à toute la série")), rang, ...(court ? [h("button", { type: "button", class: "lien tous", onclick: () => { tousVus = true; peindreTomes(true); } }, `Montrer les ${tomes.length} tomes`)] : []));
+      numero !== null && h("button", { type: "button", class: "lien", onclick: () => choisir(null) }, "Revenir à toute la série")), rang, ...(court ? [montrerTout(`Montrer les ${tomes.length} tomes`, () => { tousVus = true; peindreTomes(true); })] : []));
   }
   function choisir(n) { numero = n; history.replaceState({ ...history.state, numero }, ""); peindreTete(); peindreActions(); peindreTomes(true); versions(blocVersions, () => ({ o, tomes, numero }), j); }
 
   teinteDe(o.image).then(c => { if (c && j === S.jeton) teindre(c); });
   peindreTete(); peindreActions();
   if (/^(anilist|mangadex):/.test(o.id || "")) api("liens?id=" + encodeURIComponent(o.id)).then(l => { ailleurs = l; if (l.length && j === S.jeton) peindreActions(); }).catch(() => {});
-  o.auteurs.slice(0, 2).forEach(a => api("portrait?nom=" + encodeURIComponent(a)).then(r => { if (r.image && j === S.jeton) { portraits[a] = r.image; peindreTete(); } }).catch(() => {}));
   api("reprendre").then(l => { if (j === S.jeton && l.length) { commences = l; peindreActions(); } }).catch(() => {});
   if (modere()) blocVersions.append(h("p", { class: "avancee" }, "Lecture de la fiche…"));
   if (!o.libre) {
@@ -118,19 +109,6 @@ async function vueFiche(e) {
   }
   versions(blocVersions, () => ({ o, tomes, numero }), j);
   if (!o.libre) alentours(autour, o, j);
-}
-
-/* ---------- autour de ce livre : les autres volumes, le même auteur, le même genre ---------- */
-function alentours(place, o, j) {
-  const rang = (titre, signe, l, ouvrir) => {
-    const { p, e: fleches } = piste(o.genre === "audio" ? "carres" : ""); p.append(...l.map(x => livre({ ...x })));
-    return h("section", { class: "rangee", "aria-label": titre }, h("div", { class: "rangee-tete" }, h("h2", {}, ouvrir ? h("button", { type: "button", onclick: ouvrir, title: "Tout voir" }, icone(signe), titre) : h("span", {}, icone(signe), titre)), fleches), p);
-  };
-  const siens = h("div"), genre = h("div"), nom = o.auteurs[0]; place.replaceChildren(siens, genre);
-  const lire = quoi => api("autour", "POST", { oeuvre: o, quoi });
-  if (nom) lire("auteur").then(r => { if (j !== S.jeton) return;
-    siens.replaceChildren(...[r.serie?.length && rang("Dans la même série", "collection", r.serie), r.oeuvres.length && rang(o.auteurs.length > 1 && ["bd", "comic", "manga", "webtoon"].includes(o.genre) ? "Des mêmes auteurs" : `De ${nom}`, "plume", r.oeuvres, () => aller({ vue: "auteur", nom, famille: famille(o.genre), ref: o.refs?.[nom] }))].filter(Boolean)); }).catch(() => {});
-  lire("genre").then(r => { if (j === S.jeton && r.oeuvres.length) genre.replaceChildren(rang("Dans le même genre", "etincelle", r.oeuvres)); }).catch(() => {});
 }
 
 /* ---------- versions trouvées ---------- */

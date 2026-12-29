@@ -230,6 +230,8 @@ def _faire_collection():
                 s["tomes"] = rangs.get((famille, cle_serie(nom))) or {}
                 montres.add((famille, cle_serie(nom)))
                 g = rangement(p)  # « 20th Century Boys » est rangé avec tes mangas : c'est donc un manga
+                if o and g in ("bd", "comic") and o["genre"] in ("manga", "webtoon") and not sources._memes_auteurs({"auteurs": p["auteurs"]}, o):  # « Game over » de Midam n'est pas le manga du même nom
+                    s.update(eus=sorted(eus), manque=None, etat=None, oeuvre=None, demande=None, prochain=None)
                 if g and (s["genre"], g) != ("webtoon", "manga"):  # ces deux-là partagent souvent la même bibliothèque
                     s["genre"] = g
             r.append(s)

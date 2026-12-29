@@ -1,19 +1,28 @@
 """Autour d'un livre : les autres volumes que rien ne numérote, ce que son auteur a écrit d'autre, et ce qui lui ressemble dans le même genre."""
 import asyncio
 import collections
+import json
 import logging
 import re
 import time
 
 import httpx
 
-from . import adultes, auteurs, avoir, base, connus, fonds, sources
+from . import adultes, auteurs, avoir, base, bibliotheque, connus, fonds, grimmory, sources
 from .sources import JOUR
 from .texte import DESSINES, cle_serie, mots, norm
 
 journal = logging.getLogger("tomarr")
 MAXI = 30
 RARES = ["Sports", "Mecha", "Music", "Horror", "Mystery", "Thriller", "Sci-Fi", "Psychological", "Romance", "Slice of Life", "Supernatural", "Fantasy", "Adventure", "Comedy", "Drama", "Action"]  # du genre qui en dit le plus à celui qui en dit le moins
+
+RE_EDITION = re.compile(r"\b(?:texte (?:abrege|integral|original)|abregee?|suivie? d[eu]s?|moeurs de|version|edition|illustree?s?|annotee?s?|extraits?|commentee?s?)\b")
+
+
+def _reedition(nom, titre):
+    """« Madame Bovary, texte abrégé » : le même livre sous une autre couverture, pas une suite."""
+    a, b = norm(nom), norm(titre)
+    return b.startswith(a + " ") and bool(RE_EDITION.search(b[len(a):]))
 
 
 def _noms(o):
@@ -56,7 +65,7 @@ async def meme_auteur(o):
     moi, r = _noms(o), {}
     for x in rayons._en_series(sources.numeroter([{**x} for x in l])):
         c = cle_serie(x["serie"] if x["est_serie"] else x["titre"])
-        if x["image"] and c not in r and not _noms(x) & moi and x["langue"] == "fr" and (x["genre"] == "audio") == (o["genre"] == "audio") and adultes.visible(x) and not (x.get("gratuit") and fonds.RE_NON.search(x["titre"])):
+        if x["image"] and c not in r and not _noms(x) & moi and not (not o["est_serie"] and _reedition(o["titre"], x["titre"])) and x["langue"] == "fr" and (x["genre"] == "audio") == (o["genre"] == "audio") and adultes.visible(x) and not (x.get("gratuit") and fonds.RE_NON.search(x["titre"])):
             r[c] = x
     nom = o["serie"] or o["titre"]
     serie = sorted((x for x in r.values() if o["genre"] != "audio" and _debut(nom, x["titre"])), key=lambda x: (x["date"] or "9", x["annee"] or 0))
@@ -80,12 +89,28 @@ async def _rayon(o, siens):
     return n.most_common(1)[0][0] if n else None
 
 
+def _au_dos(o):
+    """Ce que le livre raconte. Une série de la bibliothèque arrive sans son résumé, et c'est lui qui dit ce qui lui ressemble."""
+    cle = cle_serie(o["serie"] or o["titre"])
+    if r := o["resume"] or connus.resume(o["id"]) or " ".join(json.loads(l["oeuvre"])["resume"] for l in base.sql("SELECT oeuvre FROM fonds WHERE genre=? AND cle=? ORDER BY numero LIMIT 4", o["genre"], cle)):
+        return r[:6000]
+    f = sorted((f for f in bibliotheque.index().get("fiches") or [] if cle in (f["serie"], cle_serie(f["titre"]))), key=lambda f: f["numero"] or 0)
+    try:
+        with grimmory.Client() as c:
+            return next((re.sub(r"<[^>]+>", " ", d) for x in f[:3] if (d := (c.livre(x["id"]).get("metadata") or {}).get("description"))), "")[:6000]
+    except grimmory.Erreur:
+        return ""
+
+
 async def meme_genre(o):
     """Ce qui lui ressemble. Mangas et webtoons : ce que leurs lecteurs conseillent. Livres et BD : le même rayon, les résumés qui parlent de la même chose d'abord."""
     from . import rayons
     l, moi = [], _noms(o)
     if o["genre"] == "audio":
-        if (a := o.get("asin") or (o["id"] or "").removeprefix("audible:")) and re.fullmatch(r"[A-Z0-9]{10}", a):
+        a = o.get("asin") or (o["id"] or "").removeprefix("audible:")
+        if not a and o["auteurs"]:  # venu de la bibliothèque : on le retrouve par son titre et son auteur
+            a = next((x["asin"] for x in await sources.audible(" ".join([o["serie"] or o["titre"], o["auteurs"][0]]), limite=10) if x["asin"] and sources._memes_auteurs(x, o)), "")
+        if re.fullmatch(r"[A-Z0-9]{10}", a or ""):
             l = await sources.audible_proches(a)
             autres = [x for x in l if not sources._memes_auteurs(x, o)]
             for x in autres[:3] if len(autres) < 12 else []:  # peu de réponses : ce que les auditeurs de ceux-là ont écouté
@@ -100,6 +125,7 @@ async def meme_genre(o):
         if len(l) < 16 and (g := next((g for g in RARES if g in genres), None)):
             l += (await rayons._de_anilist({"countryOfOrigin": pays, "sort": "POPULARITY_DESC", "genre": g}, 1))[0]
     else:
+        o = {**o, "resume": await asyncio.to_thread(_au_dos, o)}
         siens = await asyncio.to_thread(fonds.de, o["auteurs"][0]) if o["auteurs"] else []
         r = await asyncio.to_thread(fonds.rayons_de, o, siens, await _rayon(o, siens)) if o["genre"] == "livre" else {}
         l = await asyncio.to_thread(fonds.proches, o, r)
@@ -114,7 +140,7 @@ async def meme_genre(o):
 
 async def de(o, quoi):
     """Gardé une journée : rouvrir la fiche ne redemande rien à personne."""
-    cle = f"autour {quoi} {o['genre']} {cle_serie(o['serie'] or o['titre'])} {norm((o['auteurs'] or [''])[0])} {int(adultes.ouvert())}"
+    cle = f"autour2 {quoi} {o['genre']} {cle_serie(o['serie'] or o['titre'])} {norm((o['auteurs'] or [''])[0])} {int(adultes.ouvert())}"
     if (v := base.cache_lire(cle)) is None:
         if quoi == "genre":
             v = {"oeuvres": await meme_genre(o)}

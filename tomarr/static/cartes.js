@@ -35,7 +35,7 @@ export function refaire(e, garde, ...suite) {
 export function livre(o, numero, idee) {
   const dos = h("span", { class: "dos" }, image(o.image, o.court || o.titre, false, "petite", o.auteurs[0]), etiquetteLangue(o.langue)), audio = o.genre === "audio", e = h("div", { class: "livre" + (audio ? " carre" : ""), "data-g": o.genre });
   const qui = o.manque ? "Manque " + tirages(o.manque) : o.comme ? `comme ${o.comme}` : o.autour ? `autour de ${o.autour}` : audio && o.lecteurs?.length ? `lu par ${o.lecteurs[0]}` : o.auteurs.slice(0, 2).join(", ");
-  const ouvre = h("button", { type: "button", class: "ouvrir", onclick: () => ouvrir(o, numero, dos.querySelector("img")) }, dos, h("span", { class: "nom" }, o.court || o.titre), h("span", { class: "qui" }, majuscule(qui) || " "), o.raison && h("span", { class: "raison" }, o.raison));
+  const ouvre = h("button", { type: "button", class: "ouvrir", onclick: () => o.vers ? o.vers() : ouvrir(o, numero, dos.querySelector("img")) }, dos, h("span", { class: "nom" }, o.court || o.titre), h("span", { class: "qui" }, majuscule(qui) || " "), o.raison && h("span", { class: "raison" }, o.raison));
   const plus = () => {
     const d = o.demande, nom = d ? (d.suivre ? "Suivie, modifier" : "Demandé, modifier") : "Ajouter aux demandes";
     return h("button", { type: "button", class: "plus" + (d ? " fait" : ""), title: nom, "aria-label": `${nom} : ${o.titre}`, onclick: () => demander(o, { numero, apres: e.maj }) }, icone(d ? (d.suivre ? "cloche" : "coche") : "plus"));

@@ -1,5 +1,5 @@
 import { S, NOMS, h, api, annoncer, majuscule, icone, image, fenetre, cadre, couleur, teindre, teinteDe, retour, aller, lire, num, mesure, pluriel, dateFr, taille, modere, admin, chezGrimmory } from "./outils.js";
-import { lireBiblio, lireLectures, biblio, etatDe, poserEtat, etageres, poserEtageres, oublierBiblio, allerSerie } from "./biblio.js";
+import { lireBiblio, lireLectures, biblio, etatDe, poserEtat, etageres, poserEtageres, oublierBiblio, allerSerie, chezMoi, oeuvreDe } from "./biblio.js";
 import { formulaire, champ } from "./compte.js";
 import { avanceDe } from "./cartes.js";
 import { duo } from "./envies.js";
@@ -7,6 +7,8 @@ import { changerCouverture, changerIdentite } from "./identite.js";
 import { envoyer } from "./liseuses.js";
 import { boutonHors } from "./hors.js";
 import { plus as boutonPlus } from "./menu.js";
+import { demander } from "./demander.js";
+import { auteurs as signatures, alentours, autourDe, montrerTout } from "./autour.js";
 
 /* ---------- lu, pas lu, en pause : un geste, gardé partout ---------- */
 export async function marquer(ids, statut) {
@@ -50,13 +52,14 @@ function etoiles(valeur, f) {
 const FORMATS = { cbz: "CBZ", cbr: "CBR", epub: "EPUB", pdf: "PDF", m4b: "M4B", mp3: "MP3" };
 async function vueLivre(e) {
   let bouton = null; const poche = (d, genre, serie) => bouton ||= boutonHors({ id, titre: d.titre, serie: serie || "", numero: d.numero, genre, image: d.image });  // le même bouton à chaque dessin : il suit son téléchargement
-  const id = e.id, titre = h("div"), actions = h("div", { class: "agir" }), face = h("div", { class: "face" }), recit = h("div", { class: "recit" }), bas = h("section", { class: "bloc details" });
-  const j = cadre("livre", h("div", { class: "page" }, retour(), h("article", { class: "fiche" }, h("div", { class: "cote" }, face), h("div", { class: "propos" }, titre, actions, recit, bas)))), vivant = () => j === S.jeton;
-  let x = biblio()?.par.get(id), plus = null; if (x) { couleur(x.genre); peindre(); } else couleur(null);
+  const id = e.id, titre = h("div"), actions = h("div", { class: "agir" }), face = h("div", { class: "face" }), recit = h("div", { class: "recit" }), bas = h("section", { class: "bloc", hidden: true }), autour = h("div", { class: "autour" });
+  const j = cadre("livre", h("div", { class: "page" }, retour(), h("article", { class: "fiche" }, h("div", { class: "cote" }, face), h("div", { class: "propos" }, titre, actions, recit, bas)), autour)), vivant = () => j === S.jeton;
+  let x = biblio()?.par.get(id), plus = null, tousVus = false; if (x) { couleur(x.genre); peindre(); } else couleur(null);
   Promise.all([lireBiblio(), lireLectures()]).then(() => { if (vivant() && !x && (x = biblio()?.par.get(id))) peindre(); }).catch(() => {});
-  try { plus = await api("livre/" + id); } catch (y) { if (vivant()) { if (!x) bas.replaceChildren(h("p", { class: "dit ko" }, majuscule(y.message))); else annoncer(majuscule(y.message), true); } return; }
+  try { plus = await api("livre/" + id); } catch (y) { if (vivant()) { if (!x) recit.replaceChildren(h("p", { class: "dit ko" }, majuscule(y.message))); else annoncer(majuscule(y.message), true); } return; }
   if (!vivant()) return;
   poserEtat([id], { statut: plus.statut, part: plus.part, note: plus.note }); peindre();
+  lireBiblio().catch(() => {}).then(() => { if (vivant()) alentours(autour, oeuvreDe({ s: x?.s, x: { ...x, titre: plus.titre, genre: plus.genre, auteur: plus.auteurs.join(", ") }, genres: plus.genres, resume: plus.resume }), j, chezMoi); });
   async function relire() { plus = await api("livre/" + id); await lireBiblio(true); x = biblio()?.par.get(id) || x; if (vivant()) { face.replaceChildren(); peindre(); } }
   function peindre() {
     const d = plus || x, genre = d.genre, audio = genre === "audio", serie = plus ? plus.serie : x?.s?.nom, etat = etatDe(id), auteurs = plus ? plus.auteurs : [x.auteur].filter(Boolean), la = x?.s ? x.s.livres : [], rang = la.findIndex(y => y.id === id), lisible = plus ? !!plus.lit : x?.lisible;
@@ -64,7 +67,7 @@ async function vueLivre(e) {
     if (plus && admin() && !face.querySelector(".changer")) face.append(h("button", { type: "button", class: "changer", onclick: () => changerCouverture(plus, relire) }, icone("appareil"), "Changer la couverture"));
     face.querySelector(".avance")?.remove(); face.querySelector(".lu")?.remove(); if (etat.statut === "lu") face.append(h("i", { class: "lu", title: "Lu" }, icone("coche"))); else if (etat.part > 0) face.append(avanceDe(etat.part));
     const propre = serie && d.titre && !d.titre.toLowerCase().startsWith(serie.toLowerCase()) ? d.titre : "";
-    titre.replaceChildren(h("h1", {}, serie ? serie : d.titre), h("p", { class: "auteurs" }, serie && `${mesure(d.titre)} ${num(d.numero)}`, serie && propre && ` : ${propre}`, serie && auteurs.length > 0 && ", ", auteurs.length > 0 && `par ${auteurs.slice(0, 3).join(", ")}`),
+    titre.replaceChildren(h("h1", {}, serie ? serie : d.titre), h("p", { class: "auteurs" }, serie && `${mesure(d.titre)} ${num(d.numero)}`, serie && propre && ` : ${propre}`, serie && auteurs.length > 0 && ", par ", signatures(auteurs, { genre, refs: x?.s?.oeuvre?.refs })),
       h("p", { class: "faits" }, plus?.avis > 0 && h("span", { class: "note-de" }, icone("etoile"), num(plus.avis)), [NOMS[genre], plus?.date && plus.date.slice(0, 4), plus?.pages && pluriel(plus.pages, "page"), plus?.voix && `lu par ${plus.voix}`, etat.statut === "lu" ? "lu" : etat.part > 0 && `${Math.round(etat.part)} % lus`].filter(Boolean).join(", ")));
     const nom = serie ? `${serie}, ${mesure(d.titre).toLowerCase()} ${num(d.numero)}` : d.titre, lu = etat.statut === "lu", entame = etat.part > 0 && !lu;
     const faire = f => async () => { await f(); if (vivant()) peindre(); }, note = () => etoiles(etatDe(id).note, async v => { await api(`livre/${id}/note`, "PUT", { note: v }); poserEtat([id], { note: v || null }); if (vivant()) peindre(); });
@@ -93,11 +96,19 @@ async function vueLivre(e) {
     if (!plus) return;
     const texte = h("p", { class: "resume court" }, plus.resume), suite = h("button", { type: "button", class: "lien", hidden: true, onclick: () => { texte.classList.toggle("court"); suite.textContent = texte.classList.contains("court") ? "Lire la suite" : "Réduire"; } }, "Lire la suite");
     recit.replaceChildren(...(plus.resume ? [texte, suite] : [])); requestAnimationFrame(() => { suite.hidden = texte.scrollHeight <= texte.clientHeight + 4; });
-    const autre = (y, t, i) => y && h("button", { type: "button", class: "voisin", onclick: () => aller({ vue: "livre", id: y.id }) }, h("span", { class: "vignette" }, image(y.image, num(y.numero))), h("span", {}, h("small", {}, t), h("b", {}, `${mesure(y.titre || d.titre)} ${num(y.numero)}`)), icone(i));
-    const infos = [["Éditeur", plus.editeur], ["Parution", plus.date && /^\d{4}-\d\d-\d\d$/.test(plus.date) && !plus.date.endsWith("-01-01") ? dateFr(plus.date) : plus.date?.slice(0, 4)], ["Genres", plus.genres?.slice(0, 6).join(", ")], ["ISBN", plus.isbn], ["Fichier", `${FORMATS[plus.format] || plus.format.toUpperCase()}, ${taille((plus.poids || 0) * 1000)}`]].filter(i => i[1]), ouvert = bas.querySelector("details")?.open;
-    bas.replaceChildren(...[(lu || etat.note > 0) && h("div", { class: "ma-note" }, h("span", {}, "Ta note"), note()),
-      x?.s && h("div", { class: "voisins" }, autre(la[rang - 1], "Avant", "gauche"), autre(la[rang + 1], "Ensuite", "droite"), h("button", { type: "button", class: "voisin tous", onclick: () => allerSerie(x.s) }, la.length > 1 ? `Voir les ${pluriel(la.length, mesure(d.titre).toLowerCase())}` : "Voir la série")),
-      h("details", { class: "pli", open: !!ouvert }, h("summary", {}, "Détails"), h("dl", { class: "infos" }, infos.map(([a, b]) => [h("dt", {}, a), h("dd", {}, b)])))].filter(Boolean));
+    const infos = [["Éditeur", plus.editeur], ["Parution", plus.date && /^\d{4}-\d\d-\d\d$/.test(plus.date) && !plus.date.endsWith("-01-01") ? dateFr(plus.date) : plus.date?.slice(0, 4)], ["Genres", plus.genres?.slice(0, 6).join(", ")], ["ISBN", plus.isbn], ["Fichier", `${FORMATS[plus.format] || plus.format.toUpperCase()}, ${taille((plus.poids || 0) * 1000)}`]].filter(i => i[1]), ouvert = recit.querySelector("details")?.open;
+    recit.append(...[h("details", { class: "pli", open: !!ouvert }, h("summary", {}, "Détails"), h("dl", { class: "infos" }, infos.map(([a, b]) => [h("dt", {}, a), h("dd", {}, b)]))), (lu || etat.note > 0) && h("div", { class: "ma-note" }, h("span", {}, "Ta note"), note())].filter(Boolean));
+    peindreTomes();
+  }
+  /* toute la série sous les yeux : celui que l'on regarde, ceux que l'on a lus, ceux qui manquent */
+  function peindreTomes() {
+    const s = x?.s; bas.hidden = !s; if (!s) return;
+    const mot = mesure(x.titre).toLowerCase(), manque = s.oeuvre ? s.manque || [] : [], demandes = s.demande?.attend, l = [...s.livres.map(y => [y.numero, y]), ...manque.filter(n => !s.livres.some(y => y.numero === n)).map(n => [n, null])].sort((a, b) => a[0] - b[0]), lus = s.livres.filter(y => etatDe(y.id).statut === "lu").length;
+    const { debut, fin, court } = autourDe(bas, l.length, l.findIndex(y => y[1]?.id === id), tousVus, { avant: false }), dire = [lus > 0 && (lus === s.livres.length ? "tous lus" : `${lus} lu${lus > 1 ? "s" : ""}`), manque.length > 0 && (manque.length > 1 ? `il en manque ${manque.length}` : `il manque le ${num(manque[0])}`) + (demandes ? ", déjà demandé" + (manque.length > 1 ? "s" : "") : "")].filter(Boolean).join(", ");
+    const carte = ([n, y]) => { const e = y && etatDe(y.id), ici = y?.id === id, nom = `${majuscule(mot)} ${num(n)}`;
+      return h("button", { type: "button", class: "tome" + (y ? " eu" : demandes ? " voulu" : ""), "aria-pressed": String(ici), "aria-label": nom + (ici ? ", celui-ci" : !y ? ", à demander" : e.statut === "lu" ? ", lu" : ""), title: y ? nom : `Demander le ${mot} ${num(n)}`, onclick: () => ici ? scrollTo({ top: 0, behavior: "smooth" }) : y ? aller({ vue: "livre", id: y.id }, true) : demander(s.oeuvre, { numero: n, apres: relire }) },
+        h("span", { class: "dos" }, y ? image(y.image, num(n)) : h("span", { class: "trou" }, icone("plus")), y && (e.statut === "lu" ? h("i", { class: "lu" }, icone("coche")) : e.part > 0 && avanceDe(e.part))), h("b", {}, num(n))); };
+    bas.replaceChildren(h("div", { class: "bloc-tete" }, h("h2", {}, pluriel(s.livres.length, mot)), dire && h("span", { class: "dit" }, dire), h("button", { type: "button", class: "lien", onclick: () => allerSerie(s) }, "Voir la série")), h("div", { class: "tomes" + (manque.length ? " partiel" : "") + (s.genre === "audio" ? " carres" : "") }, l.slice(debut, fin).map(carte)), ...(court ? [montrerTout(`Montrer les ${pluriel(l.length, mot)}`, () => { tousVus = true; peindreTomes(); })] : []));
   }
   S.ecran.revenir = null;
 }
