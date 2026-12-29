@@ -1,0 +1,7 @@
+# Le module facultatif pour Grimmory : un lien « Tomarr » dans son menu, et des mangas qui s'ouvrent bien plus vite. S'ajoute aux deux autres.
+services:
+  grimmory:
+    build: ./grimmory
+    image: grimmory-tomarr
+    environment:
+      TOMARR_ADRESSE: ${TOMARR_ADRESSE:-}

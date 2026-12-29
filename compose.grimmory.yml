@@ -1,0 +1,41 @@
+# Grimmory et sa base de données, reliés aux mêmes dossiers que Tomarr. S'ajoute à compose.yml.
+services:
+  grimmory:
+    image: grimmory/grimmory:latest
+    container_name: grimmory
+    restart: unless-stopped
+    depends_on:
+      mariadb: {condition: service_healthy}
+    ports:
+      - "${GRIMMORY_PORT:-6060}:6060"
+    environment:
+      USER_ID: ${PUID:-1000}
+      GROUP_ID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Paris}
+      DATABASE_URL: jdbc:mariadb://mariadb:3306/grimmory
+      DATABASE_USERNAME: grimmory
+      DATABASE_PASSWORD: ${GRIMMORY_BASE_MDP:?Choisis un mot de passe pour la base dans le fichier .env}
+    volumes:
+      - ./donnees/grimmory:/app/data
+      - ${LIVRES:-./donnees/livres}:/books
+      - ${BOOKDROP:-./donnees/bookdrop}:/bookdrop
+
+  mariadb:
+    image: lscr.io/linuxserver/mariadb:11.4.8
+    container_name: grimmory-base
+    restart: unless-stopped
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Paris}
+      MYSQL_DATABASE: grimmory
+      MYSQL_USER: grimmory
+      MYSQL_PASSWORD: ${GRIMMORY_BASE_MDP:?Choisis un mot de passe pour la base dans le fichier .env}
+      MYSQL_ROOT_PASSWORD: ${GRIMMORY_BASE_MDP_ROOT:?Choisis un mot de passe root pour la base dans le fichier .env}
+    volumes:
+      - ./donnees/mariadb:/config
+    healthcheck:
+      test: ["CMD", "mariadb-admin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20

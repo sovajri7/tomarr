@@ -1,0 +1,22 @@
+# Tomarr seul. Les dossiers, le port et l'utilisateur se choisissent dans le fichier .env.
+name: tomarr-maison  # un nom à part : relancer ce dossier ne remplace jamais un Tomarr installé autrement
+services:
+  tomarr:
+    build: .
+    image: tomarr
+    container_name: tomarr
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${TOMARR_PORT:-7979}:7979"
+    environment:
+      TZ: ${TZ:-Europe/Paris}
+    volumes:
+      - ./donnees/tomarr:/config                                         # réglages, comptes et mots de passe : à sauvegarder, à ne jamais partager
+      - ${LIVRES:-./donnees/livres}:/bibliotheque:ro                     # ta bibliothèque, en lecture seule
+      - ${BOOKDROP:-./donnees/bookdrop}:/bookdrop                        # le même dossier de dépôt que Grimmory
+      - ${TELECHARGEMENTS:-./donnees/telechargements}:/telechargements:ro  # là où qBittorrent télécharge
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 4g
+    logging: {driver: json-file, options: {max-size: "10m", max-file: "3"}}

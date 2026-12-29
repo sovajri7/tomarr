@@ -1,0 +1,9 @@
+fastapi==0.169.*
+uvicorn==0.38.*
+httpx==0.28.*
+python-multipart==0.0.*
+defusedxml==0.7.*
+lxml==6.*
+pikepdf==10.*
+mutagen==1.47.*
+pypdfium2==5.16.1
