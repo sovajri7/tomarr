@@ -407,7 +407,8 @@ _ETATS = {"RELEASING": "En cours", "FINISHED": "Terminée", "HIATUS": "En pause"
 
 
 RE_NOM_FR = re.compile(r"\b(les|des|du|une|aux|et|est|dans|pour|avec|sur|le)\b|\b[ldjnsqc]['’]", re.I)
-RE_NOM_AUTRE = re.compile(r"\b\w{3,}(ato|ata|etto|zione)\b|\b(el|los|las|del|y|il|gli|della|di|e|dei|che|con|o|os|um|uma|do|da|dos|em|não|der|das|und|the|of|na|no|ni|wo|san|kun|chan)\b", re.I)
+RE_LETTRE_AUTRE = re.compile(r"[^\W\d_a-zàâäçéèêëîïôöùûüÿœæ]", re.I)  # « Áng phù du mùa hạ » a beau contenir « du »
+RE_NOM_AUTRE = re.compile(r"\b\w{3,}(ato|ata|etto|zione)\b|\b(el|los|las|del|y|il|gli|della|di|e|dei|che|con|o|os|um|uma|do|da|dos|em|não|der|das|und|the|of|na|no|ni|wo|san|kun|chan|delle|dello|degli|nel|nella|in|cui|è|mie|mia|mio|ultimo|amore|aprile|immortale|bist|ist|ich|sie|wenn|warum|riechst|so|gut|geun)\b", re.I)
 
 
 def _latin(n):
@@ -418,7 +419,7 @@ def _latin(n):
 def _anilist(m):
     pays = m.get("countryOfOrigin")
     noms = [n for n in (m["title"].get("english"), m["title"].get("romaji")) if n]
-    francais = next((s for s in m.get("synonyms") or [] if RE_NOM_FR.search(s) and not RE_NOM_AUTRE.search(s) and s.isprintable() and len(s) < 70), None)
+    francais = next((s for s in m.get("synonyms") or [] if RE_NOM_FR.search(s) and not RE_NOM_AUTRE.search(s) and not RE_LETTRE_AUTRE.search(s) and s.isprintable() and len(s) < 70), None)
     noms = list(dict.fromkeys(([francais] if francais else []) + noms))
     staff = [e for e in sorted(m["staff"]["edges"], key=lambda e: "story" not in (e["role"] or "").lower())
              if re.search(r"story|art|creator|original", e["role"] or "", re.I) and not re.search(r"assist|touch-?up|letter|translat|edit", e["role"], re.I)]  # « Touch-up Art » : la personne qui remet les bulles en français
