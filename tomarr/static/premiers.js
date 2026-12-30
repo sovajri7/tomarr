@@ -1,9 +1,7 @@
-import { LANGUE } from "./langue.js";
 import { S, h, api, annoncer, majuscule, cadre, couleur, icone, aller, admin, moi, pluriel } from "./outils.js";
-import { champ, dire, segments } from "./compte.js";
+import { champ, dire, choixLangues, diteLangue } from "./compte.js";
 import { sources } from "./sources.js";
 import { reglerQbit, reglerGrimmory, DEPARTS } from "./reglages.js";
-const DITES = { "fr-en": "Français, sinon anglais", fr: "Français", "en-fr": "Anglais, sinon français", en: "Anglais", toutes: "Toutes" };
 
 /* ---------- les premiers pas : relier la bibliothèque, le téléchargement et les sources, puis dire ce que l'on aime ---------- */
 const bouton = (nom, f, doux) => h("button", { type: "button", class: "bouton" + (doux ? " doux" : ""), onclick: f }, nom);
@@ -74,10 +72,9 @@ async function premiersPas() {
       rangee(gerable && bouton(`Choisir dans ${gerable.nom}`, () => outils.catalogue(gerable)), bouton("Ajouter une source", () => outils.choisir(), !!gerable), bouton("Tout voir", () => aller({ vue: "reglages", partie: "sources" }), true))], !!panne);
   }
   function voirGouts() {
-    const LANGUES = LANGUE === "fr" ? [["fr-en", "Français, sinon anglais"], ["fr", "Français"], ["toutes", "Toutes"]] : [["en-fr", "Anglais, sinon français"], ["en", "Anglais"], ["toutes", "Toutes"]]; if (!LANGUES.some(l => l[0] === r.choix.langue)) LANGUES.unshift([r.choix.langue, DITES[r.choix.langue]]); const langue = LANGUES.find(l => l[0] === r.choix.langue)?.[1] || "";
-    P.poser(true, `${DEPARTS.find(d => d[0] === r.depart)?.[1] || "À ta façon"}, ${langue.toLowerCase()}`, [
+    P.poser(true, `${DEPARTS.find(d => d[0] === r.depart)?.[1] || "À ta façon"}, ${diteLangue(r.choix.langue).toLowerCase()}`, [
       h("div", { class: "departs", role: "radiogroup", "aria-label": "Ce que Tomarr prend" }, DEPARTS.map(([id, n, d]) => h("button", { type: "button", role: "radio", "aria-checked": String(r.depart === id), onclick: async () => { try { Object.assign(r, await api("depart", "POST", { nom: id })); voirGouts(); } catch (x) { annoncer(majuscule(x.message), true); } } }, h("b", {}, n), h("span", {}, d)))),
-      h("div", { class: "etape-langue" }, h("b", {}, "Langue"), segments("Langue", LANGUES, r.choix.langue, async v => { try { Object.assign(r, await api("reglages", "PUT", { choix: { langue: v } })); voirGouts(); } catch (x) { annoncer(majuscule(x.message), true); } }))]);
+      h("div", { class: "etape-langue" }, h("b", {}, "Langue des livres"), choixLangues(r.choix.langue, async v => { try { Object.assign(r, await api("reglages", "PUT", { choix: { langue: v } })); voirGouts(); } catch (x) { annoncer(majuscule(x.message), true); } }))]);
   }
   /* tout relire, puis montrer la première étape qui reste */
   async function tout() {
