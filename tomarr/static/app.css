@@ -321,7 +321,7 @@ span.logo{background:oklch(.55 .12 30)}span.logo.t1{background:oklch(.5 .09 235)
 .carte{display:grid;align-items:start;grid-template-columns:62px minmax(0,1fr);gap:18px;padding:16px;border-radius:14px;background:var(--pose);box-shadow:inset 3px 0 var(--jaune)}.carte .vignette :is(img,.sans-image){width:62px;height:92px}
 .carte.a-comparer{grid-template-columns:62px 62px minmax(0,1fr)}.a-comparer .vignette+.vignette{margin-left:-8px}
 .question{font-size:18px;font-weight:650;line-height:1.3;margin-top:1px}.quoi{margin-top:6px;line-height:1.35;overflow-wrap:anywhere}.quoi small{display:block;font-size:14px;color:var(--brume)}
-.carte .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:11px}.carte .lien{margin-left:6px}
+.carte .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:11px}.carte .actions .bouton{max-width:100%;white-space:normal}.carte .lien{margin-left:6px}
 .rien{padding:22px 24px;border-radius:14px;background:var(--pose);color:var(--brume)}.rien h2{color:var(--encre)}.rien .bouton{margin-top:14px}.rien:not([hidden])+div>.volet:not([hidden]){margin-top:26px}
 details.volet summary{cursor:pointer;list-style:none}details.volet summary::-webkit-details-marker{display:none}details.volet h2::after{content:"";width:8px;height:8px;border:solid var(--brume);border-width:0 2px 2px 0;transform:rotate(45deg) translate(-2px,-2px);transition:transform .18s}details.volet[open] h2::after{transform:rotate(225deg) translate(-3px,-3px)}
 
