@@ -1,5 +1,5 @@
 import { LOC } from "./langue.js";
-import { S, GENRES, moi, modere, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, image, teinteDe, tirages, versGenre, oublierEcrans, partout, fixe } from "./outils.js";
+import { S, GENRES, lue, moi, modere, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, image, teinteDe, tirages, versGenre, oublierEcrans, partout, fixe, fichier, pluriel, enVue } from "./outils.js";
 import { choixGenre, piste, sansFin, derouler } from "./etal.js";
 import { lireEnvies, voirListe } from "./envies.js";
 import { jourDe, nomSortie, ouvrirSortie, dansCombien } from "./calendrier.js";
@@ -8,7 +8,6 @@ import { carteIdee, nomIdee } from "./idee.js";
 import { recevoir, repartir, tableau, toutRefuser, mienne } from "./demandes.js";
 import { lireCollection, lireLectures, ouvrirSerie, nouveaute } from "./biblio.js";
 import { lu, oublierRayon } from "./decouvrir.js";
-import { organiser } from "./organiser.js";
 import { repondreEntree, donnerLien } from "./compte.js";
 import { queLire, direSesGouts } from "./quelire.js";
 import { suivre } from "./telechargements.js";
@@ -87,7 +86,7 @@ function comme(x) {
 }
 function dates(x) {
   const l = h("ul", { class: "dates" }), voir = () => aller({ vue: "calendrier" }), { e, p } = section(x, { vers: voir, outils: [h("button", { type: "button", class: "lien", onclick: voir }, "Tout le calendrier")] }); p.replaceWith(l); e.querySelector(".fleches").remove();
-  const peindre = siNeuf(({ s }) => l.replaceChildren(...s.map(y => { const d = new Date(y.date + "T12:00:00"), dans = dansCombien(y.date); return h("li", { "data-g": y.oeuvre.genre }, h("button", { type: "button", onclick: () => ouvrirSortie(y) }, h("time", { dateTime: y.date }, h("b", {}, String(d.getDate())), d.toLocaleDateString(LOC, { month: "short" })), h("span", { class: "vignette" }, image([y.image, y.oeuvre.image], y.titre, false, "timbre")), h("span", {}, h("b", {}, nomSortie(y)), h("small", {}, dans ? majuscule(dans) : y.mot)))); })));
+  const peindre = siNeuf(({ s }) => l.replaceChildren(...s.map(y => { const d = new Date(y.date + "T12:00:00"), dans = dansCombien(y.date); return h("li", { "data-g": y.oeuvre.genre }, h("button", { type: "button", onclick: () => ouvrirSortie(y) }, h("time", { dateTime: y.date }, h("b", {}, String(d.getDate())), d.toLocaleDateString(LOC, { month: "short" })), h("span", { class: "vignette" }, image([y.image, y.oeuvre.image], y.titre, false, "timbre")), h("span", {}, h("b", {}, nomSortie(y)), (dans || y.sorte !== "serie") && h("small", {}, dans ? majuscule(dans) : y.mot)))); })));
   e.maj = s => { e.hidden = !s.length; peindre({ jour: jourDe(new Date()), s }); }; return e;
 }
 /* les séries à compléter : oui les demande, non les laisse ainsi pour de bon */
@@ -132,7 +131,7 @@ function etaler(p, ident, l1, raison, bout) {
   return l;
 }
 function choisis(x) {
-  const o = onglets("choisis", () => { avant = ""; relire(); }, GENRES.slice(1).filter(y => y[0] !== "audio")), { e, p } = section(x, { outils: [o] }); let tour = 0, avant = "";
+  const o = onglets("choisis", () => { avant = ""; relire(); }, GENRES.slice(1).filter(y => y[0] !== "audio" && lue(y[0]))), { e, p } = section(x, { outils: [o] }); let tour = 0, avant = "";
   e.querySelector(".fleches").before(autreChose(p, async vues => { await api("accueil/autre", "POST", { section: "choisis", vues, genre: o.g }); oublierRayon(/pourtoi|mix-toi/); await relire(); }));
   async function relire() {
     const n = ++tour, ident = "pourtoi" + (o.g && "-" + o.g); o.maj([]); let r; try { r = await lu("rayon/" + ident); } catch { if (n === tour && !avant) p.replaceChildren(h("p", { class: "vide" }, "Les conseils arrivent, repasse dans un instant.")); return; } if (n !== tour) return;
@@ -211,11 +210,33 @@ function appels(place) {
   };
 }
 
-/* tout en bas, en petit : ranger cette page, et de quoi aider Tomarr. Le mot de soutien se masque dans les réglages */
+/* ---------- tout en bas : la dernière étagère. Les tranches sont celles des livres d'ici, les derniers arrivés d'abord ; deux livres de face mènent à GitHub et à Ko-fi, et se masquent dans les réglages ---------- */
+const DEPOT = "https://github.com/sovajri7/tomarr", HAUTEURS = { livre: 82, manga: 70, bd: 100, comic: 92, webtoon: 78 };
+const hasard = t => { let n = 7; for (const c of t) n = (n * 31 + c.codePointAt(0)) >>> 0; return n; };
+/* une série se range d'un bloc et garde la couleur de sa couverture ; les catégories se suivent à tour de rôle, pour que l'étagère ressemble à la bibliothèque */
+function tranchesDe(b, largeur) {
+  const lots = [...b.series.filter(s => s.livres.length).map(s => ({ n: s.recent, l: s.livres.slice(largeur < 500 ? -2 : -5), nom: s.nom, ouvrir: () => ouvrirSerie(s) })), ...b.seuls.map(x => ({ n: x.id, l: [x], nom: x.titre, ouvrir: () => aller({ vue: "livre", id: x.id }) }))].filter(x => HAUTEURS[x.l[0].genre]).sort((x, y) => y.n - x.n), par = new Map(), r = [];
+  for (const x of lots) { const g = x.l[0].genre + (x.l.length > 1 ? "+" : ""); par.has(g) ? par.get(g).push(x) : par.set(g, [x]); }
+  for (let pris = 0, vides = 0; vides < par.size;) { vides = 0; for (const file of par.values()) {
+    const lot = file.shift(); if (!lot) { vides++; continue; } const n = hasard(lot.nom), g = lot.l[0].genre, seul = lot.l.length === 1, w = seul ? 25 + n % 9 : g === "bd" ? 14 + n % 4 : 18 + n % 5, teinte = [];
+    for (const x of lot.l) {
+      if ((pris += w + 2) > largeur) return r;
+      const e = h("button", { type: "button", class: "dos-livre" + (seul ? " debout" : ""), tabindex: "-1", "data-g": g, title: seul ? lot.nom : `${lot.nom}, ${x.numero}`, onclick: lot.ouvrir, style: `width:${w}px;height:${HAUTEURS[g] - n % 11}%` }, h("span", { translate: "no" }, seul ? lot.nom : x.numero)); teinte.push(e); r.push(e);
+    }
+    teinteDe(lot.l[0].image).then(t => { if (t) for (const e of teinte) { e.style.setProperty("--ct", t.t.toFixed(1)); e.style.setProperty("--ck", t.k.toFixed(3)); e.style.setProperty("--cl", (.36 + n % 5 * .045).toFixed(3)); } });
+  } }
+  return r;
+}
 function fin() {
-  const vers = (signe, nom, ou) => h("a", { class: "lien", href: ou, target: "_blank", rel: "noopener noreferrer" }, icone(signe), nom);
-  return h("footer", { class: "fin-accueil" }, h("button", { type: "button", class: "lien", onclick: organiser }, icone("ajuster"), "Modifier mon accueil"),
-    S.etat.soutien !== false && h("p", {}, "Tomarr est libre et gratuit.", vers("etoile", "Une étoile sur GitHub", "https://github.com/sovajri7/tomarr"), vers("tasse", "Un café sur Ko-fi", "https://ko-fi.com/sovajri")));
+  const lien = (nom, ou) => h("li", {}, typeof ou === "string" ? h("a", { href: ou, target: "_blank", rel: "noopener noreferrer" }, nom) : h("button", { type: "button", onclick: () => aller(ou) }, nom)), regler = partie => ({ vue: "reglages", partie });
+  const colonne = (nom, ...l) => h("div", {}, h("h3", {}, nom), h("ul", {}, l.filter(Boolean))), deFace = (classe, signe, nom, ou) => h("a", { class: "de-face " + classe, href: ou, target: "_blank", rel: "noopener noreferrer" }, icone(signe), h("span", {}, nom));
+  const rayon = h("div", { class: "rangee-dos", "aria-hidden": "true" }), chiffres = h("p", {});
+  const e = h("footer", { class: "fin-accueil" }, h("div", { class: "planche" }, rayon, S.etat.soutien !== false && [deFace("etoile", "etoile", "Une étoile sur GitHub", DEPOT), deFace("cafe", "tasse", "Un café sur Ko-fi", "https://ko-fi.com/sovajri")]),
+    h("div", { class: "sous-planche" }, h("div", { class: "enseigne-bas" }, h("div", {}, h("img", { src: fichier("logo.svg"), alt: "" }), h("b", { translate: "no" }, "Tomarr")), chiffres),
+      colonne("Lire", lien("Bibliothèque", { vue: "collection" }), lien("Ma liste", { vue: "liste" }), lien("Téléchargés", { vue: "hors" })), colonne("Trouver", lien("Découvrir", { vue: "decouvrir" }), lien("Calendrier", { vue: "calendrier" }), lien("Demandes", { vue: "demandes" })),
+      colonne("Régler", lien("Modifier l'accueil", regler("accueil")), lien("Apparence", regler("allure")), lien("Mes goûts", regler("gouts"))), admin() && colonne("Tomarr", lien(`Version ${S.etat.version}`, DEPOT + "/commits/main"), lien("Mode d'emploi", DEPOT + "#readme"), lien("Un problème ?", DEPOT + "/issues"))));
+  enVue(e, () => lireCollection().then(b => { rayon.replaceChildren(...tranchesDe(b, rayon.clientWidth)); chiffres.textContent = [pluriel(b.livres.length, "livre"), b.series.length && pluriel(b.series.length, "série")].filter(Boolean).join(", "); }).catch(() => {}));
+  return e;
 }
 
 /* ---------- l'accueil : tes sections, dans ton ordre ---------- */
