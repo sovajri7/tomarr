@@ -45,6 +45,8 @@ def reste(u):
 
 def demander(u, o, choix, numeros, suivre, priorite=None):
     """Tout de suite pour qui en a le droit, sinon en attente d'un accord."""
+    if u["prefs"].get("livres"):
+        o = {**o, "voulue": u["prefs"]["livres"]}  # ses livres à lui, dans sa langue
     if u["niveau"] >= comptes.MODERER:
         return {"id": demandes.creer(o, choix, numeros, suivre, priorite), "accord": False}
     c = demandes.cles(o)
