@@ -1,0 +1,24 @@
+# qBittorrent, déjà relié à Tomarr : les deux voient le même dossier sous le même nom. S'ajoute à compose.yml.
+services:
+  tomarr:
+    environment:
+      TOMARR_QBITTORRENT: http://qbittorrent:${QBITTORRENT_PORT:-8080}
+      TOMARR_QBITTORRENT_MDP: ${QBITTORRENT_MDP:?Lance ./installer.sh, il choisit ce mot de passe}
+
+  qbittorrent:
+    image: lscr.io/linuxserver/qbittorrent:latest
+    container_name: tomarr-qbittorrent
+    restart: unless-stopped
+    ports:
+      - "${QBITTORRENT_PORT:-8080}:${QBITTORRENT_PORT:-8080}"
+      - "${QBITTORRENT_ENTRANT:-6881}:${QBITTORRENT_ENTRANT:-6881}"
+      - "${QBITTORRENT_ENTRANT:-6881}:${QBITTORRENT_ENTRANT:-6881}/udp"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Paris}
+      WEBUI_PORT: ${QBITTORRENT_PORT:-8080}
+      TORRENTING_PORT: ${QBITTORRENT_ENTRANT:-6881}
+    volumes:
+      - ./donnees/qbittorrent:/config
+      - ${TELECHARGEMENTS:-./donnees/telechargements}:/telechargements
