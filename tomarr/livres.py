@@ -9,7 +9,7 @@ import time
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
-from . import avoir, base, bibliotheque, calendrier, classement, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, ronde, souhaits, sources
+from . import affinites, avoir, base, bibliotheque, calendrier, classement, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, ronde, souhaits, sources
 from .comptes import connecte
 from .reponses import repondre
 from .texte import GENRES, cle_serie
@@ -94,7 +94,7 @@ def fiche(i: int):
     return {"id": i, "titre": f["titre"], "serie": f["nom_serie"] if f["numero"] is not None else "", "cle": f["serie"], "numero": f["numero"], "auteurs": f["auteurs"], "genre": parcourir.categorie(f), "dessin": envies.CODES[f["sorte"]], "avis": f["avis"][0],
             "image": parcourir.image(f), "resume": re.sub(r"<[^>]+>", " ", m.get("description") or "").strip(), "editeur": m.get("publisher") or "", "date": m.get("publishedDate") or "", "pages": m.get("pageCount"), "isbn": m.get("isbn13") or "",
             "langue": m.get("language") or f["langue"], "genres": m.get("categories") or [], "voix": m.get("narrator") or "", "format": (f.get("chemin") or "").rsplit(".", 1)[-1].lower()[:5], "poids": f.get("ko"), "lit": g, "statut": etat[0], "part": etat[1], "note": etat[2],
-            "etageres": [t["id"] for t in e["etageres"] if i in t["livres"]], "recu": u["niveau"] > comptes.MODERER and bool(_origine(f))}
+            "discret": affinites.cle_de(f) in u["prefs"]["discrets"], "etageres": [t["id"] for t in e["etageres"] if i in t["livres"]], "recu": u["niveau"] > comptes.MODERER and bool(_origine(f))}
 
 
 def _origine(f):
@@ -118,6 +118,8 @@ def ouvrir(i: int):
     r = {"id": i, "genre": g, "titre": f["titre"], "serie": f["nom_serie"] if f["numero"] is not None else "", "numero": f["numero"], "auteur": ", ".join(f["auteurs"][:2]), "image": parcourir.image(f), "categorie": parcourir.categorie(f), "v": f"{f.get('fid') or 0}-{f.get('ko') or 0}"}
     if g in ("page", "pdf"):
         r["pages"] = _ouvrir(lecture.pages, f)
+        r["doubles"] = lecture.doubles(f, r["categorie"] == "manga", attendre=False)
+        r["sens_dit"] = parcourir.cle_ecart("astuce", "livre", "sens") in comptes.pref("ecartes")
     elif g == "son":
         r["son"] = _ouvrir(lecture.son, f)
     else:
@@ -129,6 +131,13 @@ def ouvrir(i: int):
     cle = f"serie {int(f['dessin'])} {f['serie']}" if f["serie"] else f"livre {i}"
     r["cle"], r["facon"], r["texte_pref"] = cle, u["prefs"]["lecteurs"].get(cle) or u["prefs"]["lecteurs"].get(f"toujours {r['categorie']}"), u["prefs"]["texte"]
     return r
+
+
+@routes.get("/api/livre/{i}/doubles")
+def les_doubles(i: int):
+    """Quelles pages se font face. La première fois, il faut regarder toutes les marges : une seconde ou deux."""
+    f = _ouvrir(lecture.fiche, i)
+    return {"doubles": _ouvrir(lecture.doubles, f, parcourir.categorie(f) == "manga")}
 
 
 @routes.get("/api/livre/{i}/page/{n}")
