@@ -165,13 +165,13 @@ def _deja(o):
     if o.get("serie") and any((o["genre"] == "livre", cle_serie(n).replace(" ", "")) in _colles() for n in avoir.noms_de(o)):
         return True
     if o.get("est_serie") or o.get("serie") and o.get("numero") is not None:
-        return bool(bibliotheque.tomes_possedes(avoir.noms_de(o), o["genre"]))
+        return bool(avoir.eus(o))
     return bibliotheque.possede(o["titre"], o["auteurs"], o["genre"])
 
 
 def _trier(u, l):
     """Un conseil par œuvre, la meilleure raison gardée ; sans ce qu'on a, ce qu'on a demandé, ni ce qu'on a déjà mis de côté."""
-    jour, en_cours = time.strftime("%Y-%m-%d"), demandes.index()
+    jour = time.strftime("%Y-%m-%d")
     connues = {c for x in envies.toutes(u) for c in envies.cles(x["oeuvre"])} if u else set()
     connues |= {k for x in (gouts.graines(u) if u else []) for k in [envies._cle(x["sorte"], x["nom"], None if x["serie"] else x["auteurs"])]}
     lots, vus = collections.defaultdict(list), {}
@@ -186,7 +186,7 @@ def _trier(u, l):
             k[1] += .06  # deux raisons valent mieux qu'une
             continue
         c = envies.cles(o)
-        if set(c) & connues or any(x in en_cours for x in demandes.cles(o)) or _deja(o):
+        if set(c) & connues or demandes.trouver(o) or _deja(o):
             continue
         x = [o, s + alea(o), raison, dou]
         if siens:  # ce qui raconte la même chose que ses préférés monte, ce qui ressemble à ce qui lui a déplu descend
@@ -253,6 +253,6 @@ async def pour(u):
 
 def encore_bons(l, u):
     """Entre-temps un livre a pu arriver, être demandé ou mis de côté."""
-    en_cours, sans = demandes.index(), set(comptes.ecran(u)["sans"]) if u else ()
+    sans = set(comptes.ecran(u)["sans"]) if u else ()
     connues = {c for x in envies.toutes(u) for c in envies.cles(x["oeuvre"])} if u else set()
-    return [o for o in l if o["genre"] not in sans and not connues & set(envies.cles(o)) and not any(c in en_cours for c in demandes.cles(o)) and not _deja(o)]
+    return [o for o in l if o["genre"] not in sans and not connues & set(envies.cles(o)) and not demandes.trouver(o) and not _deja(o)]
