@@ -18,7 +18,7 @@ porte = [Depends(connecte)]
 def carte(u):
     """Ce que l'écran a besoin de savoir de la personne connectée."""
     return {"id": u["id"], "nom": u["nom"], "role": u["role"], "niveau": u["niveau"], "direct": u["direct"], "adulte": bool(u["adulte"]), "limite": u["limite"], "seul": len(comptes.toutes()) == 1,
-            "grimmory": u["grim_nom"], "relie": bool(u["grim_nom"] and u["grim_mdp"])}
+            "grimmory": u["grim_nom"], "relie": bool(u["grim_nom"] and u["grim_mdp"]), "public": u["prefs"]["public"]}
 
 
 def photo(u):
@@ -90,7 +90,7 @@ def moi():
 
 
 @routes.patch("/api/moi", dependencies=porte)
-def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masquer: bool | None = Body(None), lecteurs: dict | None = Body(None), texte: dict | None = Body(None), adulte: bool | None = Body(None), langue: str | None = Body(None), livres: str | None = Body(None), soutien: bool | None = Body(None), ecran: dict | None = Body(None)):
+def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masquer: bool | None = Body(None), lecteurs: dict | None = Body(None), texte: dict | None = Body(None), adulte: bool | None = Body(None), langue: str | None = Body(None), livres: str | None = Body(None), soutien: bool | None = Body(None), ecran: dict | None = Body(None), public: bool | None = Body(None)):
     u = comptes.moi()
     if nom is not None:
         nom = comptes._nom(nom, u["id"])
@@ -104,6 +104,8 @@ def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masq
         k["livres"] = livres
     if soutien is not None:
         k["soutien"] = soutien
+    if public is not None:
+        k["public"] = public
     if masquer is not None:
         k["masquer"] = masquer
     for c, v in (("lecteurs", lecteurs), ("texte", texte)):  # la façon de lire de chacun : une page ou deux, la taille des lettres
