@@ -42,7 +42,7 @@ def duree(lot):
 
 
 def _version(u):
-    return (base.version("envies", "lectures", "utilisateurs"), bibliotheque.index()["quand"], hash(tuple((k, x[0], x[1] > 0) for k, x in sorted(lectures.etats(u)["livres"].items()))), len(comptes.pref("ecartes")), affinites.version(), int(time.time() // JOUR))
+    return (bibliotheque.index()["quand"], gouts.signature(u), affinites.version(), int(time.time() // JOUR))
 
 
 def candidats(u):
