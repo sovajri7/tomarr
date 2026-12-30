@@ -1,9 +1,9 @@
-import { S, GENRES, NOMS, h, api, annoncer, majuscule, image, icone, num, pluriel, fenetre, modere } from "./outils.js";
+import { S, GENRES, NOMS, PARLEES, h, api, annoncer, majuscule, image, icone, num, pluriel, fenetre, modere } from "./outils.js";
 import { suivre } from "./telechargements.js";
 
 /* ---------- prendre depuis une adresse que tu colles ---------- */
 export const estLien = t => /^(?:https?:\/\/[^\s/]+\.[^\s]+|magnet:\?\S+)$/i.test((t || "").trim());
-const LANGUES_LIEN = [["fr", "Français"], ["en", "Anglais"], ["autre", "Autre langue"]];
+const LANGUES_LIEN = [...PARLEES, ["autre", "Autre langue"]];
 
 /* `oeuvre` : la fiche d'où l'on vient, quand on sait déjà ce que c'est */
 export function prendreLien({ url = "", oeuvre = null, numero = null } = {}) {
@@ -35,7 +35,7 @@ export function prendreLien({ url = "", oeuvre = null, numero = null } = {}) {
     let choisie = sure ? oeuvre : r.oeuvres[0] || null;
     if (oeuvre && !r.meme) { dit.className = "dit"; dit.textContent = `Cette page parle de « ${r.titre} », pas de « ${oeuvre.serie || oeuvre.titre} ». Vérifie où ranger ce que tu prends.`; }
     const titre = h("input", { class: "champ", value: r.titre, maxlength: 200, oninput: compter }), genre = h("select", { class: "champ" }, GENRES.slice(1).map(([g, n]) => h("option", { value: g, selected: g === r.genre }, n)));
-    const langue = h("select", { class: "champ" }, LANGUES_LIEN.map(([v, n]) => h("option", { value: v, selected: v === (r.langue || "fr") }, n)));
+    const langue = h("select", { class: "champ" }, LANGUES_LIEN.map(([v, n]) => h("option", { value: v, selected: v === (r.langue || S.etat.livres || "fr") }, n)));
     const libre = h("div", { class: "formulaire" }, h("label", {}, serie ? "Nom de la série" : "Titre", titre), h("label", {}, "Catégorie", genre));
     const option = (o, k) => h("label", { class: "option avec-face" }, h("input", { type: "radio", name: "oeuvre", checked: choisie === o, onchange: () => { choisie = o; libre.hidden = !!o; compter(); } }),
       o ? h("span", { class: "vignette" }, image(o.image, o.serie || o.titre)) : h("span", { class: "vignette vide" }, icone("corriger")), h("span", {}, o ? o.serie || o.titre : connues.length ? "Aucune de celles-là" : "Donner le nom moi-même", h("small", {}, o ? [NOMS[o.genre] || "", o.auteurs?.[0]].filter(Boolean).join(", ") : "Tomarr garde le nom que tu écris")));
