@@ -147,8 +147,9 @@ Au même endroit, tu décides si l'on peut s'inscrire sans invitation, et combie
 
 La page **Communauté** montre ce qui se lit sur ton serveur : les lectures du moment, les plus lus, les mieux notés, les coups de cœur.
 
-* Personne n'y a son nom sans l'avoir choisi : **Réglages > Mon compte > Lectures publiques**, éteint au départ.
-* Un livre lu par une seule personne privée n'y paraît pas. À partir de deux, il compte dans un total, sans nom.
+* À sa première visite, chacun choisit : montrer ses lectures, ou les garder pour soi. Rien n'est coché d'avance, et ça se change dans **Réglages > Mon compte > Lectures publiques**.
+* La page d'un livre dit qui l'a lu ici, celle de quelqu'un montre ce que vous avez en commun, et l'accueil propose ce qui se lit autour de toi.
+* Un livre lu par une seule personne privée n'y paraît pas. À partir de deux, il compte dans un total, sans nom. Sa note, elle, ne compte nulle part.
 * Pour cacher un livre : la croix sur ta page, ou **Plus** sur sa fiche.
 
 ## Les réglages
