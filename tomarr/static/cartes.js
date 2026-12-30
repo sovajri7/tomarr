@@ -16,7 +16,8 @@ export function ouvrir(o, numero, img) {
   if (img) img.style.viewTransitionName = "couverture";
   aller({ vue: "fiche", oeuvre: o, numero: o.est_serie ? numero ?? null : o.numero });
 }
-export const etiquetteLangue = l => LANGUES[l] ? h("span", { class: "langue" }, LANGUES[l]) : null;
+/* seulement quand ce n'est pas la tienne */
+export const etiquetteLangue = l => l && l !== (S.etat.livres || "fr") && LANGUES[l] ? h("span", { class: "langue" }, LANGUES[l]) : null;
 /* la part déjà lue, en bas de la couverture */
 export const avanceDe = p => h("span", { class: "avance", role: "img", "aria-label": `${Math.round(p)} % lus` }, h("i", { style: `width:${Math.max(3, Math.min(100, p))}%` }));
 /* une bande de papier autour de la couverture, comme sur les mangas neufs : elle dit ce que tu en as, et rien quand tu n'en as rien */
@@ -69,7 +70,7 @@ export function lecture(x) {
   const tome = x.serie && x.numero !== null, neuf = x.avance === undefined, l = x.nums || [], suite = l.length > 1;
   const nom = tome ? `${x.serie}, tome ${num(x.numero)}` : x.titre, ouvre = () => suite ? aller({ vue: "serie", dessin: x.dessin, nom: x.cle }) : lire(x.lire, x.genre);
   const e = h("div", { class: "lecture" + (neuf ? " neuve" : "") }, h("span", { class: "vignette" }, image(x.image, x.titre, true, "petite", x.auteur)),
-    h("div", { class: "lecture-dit" }, h("button", { type: "button", class: "lecture-ouvre", onclick: ouvre, "aria-label": `${x.genre === "audio" ? "Écouter" : "Lire"} ${nom}` }, h("b", {}, tome ? x.serie : x.titre)), h("span", {}, tome ? suite ? tirages(l, lettre(x.titre)) : `${mesure(x.titre)} ${num(x.numero)}` : x.auteur), neuf ? h("em", {}, !x.frais ? (suite ? unites(l.length, x.titre) : "Pas encore lu") : suite ? `${l.length} nouveaux ${mesure(x.titre).toLowerCase()}s` : "Nouveau") : x.suite ? h("em", {}, "La suite") : h("span", { class: "avancement" }, h("span", { class: "avance" }, h("i", { style: `width:${Math.max(3, x.avance)}%` })), x.avance ? `${x.avance} %` : "Commencé"),
+    h("div", { class: "lecture-dit" }, h("button", { type: "button", class: "lecture-ouvre", onclick: ouvre, "aria-label": `${x.genre === "audio" ? "Écouter" : "Lire"} ${nom}` }, h("b", { class: /\S{13}/.test(tome ? x.serie : x.titre) ? "long" : null }, tome ? x.serie : x.titre)), h("span", {}, tome ? suite ? tirages(l, lettre(x.titre)) : `${mesure(x.titre)} ${num(x.numero)}` : x.auteur), neuf ? h("em", {}, !x.frais ? (suite ? unites(l.length, x.titre) : "Pas encore lu") : suite ? `${l.length} nouveaux ${mesure(x.titre).toLowerCase()}s` : "Nouveau") : x.suite ? h("em", {}, "La suite") : h("span", { class: "avancement" }, h("span", { class: "avance" }, h("i", { style: `width:${Math.max(3, x.avance)}%` })), x.avance ? `${x.avance} %` : "Commencé"),
       !suite && h("button", { type: "button", class: "lecture-fiche", "aria-label": `Voir la fiche de ${nom}`, onclick: () => aller({ vue: "livre", id: x.id }) }, "Voir la fiche")));
   teinteDe(x.image).then(c => { if (c) { e.style.setProperty("--ct", c.t.toFixed(1)); e.style.setProperty("--ck", c.k.toFixed(3)); } });
   return e;
