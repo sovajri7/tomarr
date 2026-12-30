@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from . import adultes, avoir, base, bibliotheque, comptes, couvertures, demandes, envies, fonds, grimmory, logos, rayons, soin, sources
+from . import adultes, avoir, base, bibliotheque, comptes, couvertures, demandes, envies, fonds, grimmory, logos, rayons, soin, souhaits, sources
 from .departements import COMMUNS, COURTS, DEPARTEMENTS, LISTES, MELANGES
 from .texte import cle_serie, norm
 
@@ -33,18 +33,27 @@ def carte(genre):
     return {"listes": listes, "coins": [{"id": i, "nom": nom, "icone": icone, "famille": famille, "listes": [{"id": x, "nom": COURTS.get(x) or rayons.RAYONS[x][0]} for x in l.split()]} for i, nom, icone, l, famille in DEPARTEMENTS[genre]]}
 
 
-async def melange(ident, page=1, patience=6):
-    """Plusieurs rayons en un. Un rayon lent n'attend personne : il sera prêt la prochaine fois."""
+_retard = {}  # (liste, page) : les rayons que cette page n'a pas attendus
+
+
+async def melange(ident, page=1, patience=6, presse=1.5):
+    """Plusieurs rayons en un. Une suite déjà garnie part sans attendre les lents : leurs livres viennent avec la page d'après."""
     nom, l = MELANGES[ident]
-    taches = [asyncio.create_task(rayons.rayon(i, page)) for i in l.split() if page == 1 or rayons.RAYONS[i][1] not in ("parceque", "frais")]
-    if taches:
-        _, lentes = await asyncio.wait(taches, timeout=patience)
-        for t in lentes:
-            rayons._taches.add(t)
-            t.add_done_callback(lambda t: (rayons._taches.discard(t), t.cancelled() or t.exception()))
-    lots, suite = [], False
+    taches = {asyncio.create_task(rayons.rayon(i, p)): (i, p) for i, p in [*((i, page) for i in l.split() if page == 1 or rayons.RAYONS[i][1] not in ("parceque", "frais")), *_retard.get((ident, page - 1), ())]}
+    bonne, lentes, debut = lambda t: t.done() and not t.cancelled() and not t.exception(), set(taches), time.monotonic()
+    while lentes:
+        garnie = page > 1 and sum(len(t.result()["oeuvres"]) for t in taches if bonne(t)) >= 20
+        reste = (presse if garnie else patience) - (time.monotonic() - debut)
+        if reste <= 0:
+            break
+        _, lentes = await asyncio.wait(lentes, timeout=reste, return_when=asyncio.FIRST_COMPLETED)
+    for t in lentes:
+        rayons._taches.add(t)
+        t.add_done_callback(lambda t: (rayons._taches.discard(t), t.cancelled() or t.exception()))
+    _retard[ident, page] = [taches[t] for t in lentes]
+    lots, suite = [], bool(lentes)
     for t in taches:
-        if t.done() and not t.cancelled() and not t.exception():
+        if bonne(t):
             r = t.result()
             suite |= bool(r["suite"])
             comme = m[1] if (m := re.match(r"Parce que tu (?:as lu|as|lis|aimes|veux lire) (.+)", r["titre"])) else None
@@ -198,10 +207,21 @@ def collection():
         if _collection["cle"] != cle:
             _collection.update(r=_faire_collection(), cle=cle)
         c = _collection["r"]
-    laisses = comptes.pref("ecartes")
+    laisses, u = comptes.pref("ecartes"), comptes.moi()
+    if u and not u["direct"] and (l := souhaits.promis(u["id"])):
+        c = {**c, "series": [_promise(s, l) if s["manque"] and s["oeuvre"] else s for s in c["series"]]}
     if not laisses:
         return c
     return {**c, "series": [{**s, "manque": [], "laisse": s["manque"]} if s["manque"] and cle_ecart("serie", s["genre"], s["nom"]) in laisses else s for s in c["series"]]}
+
+
+def _promise(s, l):
+    """Pour qui attend un accord : ce qu'il a déjà demandé n'est plus à demander."""
+    pris, c = [x for x in l if x["cles"] & demandes.cles(s["oeuvre"])], s["demande"]
+    if not pris:
+        return s
+    reste = [n for n in (c["reste"] if c else s["manque"]) if not any(x["choix"] == "tout" and not x["numeros"] or n in x["numeros"] for x in pris)]
+    return {**s, "demande": {**(c or {"id": None, "suivre": False, "priorite": 1}), "attend": True, "accord": True, "reste": reste}}
 
 
 def _faire_collection():
@@ -226,8 +246,9 @@ def _faire_collection():
                 a = avoir.eus(o, "manga" if famille == "dessin" else "livre") | demandes.deposes(o) | eus
                 d = demandes.trouver(o)
                 venir = [x for x in (d["tomes"] if d else v.get("dates") or []) if (x.get("date") or "") > jour and x["numero"] not in a]
-                s.update(eus=sorted(a), manque=avoir.manquants(o, a, v["tomes"]), etat=o["etat"], image=o["image"], oeuvre={k: x for k, x in o.items() if k != "resume"} | {"resume": ""},
-                         demande={"id": d["id"], "suivre": bool(d["suivre"]), "attend": bool(d["voulus"]), "priorite": d["priorite"]} if d else None, prochain={"numero": venir[0]["numero"], "date": venir[0]["date"]} if venir else None)
+                manque = avoir.manquants(o, a, v["tomes"])
+                s.update(eus=sorted(a), manque=manque, etat=o["etat"], image=o["image"], oeuvre={k: x for k, x in o.items() if k != "resume"} | {"resume": ""},
+                         demande={"id": d["id"], "suivre": bool(d["suivre"]), "attend": bool(d["voulus"]) or not d["pret"], "priorite": d["priorite"], "reste": [n for n in manque or [] if d["pret"] and n not in d["voulus"]]} if d else None, prochain={"numero": venir[0]["numero"], "date": venir[0]["date"]} if venir else None)
             if p := premiers.get((famille, cle_serie(nom))):
                 s["image"] = image(p)  # la tienne, plutôt que celle du catalogue japonais
                 s["tomes"] = rangs.get((famille, cle_serie(nom))) or {}
