@@ -158,7 +158,7 @@ async def prendre(version: str = Body(), fichiers: list[int] | None = Body(None)
         raise HTTPException(400, "Choisis au moins un chapitre.")
     tomes = [k for k in choix if v["chapitres"] and tout[k]["nom"].startswith("T")]
     seuls = [k for k in choix if k not in tomes]
-    d = next((x for k, x in demandes.index().items() if k in demandes.cles(o)), None)
+    d = demandes.trouver(o)
     ids = [suivi.ajouter(v["contenu"]["hash"], _a_part(o, [tout[k] for k in lot]) if v["chapitres"] else o, [], numero if len(tout) == 1 else None, v, lot, demande=d["id"] if d and lot is tomes else None) for lot in (tomes, seuls) if lot]
     if suivre and v["suivable"]:
         if base.sql("SELECT count(*) n FROM veilles")[0]["n"] >= MAXI:
