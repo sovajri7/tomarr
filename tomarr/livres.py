@@ -124,7 +124,7 @@ def ouvrir(i: int):
         voisins = {x["numero"]: x["id"] for x in bibliotheque.index().get("fiches") or [] if x["sorte"] == f["sorte"] and x["serie"] == f["serie"] and x["numero"] is not None and bibliotheque.lire(x)}
         r["suivant"] = next(({"id": voisins[n], "numero": n} for n in sorted(voisins) if n > f["numero"]), None)
     cle = f"serie {int(f['dessin'])} {f['serie']}" if f["serie"] else f"livre {i}"
-    r["cle"], r["facon"], r["texte_pref"] = cle, u["prefs"]["lecteurs"].get(cle), u["prefs"]["texte"]
+    r["cle"], r["facon"], r["texte_pref"] = cle, u["prefs"]["lecteurs"].get(cle) or u["prefs"]["lecteurs"].get(f"toujours {r['categorie']}"), u["prefs"]["texte"]
     return r
 
 
