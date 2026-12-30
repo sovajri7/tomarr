@@ -93,7 +93,9 @@ def ecarter(sorte, genre, nom, oui=True):
 
 
 def sans_ecartes(oeuvres):
-    l = comptes.pref("ecartes")
+    l, sans = comptes.pref("ecartes"), comptes.sans()
+    if sans and len({o["genre"] for o in oeuvres}) > 1:  # une rangée d'une seule catégorie a été ouverte exprès
+        oeuvres = [o for o in oeuvres if o["genre"] not in sans]
     return [o for o in oeuvres if cle_ecart("idee", o["genre"], o.get("serie") or o["titre"]) not in l] if l else oeuvres
 
 
@@ -104,7 +106,8 @@ def habitudes():
         g = rangement(f)
         if g in n:
             n[g] += 1
-    return sorted(n, key=lambda g: -n[g])
+    sans = comptes.sans()
+    return sorted((g for g in n if g not in sans), key=lambda g: -n[g])
 
 
 def range_le(f):
