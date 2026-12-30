@@ -35,6 +35,11 @@ def attendus(u):
     return {c for l in base.sql("SELECT oeuvre FROM souhaits WHERE utilisateur=? AND etat='attente'", u) for c in demandes.cles(json.loads(l["oeuvre"]))}
 
 
+def promis(u):
+    """Le détail de ces demandes-là : quels noms, quels tomes."""
+    return [{"cles": demandes.cles(json.loads(l["oeuvre"])), "choix": l["choix"], "numeros": set(json.loads(l["numeros"]))} for l in base.sql("SELECT oeuvre, choix, numeros FROM souhaits WHERE utilisateur=? AND etat='attente' ORDER BY id", u)]
+
+
 def reste(u):
     """Combien de demandes il lui reste cette semaine, et quand la prochaine se libère. None : autant qu'il veut."""
     if not u["limite"] or u["direct"]:
