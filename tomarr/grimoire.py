@@ -102,7 +102,10 @@ def _avec(f):
 def lire():
     def f(c):
         r = _montrer(_lire(c))
-        sante = c.appel("GET", "/libraries/health") or {}
+        try:
+            sante = c.appel("GET", "/libraries/health") or {}
+        except grimmory.Erreur:  # l'état des dossiers est un plus : sans lui, les réglages s'ouvrent quand même
+            sante = {}
         return {**r, "bibliotheques": [{"id": b["id"], "nom": b["nom"], "chemins": [x["chemin"] for x in b["chemins"]], "la": sante.get(str(b["id"]), True)} for b in c.bibliotheques()]}
     return _avec(f)
 
