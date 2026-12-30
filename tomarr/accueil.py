@@ -5,7 +5,7 @@ import time
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
-from . import affinites, base, calendrier, chezsoi, comptes, envies, gouts, inscription, lectures, parcourir, rayons, souhaits, suivi
+from . import affinites, base, calendrier, chezsoi, comptes, envies, gouts, inscription, lectures, parcourir, rayons, ronde, souhaits, suivi
 from .comptes import connecte
 from .reponses import repondre
 
@@ -101,7 +101,7 @@ def _suivi(u):
     if u["niveau"] < comptes.MODERER:
         return {"miens": souhaits.suivis(u["id"], souhaits.etapes())}
     en_cours = base.sql("SELECT count(*) n FROM telechargements WHERE etat IN ('telechargement','preparation')")[0]["n"]
-    return {"demandes": main._demandes(True)["demandes"], "dl": [t for t in suivi.liste() if t["etat"] == "erreur" or any(d["etat"] in ("choix", "erreur") for d in t["depots"])], "souhaits": {"attente": souhaits.a_trancher()}, "route": en_cours}
+    return {"demandes": main._demandes(True)["demandes"], "dl": [t for t in suivi.liste() if t["etat"] == "erreur" or any(d["etat"] in ("choix", "erreur") for d in t["depots"])], "souhaits": {"attente": souhaits.a_trancher()}, "ronde": ronde.a_voir() if u["niveau"] > comptes.MODERER else [], "route": en_cours}
 
 
 def _etagere(u, i):
