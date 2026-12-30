@@ -11,8 +11,8 @@ from urllib.parse import quote, urlsplit
 import httpx
 from defusedxml import ElementTree
 
-from . import adultes, base, comics, connus, regles, releve
-from .texte import DESSINES, RE_AILLEURS, RE_ANNEE, RE_CHAP, RE_FACTICE, cle_serie, couverture, mots, nombre, norm, ordonner, sans_reclame
+from . import adultes, base, comics, connus, homonymie, regles, releve
+from .texte import DESSINES, RE_AILLEURS, RE_ANNEE, RE_CHAP, RE_FACTICE, cle_serie, couverture, memes_plumes, mots, nombre, norm, ordonner, sans_reclame
 
 JOUR = 86400
 _client = None
@@ -482,6 +482,7 @@ async def anilist(q=None, pays=None, limite=24):
     corps = {"query": f"{tete}{{Page(perPage:{limite}){{media({filtre}){{{_CHAMPS}{parente}}}}}}}", "variables": {"q": q} if q else {}}
     j = await _json("https://graphql.anilist.co", methode="POST", json=corps)
     l = _series(j["data"]["Page"]["media"])
+    homonymie.apprendre(l)
     liens = {f"anilist:{m['id']}": m for m in j["data"]["Page"]["media"]}
     for o in l:
         m = liens[o["id"]]
@@ -999,8 +1000,7 @@ async def _en_ligne(q):
 
 def _memes_auteurs(a, b):
     """« Ryoji Hirano » et « Ryouji Hirano » : chaque catalogue écrit les noms japonais à sa façon."""
-    n = lambda o: {re.sub(r"(.)\1", r"\1", re.sub(r"ou|oh(?![aeiou])", "o", m)) for x in o["auteurs"] for m in (*norm(x).split(), norm(x).replace(" ", "")) if len(m) > 2}  # « Chu-Gong » et « Chugong »
-    return not a["auteurs"] or not b["auteurs"] or bool(n(a) & n(b))
+    return memes_plumes(a["auteurs"], b["auteurs"])
 
 
 def _premier_auteur(a, b):
