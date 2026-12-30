@@ -5,14 +5,14 @@ import time
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
-from . import affinites, base, calendrier, chezsoi, comptes, envies, gouts, lectures, parcourir, rayons, souhaits, suivi
+from . import affinites, base, calendrier, chezsoi, comptes, envies, gouts, inscription, lectures, parcourir, rayons, souhaits, suivi
 from .comptes import connecte
 from .reponses import repondre
 
 journal = logging.getLogger("tomarr")
 routes = APIRouter(dependencies=[Depends(connecte)])
 # ce que l'on voit sans rien régler : lire d'abord, trancher, puis découvrir
-LIRE = [("reprendre", "Reprendre", "lecture"), ("idees", "À lire maintenant", "livre"), ("neufs", "Derniers ajouts", "collection"), ("suivi", "À toi de décider", "bulle"), ("liste", "Ta liste de lecture", "signet"),
+LIRE = [("bacs", "Que lire ?", "etagere"), ("reprendre", "Reprendre", "lecture"), ("idees", "À lire maintenant", "livre"), ("neufs", "Derniers ajouts", "collection"), ("suivi", "À toi de décider", "bulle"), ("liste", "Ta liste de lecture", "signet"),
         ("comme", "Parce que tu aimes…", "coeur"), ("dates", "Bientôt", "calendrier"), ("manque", "Il te manque", "collection"), ("choisis", "Choisi pour toi", "etincelle")]
 CATEGORIES = {"livre": "Livres", "bd": "BD", "comic": "Comics", "manga": "Mangas", "webtoon": "Webtoons", "audio": "Livres audio"}
 # ce que chacun peut ajouter
@@ -108,7 +108,7 @@ def _etagere(u, i):
     return [chezsoi.carte([par[n]]) for n in reversed(e["livres"]) if n in par][:90] if e else []
 
 
-CALCULS = {"reprendre": _reprendre, "idees": chezsoi.idees, "neufs": _neufs, "liste": _liste, "comme": chezsoi.comme, "dates": _dates, "manque": _manque, "suivi": _suivi}
+CALCULS = {"bacs": chezsoi.bacs, "reprendre": _reprendre, "idees": chezsoi.idees, "neufs": _neufs, "liste": _liste, "comme": chezsoi.comme, "dates": _dates, "manque": _manque, "suivi": _suivi}
 
 
 async def _une(u, ident):
@@ -160,7 +160,7 @@ async def accueil(req: Request, seulement: str = ""):
     if seulement:
         return repondre(req, {"sections": r, "attend": attend})
     n, depuis = await asyncio.to_thread(parcourir.depuis_visite, u["id"])
-    return repondre(req, {"plan": p, "sections": r, "attend": attend, "nouveaux": n, "depuis": depuis, "gouts": await asyncio.to_thread(_a_demander, u)})
+    return repondre(req, {"plan": p, "sections": r, "attend": attend, "nouveaux": n, "depuis": depuis, "porte": {"attente": [{"id": x["id"], "nom": x["nom"]} for x in inscription.en_attente()][:4], "oublis": inscription.oublis()[:4]} if u["niveau"] >= 3 else None, "gouts": await asyncio.to_thread(_a_demander, u)})
 
 
 @routes.get("/api/accueil/plan")
@@ -204,10 +204,10 @@ async def autre(section: str = Body(), vues: int = Body(0), genre: str = Body(""
 
 
 @routes.get("/api/quelire")
-async def que_lire(genre: str = "", humeur: str = "", temps: str = "", sauf: str = ""):
+async def que_lire(genre: str = "", humeur: str = "", temps: str = "", sauf: str = "", tete: str = ""):
     """Trois livres pour l'envie du moment."""
     vus = {int(x) for x in sauf.split(",")[-300:] if x.isdigit()}
-    r = await asyncio.to_thread(chezsoi.que_lire, comptes.moi(), genre if genre in CATEGORIES else "", humeur if humeur in chezsoi.HUMEURS else "", temps if temps in chezsoi.DUREES else "", vus)
+    r = await asyncio.to_thread(chezsoi.que_lire, comptes.moi(), genre if genre in CATEGORIES else "", humeur if humeur in chezsoi.HUMEURS else "", temps if temps in chezsoi.DUREES else "", vus, {int(x) for x in tete.split(",")[:6] if x.isdigit()})
     return {**r, "genres": parcourir.habitudes(), "humeurs": [{"id": k, "nom": n, "icone": s} for k, (n, s, _) in chezsoi.HUMEURS.items()], "durees": [{"id": k, "nom": n} for k, n in chezsoi.DUREES.items()]}
 
 
