@@ -170,13 +170,24 @@ def etats(u, attendre=False):
         else:
             threading.Thread(target=_relire, args=(i,), daemon=True, name="lectures").start()
     e = _etats[i]
+    return {"livres": _meler(i, e), "etageres": e["etageres"], "pret": bool(e["quand"]) or not grimmory.actif()}
+
+
+def connus(u):
+    """Ce que Tomarr sait déjà de ses livres, et quand il l'a appris. Rien n'est redemandé à Grimmory : on regarde plusieurs personnes à la fois."""
+    e = _etats.get(u["id"]) or base.cache_lire(f"lectures {u['id']}", True) or {"livres": {}, "quand": 0}
+    return _meler(u["id"], e), e["quand"]
+
+
+def _meler(i, e):
+    """Ce que dit Grimmory, et les pages tournées ici depuis."""
     livres = dict(e["livres"])
     for l in base.sql("SELECT livre, part, quand, envoye FROM lectures WHERE utilisateur=?", i):
         a = livres.get(str(l["livre"])) or ["", 0, None, 0, 0]
         if l["quand"] >= a[3] - 1:
             fini = l["part"] >= 99.5
             livres[str(l["livre"])] = ["lu" if fini else a[0] if a[0] in ("lu", "pause", "abandon") and l["envoye"] and l["quand"] <= a[3] + 1 else "encours", l["part"], a[2], l["quand"], a[4] or (l["quand"] if fini else 0)]
-    return {"livres": livres, "etageres": e["etageres"], "pret": bool(e["quand"]) or not grimmory.actif()}
+    return livres
 
 
 def _poser(u, livre, **k):
