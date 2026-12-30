@@ -65,8 +65,13 @@ def empreinte(b, mini=120):
     return [x / e for x in v] if e > 4 else None  # une page blanche ne ressemble à rien
 
 
+def ressemblance(a, b):
+    """De 0, rien à voir, à 1, la même image."""
+    return sum(x * y for x, y in zip(a, b)) / len(a) if a and b else 0
+
+
 def pareilles(a, b):
-    return bool(a and b) and sum(x * y for x, y in zip(a, b)) / len(a) >= PAREIL
+    return ressemblance(a, b) >= PAREIL
 
 
 def taille(u, large):
