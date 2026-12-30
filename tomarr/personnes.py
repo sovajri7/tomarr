@@ -7,8 +7,9 @@ import time
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
 
-from . import base, comptes, grimmory, lectures, liseuses, logos, sources
+from . import base, comptes, grimmory, inscription, lectures, liseuses, logos, regles, sources
 from .comptes import connecte
+from .texte import PARLEES
 
 routes = APIRouter()
 porte = [Depends(connecte)]
@@ -72,8 +73,8 @@ def voir_invitation(req: Request, jeton: str = Body(embed=True)):
 
 
 @routes.post("/api/invitation/accepter")
-def accepter(req: Request, rep: Response, suite: BackgroundTasks, jeton: str = Body(), mdp: str = Body(), nom: str = Body("")):
-    i, ancien = comptes.accepter(req, jeton, nom, mdp)
+def accepter(req: Request, rep: Response, suite: BackgroundTasks, jeton: str = Body(), mdp: str = Body(), nom: str = Body(""), adresse: str = Body("")):
+    i, ancien = comptes.accepter(req, jeton, nom, mdp, adresse)
     if ancien:  # mot de passe refait par un lien : peut-être parce qu'il a fui
         suite.add_task(liseuses.deconnecter, comptes.lire(i))
     suite.add_task(lectures.preparer, i)
@@ -85,11 +86,11 @@ def accepter(req: Request, rep: Response, suite: BackgroundTasks, jeton: str = B
 def moi():
     u = comptes.moi()
     ecartes = [{"cle": k, "nom": n} for k, n in reversed(u["prefs"]["ecartes"].items()) if not k.startswith("astuce|")]
-    return {**carte(u), "theme": u["prefs"]["theme"], "masquer": u["prefs"]["masquer"], "ecartes": ecartes, "appareils": base.sql("SELECT count(*) n FROM sessions WHERE utilisateur=? AND expire>?", u["id"], time.time())[0]["n"]}
+    return {**carte(u), "theme": u["prefs"]["theme"], "masquer": u["prefs"]["masquer"], "livres": u["prefs"]["livres"], "maison": regles.maison(), "soutien": u["prefs"]["soutien"], "courriel": u["courriel"], "ecartes": ecartes, "appareils": base.sql("SELECT count(*) n FROM sessions WHERE utilisateur=? AND expire>?", u["id"], time.time())[0]["n"]}
 
 
 @routes.patch("/api/moi", dependencies=porte)
-def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masquer: bool | None = Body(None), lecteurs: dict | None = Body(None), texte: dict | None = Body(None), adulte: bool | None = Body(None), langue: str | None = Body(None)):
+def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masquer: bool | None = Body(None), lecteurs: dict | None = Body(None), texte: dict | None = Body(None), adulte: bool | None = Body(None), langue: str | None = Body(None), livres: str | None = Body(None), soutien: bool | None = Body(None)):
     u = comptes.moi()
     if nom is not None:
         nom = comptes._nom(nom, u["id"])
@@ -99,6 +100,10 @@ def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masq
         k["theme"] = theme
     if langue in ("fr", "en"):
         k["langue"] = langue
+    if livres == "" or livres in PARLEES:  # la langue de ses livres ; vide, celle de la maison
+        k["livres"] = livres
+    if soutien is not None:
+        k["soutien"] = soutien
     if masquer is not None:
         k["masquer"] = masquer
     for c, v in (("lecteurs", lecteurs), ("texte", texte)):  # la façon de lire de chacun : une page ou deux, la taille des lettres
@@ -110,6 +115,15 @@ def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masq
     if adulte is not None and u["niveau"] >= 3:
         comptes.poser(u["id"], adulte=adulte)
     return {"ok": True}
+
+
+@routes.put("/api/moi/courriel", dependencies=porte)
+def mon_courriel(req: Request, adresse: str = Body(), mdp: str = Body()):
+    """Là où partira un lien si le mot de passe se perd : la changer demande donc le mot de passe."""
+    u, a = comptes.moi(), comptes.adresse_valable(adresse)
+    comptes.entrer(req, u["nom"], mdp)
+    comptes.poser(u["id"], courriel=a)
+    return {"courriel": a}
 
 
 @routes.put("/api/motdepasse", dependencies=porte)
@@ -176,7 +190,8 @@ def me_relier(nom: str = Body(), mdp: str = Body()):
 def personnes():
     n = {l["utilisateur"]: l["n"] for l in base.sql("SELECT utilisateur, count(*) n FROM souhaits GROUP BY utilisateur")}
     return {"personnes": [{"id": u["id"], "nom": u["nom"], "role": u["role"], "actif": bool(u["actif"]), "direct": u["accorde"], "adulte": bool(u["adulte"]), "limite": u["limite"], "vu": u["vu"], "cree": u["cree"], "demandes": n.get(u["id"], 0), "lit": bool(u["grim_nom"])} for u in comptes.toutes()],
-            "invitations": [dict(l) for l in base.sql("SELECT rowid id, cree, expire, role, direct FROM invitations WHERE pour IS NULL AND expire>? ORDER BY cree DESC", time.time())], "adresse": base.lire("adresse")}
+            "invitations": [dict(l) for l in base.sql("SELECT rowid id, cree, expire, role, direct FROM invitations WHERE pour IS NULL AND expire>? ORDER BY cree DESC", time.time())], "adresse": base.lire("adresse"),
+            "inscription": inscription.mode(), "attente": inscription.en_attente(), "oublis": inscription.oublis()}
 
 
 def _role(r):
@@ -190,6 +205,8 @@ def inviter(role: str = Body("utilisateur"), direct: bool = Body(False), adulte:
     if pour is not None and not comptes.lire(pour):
         raise HTTPException(404, "Ce compte n'existe plus.")
     j = comptes.inviter(comptes.moi()["id"], _role(role), direct, adulte, max(0, min(limite, 500)), pour)
+    if pour is not None:
+        comptes.retrouve(pour)
     return {"jeton": j, "adresse": base.lire("adresse")}
 
 
