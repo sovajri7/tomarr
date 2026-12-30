@@ -580,12 +580,36 @@ async def _en_audio(d, c):
     return None
 
 
-def classer(l, reste, connu, ouvert, unique=None):
-    """La version qui apporte le plus de tomes d'un coup, à condition qu'elle ait des sources."""
+SAIN = 5  # en dessous, un torrent peut très bien ne jamais venir : ses deux seeds sont peut-être éteints
+
+
+def fragile(v):
+    return v["sources"] is not None and v["sources"] < SAIN
+
+
+def classer(l, reste, connu, ouvert, unique=None, lots=""):
+    """La version qui apporte le plus de tomes d'un coup. Un gros lot à deux seeds passe après les tomes séparés qui en ont vingt, et complète ce qu'ils n'ont pas."""
     def valeur(v):
         n, s = len(couvre(v, reste, connu, ouvert, unique)), v["sources"] if v["sources"] is not None else 3
-        return n * (1 if s >= 5 else 0.85 if s >= 2 else 0.6) * (0.9 if par_chapitres(v) and not ouvert else 1) + v.get("rang", v["note"]) / 150
+        return ouvert or lots == "entiers" or not fragile(v), n * (1 if s >= SAIN else 0.85 if s >= 2 else 0.6) * (0.9 if par_chapitres(v) and not ouvert else 1) + v.get("rang", v["note"]) / 150
     return sorted((v for v in l if couvre(v, reste, connu, ouvert, unique)), key=valeur, reverse=True)
+
+
+async def ailleurs(i, attendus, sauf):
+    """Un torrent ne bouge pas : ce qu'il devait apporter existe-t-il en entier dans des versions bien partagées ?"""
+    if not (d := lire(i)):
+        return False
+    o, c, vus, refusee = regles.voulue(d["oeuvre"]), regles.pour(d["oeuvre"]["genre"]), {*d["vus"], sauf}, _refusees(d)
+    c = {**c, "langue": d["langue"] or c["langue"]}
+    c, reste = {**c, "langue": passes(c["langue"], o, True, False)[0][0]}, {n for n in attendus if n is not None}
+    l, _ = await _versions(o)
+    l = [v for v in l if v["sources"] is not None and not fragile(v) and not refusee(v)]
+    if not reste:
+        return any(acceptable(v, c, vus) and note(v, c) >= 60 for v in l)
+    for v in l:
+        if (n := couvre(v, reste, d["connu"], False)) and acceptable(v, c, vus, len(n)):
+            reste -= n
+    return not reste
 
 
 async def essayer(o, numero=None):
@@ -605,8 +629,9 @@ async def essayer(o, numero=None):
             non = pourquoi_pas(v, {**c, "langue": premiere}, (), n)
             secours = bool(non) and bool(seconde) and pourquoi_pas(v, {**c, "langue": seconde, "repli": True}, (), n) is None
             s = v["sources"] if v["sources"] is not None else 3
+            apres = 1000 if o["est_serie"] and numero is None and c["lots"] != "entiers" and fragile(v) else 0  # comme pour de vrai : ce qui est bien partagé d'abord
             poids = (0 if not o["est_serie"] or numero is not None else (0.5 if c["lots"] == "seuls" and n > 1 else n) * (1 if s >= 5 else 0.85 if s >= 2 else 0.6)) + v["rang"] / 150
-            l.append({k: v.get(k) for k in ("titre", "taille", "sources", "indexeur", "logo", "langue", "format", "formats", "direct", "aimes", "evites")} | {"tomes": n, "non": non, "secours": secours, "poids": round(poids, 3)})
+            l.append({k: v.get(k) for k in ("titre", "taille", "sources", "indexeur", "logo", "langue", "format", "formats", "direct", "aimes", "evites")} | {"tomes": n, "non": non, "secours": secours, "poids": round(poids - apres, 3)})
         yield {"type": "indexeur", "nom": e["nom"], "erreur": e.get("erreur"), "versions": l}
 
 
@@ -791,7 +816,7 @@ async def traiter(i):
         nonlocal connu
         cible = set(cible)
         while (cible or ouvert) and len(pris) < 400 and len(propose) + prises[0] < MAX_PRISES:
-            choix = next((v for v in classer([v for v in l if acceptable(v, c, vus, len(couvre(v, cible, connu, ouvert, unique)))], cible, connu, ouvert, unique)), None) if o["est_serie"] and o["genre"] != "audio" \
+            choix = next((v for v in classer([v for v in l if acceptable(v, c, vus, len(couvre(v, cible, connu, ouvert, unique)))], cible, connu, ouvert, unique, c["lots"])), None) if o["est_serie"] and o["genre"] != "audio" \
                 else next(iter(sorted((v for v in l if acceptable(v, c, vus) and note(v, c) >= 60), key=lambda v: -v.get("rang", v["note"]))), None)
             if not choix:
                 return cible
