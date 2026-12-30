@@ -10,7 +10,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 from lxml import html
 
-from . import adultes, base, releve
+from . import adultes, base, homonymie, releve
 from .flux import Illisible
 from .texte import couverture, mots
 
@@ -113,10 +113,16 @@ async def _episodes(client, url):
 async def _webtoon(client, noms):
     r = []
     for langue in ("fr", "en"):
-        for titre, url in [(t, u) for t, u, *_ in await _catalogue(client, langue) if _proche(noms, [t])][:2]:
+        for titre, url, qui in [(t, u, a) for t, u, _, a in await _catalogue(client, langue) if _proche(noms, [t])][:2]:
             if l := await _episodes(client, url):
-                r.append(_version(titre, "Chp " + _etendue([e["n"] for e in l]), langue, url, url, datetime.fromtimestamp(l[-1]["quand"], timezone.utc).isoformat() if l[-1]["quand"] else None))
+                no = re.search(r"title_no=(\d+)", url)
+                r.append(_version(titre, "Chp " + _etendue([e["n"] for e in l]), langue, url, url, datetime.fromtimestamp(l[-1]["quand"], timezone.utc).isoformat() if l[-1]["quand"] else None)
+                         | {"fiche": {"id": f"webtoon:{no[1]}" if no else "", "genre": "webtoon", "auteurs": _signataires(qui)}})
     return r
+
+
+def _signataires(qui):
+    return [x.strip() for x in (qui or "").split(" / ") if x.strip()][:3]
 
 
 # ---------- MangaDex ----------
@@ -138,6 +144,10 @@ async def _api(client, chemin, params=()):
     releve.noter("api.mangadex.org", x.status_code < 500)
     x.raise_for_status()
     return x.json()
+
+
+def _auteurs(m):
+    return list(dict.fromkeys(x["attributes"]["name"] for x in m.get("relationships") or [] if x["type"] == "author" and x.get("attributes")))[:3]
 
 
 def _limites(x):
@@ -241,12 +251,15 @@ def _suites(l):
 async def _mangadex(client, noms):
     x, r, l = adultes.ouvert(), [], []
     for q in noms[:3]:
-        j = await _api(client, "/manga", [("title", q), ("limit", 10), ("order[relevance]", "desc"), *_limites(x)])
+        j = await _api(client, "/manga", [("title", q), ("limit", 10), ("order[relevance]", "desc"), ("includes[]", "author"), *_limites(x)])
         if l := [(m, n) for m in j.get("data") or [] if not interdit(m["attributes"]) and (n := _proche(noms, _noms(m["attributes"])))]:
             break
     l.sort(key=lambda y: (any((t["attributes"]["name"].get("en") or "") == "Doujinshi" for t in y[0]["attributes"]["tags"]), "fr" not in (y[0]["attributes"].get("availableTranslatedLanguages") or [])))
-    for m, nom in l[:2]:
-        a = m["attributes"]
+    fiches = [{"id": f"mangadex:{m['id']}", "genre": "webtoon" if _en_bande(m["attributes"]) else "manga", "auteurs": _auteurs(m), "est_serie": True, "serie": nom, "titre": nom} for m, nom in l]
+    homonymie.apprendre(fiches)
+    seule = not any(homonymie.autres(fiches[0], f, [f["titre"]]) for f in fiches[1:])
+    for (m, nom), fiche in list(zip(l, fiches))[:2 if seule else 4]:  # deux œuvres du même nom : on les lit toutes, l'auteur dira laquelle est la bonne
+        a, debut = m["attributes"], len(r)
         for langue in ("fr", "en"):
             if langue not in (a.get("availableTranslatedLanguages") or []) or not (c := await _chapitres(client, m["id"], langue, x)):
                 continue
@@ -257,6 +270,7 @@ async def _mangadex(client, noms):
             else:
                 for d, f in _suites(await _tomes(client, m["id"], c)):
                     r.append(_version(nom, f"T{d:02}" if d == f else f"T{d:02} à T{f:02}", langue, f"{lien}:{d}-{f}", page, c[-1]["quand"]))
+        r[debut:] = [{**v, "fiche": {k: fiche[k] for k in ("id", "genre", "auteurs")}} for v in r[debut:]]
     return r
 
 
@@ -307,7 +321,7 @@ async def oeuvres(client, q, releve_=False):
         for titre, url, image, qui in await _catalogue(client, langue):
             if couverture(q, titre) >= 0.99 and (no := re.search(r"title_no=(\d+)", url)) and (k := " ".join(sorted(mots(titre)))) not in vus:
                 vus.add(k)
-                r.append(oeuvre(id=f"webtoon:{no[1]}", source="WEBTOON", genre="webtoon", titre=titre, serie=titre, est_serie=True, image=image, langue=langue, alias=[titre], auteurs=[x.strip() for x in qui.split(" / ") if x.strip()][:3]))
+                r.append(oeuvre(id=f"webtoon:{no[1]}", source="WEBTOON", genre="webtoon", titre=titre, serie=titre, est_serie=True, image=image, langue=langue, alias=[titre], auteurs=_signataires(qui)))
     for m in await _series(client, q, 24 if releve_ else 8):
         a = m["attributes"]
         noms, nom = _noms(a), _nom_vendu(a)
@@ -319,8 +333,9 @@ async def oeuvres(client, q, releve_=False):
         if max((couverture(q, n) for n in noms), default=0) >= 0.99 and (releve_ or set(a.get("availableTranslatedLanguages") or []) & {"fr", "en"}):
             al = (a.get("links") or {}).get("al") if releve_ else None  # à la place d'AniList : la même fiche, sous le même numéro
             r.append(oeuvre(id=f"anilist:{al}" if str(al or "").isdigit() else f"mangadex:{m['id']}", source="AniList" if str(al or "").isdigit() else "MangaDex", genre="webtoon" if _en_bande(a) else "manga", titre=nom, serie=nom, est_serie=True, image=_face(m, ".512.jpg"), alias=noms[:12],
-                            auteurs=list(dict.fromkeys(x["attributes"]["name"] for x in m["relationships"] if x["type"] == "author" and x.get("attributes")))[:3], annee=a.get("year"),
+                            auteurs=_auteurs(m), annee=a.get("year"),
                             resume=((a.get("description") or {}).get("fr") or (a.get("description") or {}).get("en") or "")[:1500], etat={"completed": "Terminée", "ongoing": "En cours"}.get(a.get("status"))))
+    homonymie.apprendre(r)
     return r
 
 
