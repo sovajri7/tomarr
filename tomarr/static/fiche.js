@@ -56,10 +56,10 @@ async function vueFiche(e) {
       annoncer(complet ? "Noté : tu as tout" : "Noté : il t'en manque");
       partout(e => { if (e.o?.id === o.id) { e.o.complet = !!complet; e.maj(); } }); await relire();
     };
-    const manquent = tomes.filter(t => !t.possede && !t.depose), tousDemandes = serie && (numero !== null ? eu?.demande : o.possede && manquent.length && manquent.every(t => t.demande));
+    const manquent = tomes.filter(t => !t.possede && !t.depose), attendu = demande?.accord || (serie && numero !== null ? eu?.demande : serie && tomes.length ? manquent.length > 0 && manquent.every(t => t.demande) : demande?.attend);
     const principal = o.complet || tenu || o.source === "MangaDex" ? null  // la bande autour de la couverture le dit déjà
-      : tousDemandes ? h("button", { type: "button", class: "bouton doux plein", onclick: ouvrir }, icone("coche"), numero !== null ? `Tome ${num(numero)} demandé` : "Tout est demandé")
-      : h("button", { type: "button", class: "bouton", onclick: ouvrir }, icone("plus"), serie && numero !== null ? `Demander le tome ${num(numero)}` : serie ? (o.possede ? "Demander ce qui manque" : "Demander la série") : demande?.accord ? "En attente d'accord" : demande?.attend ? "Déjà demandé" : "Demander ce livre");
+      : attendu ? h("button", { type: "button", class: "bouton doux plein", onclick: ouvrir }, icone("coche"), demande?.accord ? "En attente d'accord" : !serie ? "Déjà demandé" : numero !== null ? `Tome ${num(numero)} demandé` : o.possede ? "Tout est demandé" : "Série demandée")
+      : h("button", { type: "button", class: "bouton", onclick: ouvrir }, icone("plus"), serie && numero !== null ? `Demander le tome ${num(numero)}` : serie ? (o.possede ? "Demander ce qui manque" : "Demander la série") : "Demander ce livre");
     const rangs = tomes.filter(t => t.lire), entame = commences.find(x => rangs.some(t => t.lire === x.lire)), aLire = serie ? (numero !== null ? eu : rangs.find(t => t.lire === entame?.lire) || rangs[0]) : o, ou = aLire?.lire;
     const lecture = ou && h("button", { type: "button", class: "bouton", onclick: () => lire(ou, o.genre) }, icone(o.genre === "audio" ? "ecouter" : "lecture"), !serie ? (o.genre === "audio" ? "Écouter" : "Lire") : numero !== null ? `Lire le tome ${num(numero)}` : `${entame ? "Reprendre" : "Lire"} le tome ${num(aLire.numero)}`);
     if (lecture) principal?.classList.add("doux", "plein");
@@ -74,9 +74,10 @@ async function vueFiche(e) {
         !modere() ? null : o.complet ? { signe: "croix", nom: serie ? "Il m'en manque" : "Je ne l'ai pas", f: dire(o.choisi === true ? null : false) } : { signe: "coche", nom: serie ? "J'ai déjà tout" : "Je l'ai déjà", detail: "Tomarr ne le cherchera plus", f: dire(true) },
         !(o.possede || o.complet || demande) && { signe: "masquer", nom: "Ne plus me proposer", f: async () => { await pasPourMoi(o); await relire(); } }])].filter(Boolean));
   }
+  let lecture = 0;
   async function relire() {
-    const x = await api("fiche", "POST", { oeuvre: o });
-    if (j !== S.jeton) return;
+    const n = ++lecture, x = await api("fiche", "POST", { oeuvre: o });
+    if (j !== S.jeton || n !== lecture) return;  // une réponse partie avant ton clic ne le connaît pas
     for (const k of ["demande", "complet", "choisi", "possede", "depose", "reste"]) o[k] = x.oeuvre[k]; suivis = x.auteurs; if (x.tomes.length) tomes = x.tomes;
     peindreTete(); peindreActions(); peindreTomes(true);
   }
