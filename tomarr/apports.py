@@ -15,9 +15,9 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from lxml import etree
 from starlette.requests import ClientDisconnect
 
-from . import adultes, avoir, base, comptes, demandes, fichiers, sources, suivi
+from . import adultes, avoir, base, comptes, demandes, fichiers, regles, sources, suivi
 from .comptes import connecte
-from .texte import DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, GENRES, cle_serie, couverture, est_chapitre, mots, nettoyer, norm, noter, numero_fichier
+from .texte import DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, GENRES, PARLEES, cle_serie, couverture, est_chapitre, mots, nettoyer, norm, noter, numero_fichier
 
 journal = logging.getLogger("tomarr")
 routes = APIRouter(dependencies=[Depends(connecte)])
@@ -367,7 +367,7 @@ async def _reconnaitre(cle, l):
     for o in voie:
         o.pop("_n", None)
     serie = bool(x["serie"] or x["numeros"] and (x["dessin"] or len(l) > 1) or un.get("dedans", 0) > 1 and x["dessin"])
-    r = {"nom": x["serie"] or x["titre"] or x["du_nom"], "auteurs": x["auteurs"], "genre": voie[0]["genre"] if voie and sure else genre, "langue": un.get("langue") if un.get("langue") in ("fr", "en") else "autre" if un.get("langue") else "fr",
+    r = {"nom": x["serie"] or x["titre"] or x["du_nom"], "auteurs": x["auteurs"], "genre": voie[0]["genre"] if voie and sure else genre, "langue": un.get("langue") if un.get("langue") in PARLEES else "autre" if un.get("langue") else regles.maison(),
          "serie": serie, "chapitres": all(y["chapitre"] for _, y in l), "oeuvres": voie, "sure": sure, "demande": d["id"] if d else None, "dedans": un.get("dedans") or 0}
     if sure:
         o = voie[0]
@@ -428,7 +428,7 @@ def ranger(i: str, lots: list[dict] = Body(embed=True)):
             o = sources.oeuvre(genre=x.get("genre"), titre=titre, serie=titre if serie else None, est_serie=serie, auteurs=[a for a in (" ".join(str(a).split())[:80] for a in (x.get("auteurs") or [])[:6]) if a], source="Dépôt", id="depot:" + secrets.token_hex(6))
         if o["genre"] not in GENRES or not norm(o["titre"]):
             raise HTTPException(400, "Donne un titre et une catégorie à chaque livre.")
-        if x.get("langue") in ("fr", "en", "autre"):
+        if x.get("langue") in (*PARLEES, "autre"):
             o["langue"] = x["langue"]
         n = sources.nombre_vrai(x.get("numero"), 0, 5000)
         prets.append((o, int(n) if n is not None and n == int(n) else n, ks))
