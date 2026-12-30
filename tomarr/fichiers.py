@@ -181,7 +181,7 @@ def comicinfo(m, pages, ancien=None):
               "Summary": m.get("resume"), "Year": d[0] if len(d) == 3 else m.get("annee"), "Month": d[1].lstrip("0") if len(d) == 3 else None,
               "Day": d[2].lstrip("0") if len(d) == 3 else None, "Writer": ", ".join(m.get("auteurs") or []), "Publisher": m.get("editeur"),
               "Genre": ", ".join(m.get("genres") or []), "PageCount": pages, "LanguageISO": m.get("langue") or "fr", "GTIN": m.get("isbn13"),
-              "Manga": "YesAndRightToLeft" if m.get("sens") == "droite" else None}
+              "Manga": "YesAndRightToLeft" if m.get("sens") == "droite" or m.get("genre") == "manga" and not m.get("sens") else None}
     for k, v in champs.items():
         if v in (None, ""):
             continue
