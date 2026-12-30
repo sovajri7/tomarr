@@ -71,7 +71,7 @@ Tu peux t'arrêter en route et y revenir par **Réglages > Premiers pas**.
 | **Télécharger** | Tes livres restent dans Tomarr, sur ton téléphone ou ton ordinateur, pour le train ou l'avion. |
 | **Liseuses** | Kindle, Kobo, PocketBook, et toute application qui lit un catalogue OPDS. |
 | **Déposer** | Glisse tes propres fichiers dans la page : ils sont reconnus, complétés et rangés comme les autres. |
-| **Partager** | Un lien d'invitation, et chacun a son compte, ses lectures et ses droits. |
+| **Partager** | Un lien d'invitation, ou une inscription que tu acceptes, et chacun a son compte, ses lectures et ses droits. |
 
 ![La bibliothèque](images/bibliotheque.jpg)
 
@@ -148,9 +148,9 @@ Depuis **Bibliothèque**, la recherche regarde ce que tu as déjà. Depuis **Dé
 
 ### Trouver quoi lire
 
-Sur l'accueil, **Que lire ?** propose un livre à la fois selon ton envie et le temps que tu as. Plus bas, **Autre chose** renouvelle les conseils, sans remontrer les mêmes. Une croix écarte un livre pour de bon.
+Sur l'accueil, **Que lire ?** range tes livres par envie : frissonner, rire, t'évader, apprendre. Touche un bac, et précise si tu veux le temps que tu as. Plus bas, **Autre chose** renouvelle les conseils, sans remontrer les mêmes. Une croix écarte un livre pour de bon.
 
-Le bouton à côté de **Que lire ?** range l'accueil : monte, descends, masque ou ajoute des sections.
+Ton accueil se range dans **Compte > Mon accueil**, ou tout en bas de la page : monte, descends, masque ou ajoute des sections.
 
 ### Demander un livre
 
@@ -202,11 +202,15 @@ Chacun relie la sienne depuis **Compte > Liseuses**.
 
 ### Changer de langue
 
-**Compte > À l'écran > Langue de Tomarr.** Chacun a la sienne. Au départ, c'est celle du navigateur.
+**Compte > À l'écran > Langue de Tomarr.** Français ou anglais, chacun a la sienne. Au départ, c'est celle du navigateur.
+
+**Langue de mes livres**, juste en dessous, est celle des livres que tu demandes : français, anglais, espagnol, allemand, italien ou portugais. Elle peut être différente de celle de la maison.
 
 ### Inviter des proches
 
-**Réglages > Personnes > Inviter quelqu'un.** Le lien sert une fois, pendant 7 jours.
+**Réglages > Personnes > Inviter.** Le lien sert une fois, pendant 7 jours.
+
+On peut aussi s'inscrire depuis la page d'entrée. Dans **Réglages > Personnes > Inscription**, tu choisis : sur invitation seulement, avec ton accord (le réglage de départ), ou ouverte à tous.
 
 | Rôle | Ce qu'il peut faire |
 | --- | --- |
@@ -238,10 +242,10 @@ Puis change ce que tu veux, pour tout ou pour un seul genre. Les derniers sont s
 | Réglage | À quoi il sert |
 | --- | --- |
 | **Quand une version convient** | la prendre tout de suite, ou te demander |
-| **Langue** | français sinon anglais (l'anglais seulement après ton accord), français seulement, l'inverse en anglais, ou toutes |
+| **Langue des livres** | la tienne parmi six, et celle que tu acceptes à défaut, seulement après ton accord. Ou toutes |
 | **Qualité** | légère, normale ou belle, pour les livres dessinés |
 | **Taille d'un tome** | un maximum et un minimum, pour écarter les fichiers énormes ou suspects |
-| **Sources au minimum** | combien de personnes doivent partager un torrent, 2 au départ. En dessous, Tomarr n'y touche pas |
+| **Seeds au minimum** | combien de personnes doivent partager un torrent, 2 au départ. En dessous, Tomarr n'y touche pas |
 | **Pour une série** | de gros lots d'abord, tome par tome, ou ce qui se présente de mieux |
 | **Formats** | leur ordre de préférence. La croix en refuse un |
 | **Mots** | dans le nom de la version : obligatoire, préféré, à éviter ou interdit |
@@ -250,7 +254,7 @@ Puis change ce que tu veux, pour tout ou pour un seul genre. Les derniers sont s
 
 ### Meilleures versions
 
-Un livre déjà rangé peut être remplacé quand mieux arrive : en français si tu n'avais que l'anglais, dans un format que tu préfères, ou avec un mot que tu aimes. Au départ, Tomarr regarde toutes les deux semaines et te demande. L'ancien exemplaire ne part qu'une fois le nouveau en place.
+Un livre déjà rangé peut être remplacé quand mieux arrive : dans ta langue si tu ne l'avais que dans une autre, dans un format que tu préfères, ou avec un mot que tu aimes. Au départ, Tomarr regarde toutes les deux semaines et te demande. L'ancien exemplaire ne part qu'une fois le nouveau en place.
 
 ### Rythme de recherche
 
@@ -296,9 +300,9 @@ Chaque site peut être mis en pause, préféré ou gardé en secours. En bas de 
 
 Les réglages de Grimmory les plus utiles, sans quitter Tomarr : où il cherche les fiches, ce qu'il fait des nouveaux livres, le format des couvertures, les options Kobo et le catalogue compatible Komga.
 
-### Liseuses
+### E-mails et liseuses
 
-Le compte qui envoie les e-mails vers les Kindle, et les adresses à donner aux liseuses. Avec Gmail, il faut un [mot de passe d'application](https://myaccount.google.com/apppasswords), pas celui de ton compte.
+**Connexions > E-mails** règle le compte qui envoie les livres vers les Kindle et les liens des mots de passe oubliés. **Liseuses** donne les adresses à recopier. Avec Gmail, il faut un [mot de passe d'application](https://myaccount.google.com/apppasswords), pas celui de ton compte.
 
 ### Connexions
 
@@ -353,7 +357,7 @@ tomarr.exemple.fr {
 }
 ```
 
-Le proxy doit transmettre l'en-tête `X-Forwarded-Proto`, ce que ceux-ci font déjà. Indique ensuite cette adresse dans **Réglages > Personnes > Adresse des invitations**. N'ouvre pas qBittorrent ni Prowlarr sur Internet, Tomarr n'en a pas besoin.
+Le proxy doit transmettre l'en-tête `X-Forwarded-Proto`, ce que ceux-ci font déjà. Indique ensuite cette adresse dans **Réglages > Personnes > Adresse de Tomarr** : c'est elle qui figure dans les invitations et les e-mails. N'ouvre pas qBittorrent ni Prowlarr sur Internet, Tomarr n'en a pas besoin.
 
 ## En cas de souci
 
@@ -369,9 +373,10 @@ docker logs --tail 50 tomarr
 | « Connecté, mais Tomarr ne voit pas … » en reliant qBittorrent | les deux champs de dossier ne correspondent pas, ou `TELECHARGEMENTS` n'est pas le bon dossier |
 | « Tomarr ne trouve pas le fichier de ce livre » | `LIVRES` n'est pas le dossier qui contient les bibliothèques de Grimmory |
 | Un livre reste « à ranger » | Tomarr laisse 12 minutes à Grimmory pour trouver une fiche. Au-delà, vérifie que les deux voient le même dossier de dépôt et qu'une bibliothèque existe pour ce genre |
-| « Aucune source ne répond pour l'instant » | personne ne partage ce torrent. Tomarr en prend un autre après 24 heures |
+| « Aucun seed ne répond pour l'instant » | personne ne partage ce torrent. Tomarr en prend un autre après 24 heures |
 | Un site répond qu'il faut prouver être humain | `./installer.sh flaresolverr` |
-| Mot de passe oublié | un admin crée un nouveau lien dans **Réglages > Personnes** |
+| Mot de passe oublié | touche **Mot de passe oublié ?** en entrant. Un lien part par e-mail si ton compte a une adresse, sinon l'admin est prévenu et t'en donne un |
+| L'admin a perdu le sien | `docker exec tomarr python -m tomarr.secours` affiche un lien valable une heure |
 | Le mot de passe de qBittorrent ou de Prowlarr | celui de qBittorrent est dans `.env`, ligne `QBITTORRENT_MDP`, avec l'utilisateur `admin`. Prowlarr te fait choisir le sien quand tu l'ouvres |
 | Un port est déjà pris | relance `./installer.sh`, ou change le port dans `.env` puis `docker compose up -d` |
 
