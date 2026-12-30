@@ -8,7 +8,7 @@ import time
 
 import httpx
 
-from . import adultes, auteurs, avoir, base, bibliotheque, connus, fonds, grimmory, sources
+from . import adultes, auteurs, avoir, base, bibliotheque, connus, fonds, grimmory, regles, sources
 from .sources import JOUR
 from .texte import DESSINES, cle_serie, mots, norm
 
@@ -65,7 +65,7 @@ async def meme_auteur(o):
     moi, r = _noms(o), {}
     for x in rayons._en_series(sources.numeroter([{**x} for x in l])):
         c = cle_serie(x["serie"] if x["est_serie"] else x["titre"])
-        if x["image"] and c not in r and not _noms(x) & moi and not (not o["est_serie"] and _reedition(o["titre"], x["titre"])) and x["langue"] == "fr" and (x["genre"] == "audio") == (o["genre"] == "audio") and adultes.visible(x) and not (x.get("gratuit") and fonds.RE_NON.search(x["titre"])):
+        if x["image"] and c not in r and not _noms(x) & moi and not (not o["est_serie"] and _reedition(o["titre"], x["titre"])) and x["langue"] == regles.maison() and (x["genre"] == "audio") == (o["genre"] == "audio") and adultes.visible(x) and not (x.get("gratuit") and fonds.RE_NON.search(x["titre"])):
             r[c] = x
     nom = o["serie"] or o["titre"]
     serie = sorted((x for x in r.values() if o["genre"] != "audio" and _debut(nom, x["titre"])), key=lambda x: (x["date"] or "9", x["annee"] or 0))
