@@ -9,7 +9,7 @@ import time
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
-from . import avoir, base, bibliotheque, calendrier, classement, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, ronde, sources
+from . import avoir, base, bibliotheque, calendrier, classement, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, ronde, souhaits, sources
 from .comptes import connecte
 from .reponses import repondre
 from .texte import GENRES, cle_serie
@@ -41,7 +41,8 @@ _tout = {"cle": None, "l": {}}
 @routes.get("/api/bibliotheque")
 def bibliotheque_entiere(req: Request):
     """Toute la bibliothèque d'un coup, en petit : l'écran y cherche ensuite sans attendre personne. Prête d'avance, déjà compressée."""
-    cle, laisses = parcourir.etat_collection(), tuple(k for k in comptes.pref("ecartes") if k.startswith("serie|"))
+    u, cle = comptes.moi(), parcourir.etat_collection()
+    laisses = (*(k for k in comptes.pref("ecartes") if k.startswith("serie|")), *(str((sorted(x["cles"]), x["choix"], sorted(x["numeros"]))) for x in (souhaits.promis(u["id"]) if u and not u["direct"] else ())))
     if _tout["cle"] != cle:
         _tout.update(l={}, cle=cle)
     memo = _tout["l"]
