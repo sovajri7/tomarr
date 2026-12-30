@@ -7,7 +7,7 @@ import re
 import time
 
 from . import auteurs as fiches_auteurs
-from . import avoir, base, bibliotheque, indexeurs, qbit, regles, sources, suivi
+from . import avoir, base, bibliotheque, homonymie, indexeurs, qbit, regles, sources, suivi
 from .texte import _auteur_vu as texte_auteur
 from .texte import DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, PARLEES, RE_CHAP, autre_livre, autre_serie, cle_serie, code_langue, contient, couverture, dans, groupe, mots, norm, numero_fichier, parlants, rang_format
 
@@ -91,25 +91,35 @@ def maj(i, **k):
     base.executer(f"UPDATE demandes SET {','.join(c + '=?' for c in k)} WHERE id=?", *v, i)
 
 
-_index = {"cle": None, "toutes": [], "par": {}}
+_index = {"cle": None, "toutes": [], "listes": {}}
+
+
+def homonymes(a, b):
+    """Le même nom, mais personne en commun : deux œuvres, donc deux demandes."""
+    return homonymie.autres(a, b, avoir.noms_de(a) if a.get("est_serie") else (), bibliotheque.signatures()["avec"])
 
 
 def _partager():
     cle = base.version("demandes")
     if _index["cle"] != cle:
         l = toutes()
-        _index.update(toutes=l, par={c: d for d in l for c in cles(d["oeuvre"])}, cle=cle)
+        listes = {}
+        for d in l:
+            for c in cles(d["oeuvre"]):
+                listes.setdefault(c, []).append(d)
+        _index.update(toutes=l, listes=listes, cle=cle)
     return _index
+
+
+def trouver(o):
+    """La demande de cette œuvre-là, ou None. À lire seulement."""
+    l = _partager()["listes"]
+    return next((d for c in cles(o) for d in l.get(c, ()) if not homonymes(o, d["oeuvre"])), None)
 
 
 def partagees():
     """Toutes les demandes, à lire seulement : tout le monde se les partage."""
     return _partager()["toutes"]
-
-
-def index():
-    """cle -> demande, pour marquer les couvertures. À lire seulement."""
-    return _partager()["par"]
 
 
 _depots = {"vu": None, "cle": None, "par": {}}
@@ -118,7 +128,7 @@ _depots = {"vu": None, "cle": None, "par": {}}
 def depots(o):
     """Ce que Tomarr a livré pour cette œuvre et qui attend dans le bookdrop. Un livre seul a le numéro None."""
     _relire_depots()
-    return set().union(*(_depots["par"].get(c, ()) for c in cles(o)))
+    return {n for c in cles(o) for de, nums in _depots["par"].get(c, ()) if not homonymes(o, de) for n in nums}
 
 
 def _relire_depots():
@@ -134,8 +144,10 @@ def _relire_depots():
             # Un fichier que tu as retiré du bookdrop sans le ranger ne compte plus : tu n'en voulais pas.
             nums = {x.get("numero") for x in json.loads(l["detail"]) if ici is None or l["maj"] > e["quand"] - 60 or x.get("nom") in ici}
             if nums:
-                for c in cles(json.loads(l["oeuvre"])["oeuvre"]):
-                    par.setdefault(c, set()).update(nums)
+                o = json.loads(l["oeuvre"])["oeuvre"]
+                de = {k: o.get(k) for k in ("id", "genre", "auteurs", "est_serie")}
+                for c in cles(o):
+                    par.setdefault(c, []).append((de, nums))
         _depots.update(cle=cle, par=par)
     _depots["vu"] = vu
 
@@ -157,7 +169,7 @@ def deposes(o):
 
 
 def acquis(o, attendre=False):
-    return bibliotheque.tomes_possedes(avoir.noms_de(o), o["genre"], attendre) | deposes(o)
+    return avoir.eus(o, attendre=attendre) | deposes(o)
 
 
 # ---------- création ----------
@@ -174,7 +186,7 @@ def _creer(o, choix, numeros, suivre, priorite):
     elif seul:
         choix, numeros = "liste", seul
     c = cles(o)
-    d = next((d for d in toutes() if c & cles(d["oeuvre"])), None)
+    d = next((d for d in toutes() if c & cles(d["oeuvre"]) and not homonymes(o, d["oeuvre"])), None)
     if d:
         k = {"suivre": bool(suivre or d["suivre"]), "vus": [], "essais": 0, "prochain": 0, "message": "", **({"priorite": priorite} if priorite is not None else {})}
         if d["pret"]:
@@ -220,7 +232,7 @@ def reconcilier():
     for d in l:
         o = d["oeuvre"]
         # Un manga en EPUB a pu passer pour un roman : sa vraie demande suffit.
-        if o["est_serie"] and o["genre"] == "livre" and not bibliotheque.tomes_possedes(avoir.noms_de(o), "livre") and (v := par.get(("dessin", cle_serie(o["serie"] or o["titre"])))) \
+        if o["est_serie"] and o["genre"] == "livre" and not avoir.eus(o, "livre") and (v := par.get(("dessin", cle_serie(o["serie"] or o["titre"])))) \
                 and {m for a in o["auteurs"] for m in mots(a)} & {m for a in v["oeuvre"]["auteurs"] for m in mots(a)}:
             maj(v["id"], voulus=sorted({*v["voulus"], *d["voulus"]}), prochain=0)
             base.executer("UPDATE telechargements SET demande=? WHERE demande=?", v["id"], d["id"])
@@ -230,7 +242,7 @@ def reconcilier():
             _alleger(d)
 
 
-MOTEUR = 20  # à augmenter quand Tomarr apprend à mieux reconnaître les titres : ce qui était introuvable mérite un nouvel essai
+MOTEUR = 21  # à augmenter quand Tomarr apprend à mieux reconnaître les titres : ce qui était introuvable mérite un nouvel essai
 
 
 def reveiller():
@@ -513,7 +525,7 @@ def _proches(d, l, reste, vus, c):
         if v["doute"]["sorte"] == "edition":
             return [{**_dite(v), "edition": v["doute"]["dit"]}]
         x = _autre(o, v)
-        if x["cle"] not in r and x["cle"] not in refus and not any(k in index() for k in cles({**o, **x["livre"]}) - cles(o)) and not bibliotheque.possede(x["livre"]["titre"], x["livre"]["auteurs"], o["genre"]):
+        if x["cle"] not in r and x["cle"] not in refus and ((q := trouver({**o, **x["livre"], "id": ""})) is None or q["id"] == d["id"]) and not bibliotheque.possede(x["livre"]["titre"], x["livre"]["auteurs"], o["genre"]):
             r[x["cle"]] = {**_dite(v), "doute": v["doute"]["dit"], **x}
     return list(r.values())[:3]
 
@@ -531,7 +543,7 @@ def _autre(o, v):
 async def _en_audio(d, c):
     """Le texte est introuvable : existe-t-il au moins en livre audio, du même auteur ? À proposer, jamais pris d'office."""
     o = {**d["oeuvre"], "genre": "audio"}
-    if d["oeuvre"]["genre"] != "livre" or o["est_serie"] or not o["auteurs"] or "audio|" in d["refus"] or any(k in index() for k in cles(o)) or await asyncio.to_thread(acquis, o):
+    if d["oeuvre"]["genre"] != "livre" or o["est_serie"] or not o["auteurs"] or "audio|" in d["refus"] or trouver(o) or await asyncio.to_thread(acquis, o):
         return None
     refusee, (l, _) = _refusees(d), await _versions(o)
     bons = [v for v in l if not refusee(v) and set(v["formats"]) & set(EXT_AUDIO) and texte_auteur(o["auteurs"], v["titre"]) and acceptable(v, {**regles.pour("audio"), "langue": regles.langue_de(d["oeuvre"])}, ())]
@@ -635,7 +647,7 @@ async def prendre(d, v, reste, connu, ouvert, remplace=None):
             pris = {k: n for k, n in nums.items() if (n is not None and n > connu if ouvert else n in reste)}
             if v["tomes"] and v["tomes"][1] > v["tomes"][0] and _en_chapitres(utiles, v["tomes"][1]):
                 pris = nums  # « Tome 1 à Tome 13 », et dedans « Chapitre 1 » à « Chapitre 126 » : le nom dit les tomes, les chapitres les composent
-            elif par_chapitres(v) and not ouvert:
+            elif par_chapitres(v) and not ouvert and not (o["genre"] == "webtoon" and not d["tomes"]):
                 pris = nums  # tous les chapitres : ce sont eux qui font les volumes
             elif not pris and ouvert and all(n is None for n in nums.values()):
                 pris, prevus = nums, {None}
@@ -953,7 +965,7 @@ def depose(o, numeros):
     """Appelé quand des fichiers arrivent dans le bookdrop : la demande n'a plus à les chercher."""
     c = cles(o)
     for d in toutes():
-        if c & cles(d["oeuvre"]):
+        if c & cles(d["oeuvre"]) and not homonymes(o, d["oeuvre"]):
             un = not d["oeuvre"]["est_serie"] or d["oeuvre"]["genre"] == "audio"
             k = {"voulus": [] if un else [n for n in d["voulus"] if n not in numeros]}
             if not un and not d["tomes"]:
