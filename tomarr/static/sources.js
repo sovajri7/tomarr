@@ -26,6 +26,7 @@ const champ = (nom, valeur, extra = {}) => { const i = h("input", { class: "cham
 export function sources(place, vivant, apres) {
   const zone = h("div", {}, h("p", { class: "dit" }, "Lecture de tes sources…"));
   place?.replaceChildren(h("section", { class: "partie" }, h("div", { class: "partie-tete avec" }, h("div", {}, h("h2", {}, "Sources"), h("p", {}, "À qualité égale, un site préféré passe devant.")), h("button", { type: "button", class: "bouton", onclick: () => choisir() }, icone("plus"), "Ajouter une source")), zone, protection()));
+  const ouverts = new Set();
   const relire = async () => {
     if (apres) return apres();
     try {
@@ -54,13 +55,19 @@ export function sources(place, vivant, apres) {
         h("button", { type: "button", class: "bouton doux", onclick: async () => { try { await navigator.clipboard.writeText(recette); annoncer("Copié"); } catch { annoncer("Sélectionne le texte et copie-le", true); } } }, "Copier")));
   }
 
-  /* une source et ses sites */
+  /* une source et ses sites. Quand la source est un seul site, une seule ligne dit tout */
   function carte(s) {
+    if (SIMPLES.includes(s.type) && s.sites.length === 1 && !s.erreur) return h("section", { class: "source seule" }, h("ul", { class: "sites" }, site(s, { ...s.sites[0], nom: s.nom }, true)));
     const simple = SIMPLES.includes(s.type), libre = ["libre", "ligne"].includes(s.type);
     const modifier = !libre && h("button", { type: "button", class: "bouton doux", onclick: () => connexion(s) }, simple ? "Modifier" : "Connexion");
     const ajouter = !simple && !libre && h("button", { type: "button", class: "bouton doux", onclick: () => s.gerable ? catalogue(s) : connexion(s, true) }, "Ajouter un site");
     return h("section", { class: "source" }, h("div", { class: "source-tete" }, libre ? h("span", { class: "logo grand signe" }, icone(s.type === "ligne" ? "webtoon" : "cadeau")) : Object.assign(logo(s.id + "/_", s.nom), { className: "logo grand" }), h("div", { class: "source-nom" }, h("h2", {}, s.nom), h("p", { class: "dit" + (s.erreur ? " ko" : "") }, s.erreur ? majuscule(s.erreur) : s.type === "ligne" ? "Des séries, chapitre par chapitre." : libre ? "Domaine public, en téléchargement direct." : TYPES[s.type]?.libre ? `${TYPES[s.type].nom}, ${hote(s.url)}` : s.url)), h("div", { class: "actions" }, ajouter, modifier)),
-      s.sites.length > 0 && h("ul", { class: "sites" }, s.sites.map(i => site(s, i, simple))), !s.erreur && !s.sites.length && h("p", { class: "dit" }, "Aucun site n'y est configuré."));
+      ...rangs(s, simple), !s.erreur && !s.sites.length && h("p", { class: "dit" }, "Aucun site n'y est configuré."));
+  }
+  /* ce qui sert d'abord ; les sites éteints attendent derrière une ligne */
+  function rangs(s, simple) {
+    const mur = l => h("ul", { class: "sites" }, l.map(i => site(s, i, simple))), sert = i => simple || i.actif, vus = s.sites.filter(sert), eteints = s.sites.filter(i => !sert(i));
+    return [vus.length > 0 && mur(vus), eteints.length > 0 && h("details", { class: "repli eteints", open: ouverts.has(s.id), ontoggle: e => ouverts[e.target.open ? "add" : "delete"](s.id) }, h("summary", {}, eteints.length > 1 ? `${eteints.length} sites éteints` : "1 site éteint"), mur(eteints))].filter(Boolean);
   }
   function place_(s, i) {
     const p = h("select", { class: "champ mince", "aria-label": "Priorité de " + i.nom, onchange: async () => { try { await api(`sources/${s.id}/sites/${encodeURIComponent(i.id)}/priorite`, "PUT", { priorite: p.value }); i.priorite = p.value; annoncer(`${i.nom} : ${PLACES.find(x => x[0] === p.value)[1].toLowerCase()}`); } catch (x) { p.value = i.priorite; annoncer(majuscule(x.message), true); } } }, PLACES.map(([v, n]) => h("option", { value: v, selected: i.priorite === v }, n)));
@@ -75,7 +82,7 @@ export function sources(place, vivant, apres) {
       try { const r = await api(`sources/${s.id}/sites/${encodeURIComponent(i.id)}/tester`, "POST"); e.replaceWith(site(s, { ...i, sante: r, attente: 0 }, simple)); } catch (x) { annoncer(majuscule(x.message), true); tester.disabled = false; tester.textContent = "Tester"; }
     } }, "Tester");
     e.append(h("span", { class: "tampon" }, logo(s.id + "/" + i.id, i.nom), h("span", { class: "voyant " + etat[0] })), h("div", {}, h("h3", {}, i.nom), h("p", { class: "dit " + (etat[0] === "ko" ? "ko" : "") }, etat[1]), !simple && etat[0] !== "ok" && h("p", { class: "dit" }, [ACCES[i.acces], langue(i.langue), !i.livres && "ne propose pas de livres"].filter(Boolean).join(", "))),
-      h("div", { class: "actions" }, actif && place_(s, i), actif && tester, !simple && !["libre", "ligne"].includes(s.type) && h("button", { type: "button", class: "bouton doux", onclick: () => s.gerable ? reglerSite(s, i.id, i.nom) : connexion(s, true) }, "Régler"),
+      h("div", { class: "actions" }, actif && place_(s, i), actif && tester, simple && h("button", { type: "button", class: "bouton doux", onclick: () => connexion(s) }, "Modifier"), !simple && !["libre", "ligne"].includes(s.type) && h("button", { type: "button", class: "bouton doux", onclick: () => s.gerable ? reglerSite(s, i.id, i.nom) : connexion(s, true) }, "Régler"),
         h("label", { class: "bascule petite" }, "Utiliser", h("input", { type: "checkbox", role: "switch", class: "inter", checked: actif, onchange: async ev => { try { await api(`sources/${s.id}/sites/${encodeURIComponent(i.id)}/actif`, "PUT", { actif: ev.target.checked }); await relire(); } catch (x) { annoncer(majuscule(x.message), true); } } }))));
     return e;
   }
