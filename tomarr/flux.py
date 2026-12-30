@@ -12,7 +12,7 @@ from urllib.parse import quote, urljoin
 import httpx
 from defusedxml import ElementTree
 
-from .texte import EXT_AUDIO, EXT_BD, EXT_LIVRE, couverture, mots
+from .texte import EXT_AUDIO, EXT_BD, EXT_LIVRE, PARLEES, couverture, mots
 
 TYPES = ("opds", "rss", "site")
 A, O = "{http://www.w3.org/2005/Atom}", "{http://a9.com/-/spec/opensearch/1.1/}"
@@ -144,7 +144,7 @@ async def _plan(client, src):
 
 def _langue(l):
     l = (l[0] if isinstance(l, list) and l else l or "").lower() if not isinstance(l, dict) else ""
-    return "fr" if l[:2] == "fr" else "en" if l[:2] == "en" else "autre" if l else None
+    return l[:2] if l[:2] in PARLEES else "autre" if l else None
 
 
 def _forme(type_, url):
