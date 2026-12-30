@@ -9,7 +9,7 @@ import time
 from . import auteurs as fiches_auteurs
 from . import avoir, base, bibliotheque, indexeurs, qbit, regles, sources, suivi
 from .texte import _auteur_vu as texte_auteur
-from .texte import DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, autre_livre, autre_serie, cle_serie, contient, couverture, groupe, mots, norm, numero_fichier, parlants, rang_format
+from .texte import DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, PARLEES, RE_CHAP, autre_livre, autre_serie, cle_serie, code_langue, contient, couverture, dans, groupe, mots, norm, numero_fichier, parlants, rang_format
 
 journal = logging.getLogger("tomarr")
 H, JOUR = 3600, 86400
@@ -275,8 +275,18 @@ def relancer(i, forcer=False, signature=None):
 
 
 def en_repli(d):
-    """Vrai quand on ne propose que de l'anglais pour une œuvre qui existe en français."""
-    return bool(d["propose"]) and regles.voulue(d["oeuvre"]).get("langue") != "en" and all(p.get("langue") == "en" and not p.get("mieux") for p in d["propose"])
+    """La langue de secours, quand on ne propose qu'elle pour une œuvre voulue dans une autre."""
+    l = {p.get("langue") for p in d["propose"] if not p.get("mieux")} if d["propose"] and not any(p.get("mieux") for p in d["propose"]) else set()
+    return next(iter(l)) if len(l) == 1 and l < set(PARLEES) and l != {_langue(d)} else ""
+
+
+def _langue(d):
+    """Celle où cette demande est voulue."""
+    return (regles.langues(d["langue"]) or [regles.langue_de(d["oeuvre"])])[0] if d.get("langue") and not d["oeuvre"].get("voulue") else regles.langue_de(d["oeuvre"])
+
+
+def _pas_encore(langue):
+    return f"Pas encore trouvé en {PARLEES[langue]}"
 
 
 async def _fiche_de(livre, genre):
@@ -323,6 +333,7 @@ def _refuser(i, signature=None):
     restent = [p for p in d["propose"] if signature and p.get("signature") != signature]
     d["propose"] = [p for p in d["propose"] if p not in restent]
     s = [p["signature"] for p in d["propose"] if p.get("signature")]
+    journal.info("demande %s : %s version(s) refusée(s)", i, len(s))
     k = {"propose": [], "refus": [*d["refus"], *s]}
     if d["propose"] and d["propose"][0].get("mieux"):
         k["refus"] += [f"mieux|{n}" for p in d["propose"] for n in (p.get("tomes") or [None])]
@@ -330,7 +341,7 @@ def _refuser(i, signature=None):
         k["refus"] += [f"edition|{p['edition']}" if p.get("edition") else "audio|" if p.get("audio") else p.get("cle") or "doute|" for p in d["propose"]]
         k.update(prochain=0, message="")
     elif en_repli(d):
-        k.update(langue="fr", message="Pas encore trouvé en français")
+        k.update(langue=_langue(d), message=_pas_encore(_langue(d)))
     else:
         k.update(prochain=0, message="")
     o, nums = d["oeuvre"], [n for p in d["propose"] if not p.get("mieux") for n in p.get("tomes") or [] if n is not None]
@@ -383,8 +394,8 @@ def reprendre(o, n, i, s):
 def sans_anglais():
     """L'anglais vient d'être coupé dans les réglages : ce qui était proposé dans cette langue s'en va."""
     for d in toutes():
-        if en_repli(d) and regles.pour(d["oeuvre"]["genre"])["langue"] == "fr":
-            maj(d["id"], propose=[], message="Pas encore trouvé en français")
+        if en_repli(d) and len(regles.langues(regles.pour(d["oeuvre"]["genre"])["langue"])) == 1:
+            maj(d["id"], propose=[], message=_pas_encore(_langue(d)))
             toucher(d["id"])
 
 
@@ -417,19 +428,21 @@ def signature(v):
 
 def note(v, c):
     """L'anglais est pénalisé face au français, mais plus quand c'est lui que l'on cherche."""
-    return v["note"] + (20 if c.get("repli") and v["langue"] == "en" else 0)
+    return v["note"] + (20 if c.get("repli") and v["langue"] == c["langue"] else 0)
 
 
 def passes(langue, o, agir, force):
     """Dans quelles langues chercher, dans l'ordre : [(langue, repli, prendre sans demander)]."""
     if langue == "toutes":
         return [("toutes", False, agir)]
-    if langue == "en":
-        return [("en", False, agir)]
-    if o.get("langue") == "en":  # une fiche anglaise choisie exprès : c'est la version anglaise qui est voulue
-        return [("en", False, agir), ("fr", False, agir)]
-    # Pour une œuvre qui existe en français, l'anglais est proposé, jamais pris d'office.
-    return [("fr", False, agir)] + ([("en", True, force)] if langue == "fr-en" else [])
+    l = regles.langues(langue)
+    veut = o["langue"] if o.get("langue") in PARLEES else "fr"
+    if o.get("voulue") and veut != l[0]:  # la langue de la personne d'abord, celle de la maison seulement avec son accord
+        return [(veut, False, agir), (l[0], True, force)]
+    if veut != l[0] and l != ["en"]:  # une fiche anglaise choisie exprès : c'est la version anglaise qui est voulue
+        return [(veut, False, agir), (l[0], False, agir)]
+    # La deuxième langue est proposée, jamais prise d'office.
+    return [(l[0], False, agir)] + [(x, True, force) for x in l[1:]]
 
 
 def pourquoi_pas(v, c, vus=(), nombre=1):
@@ -438,12 +451,10 @@ def pourquoi_pas(v, c, vus=(), nombre=1):
         return "ce n'est pas la bonne œuvre"
     if v.get("ecarte"):
         return v["ecarte"]
-    if c["langue"] == "en" and not (v["langue"] == "en" or v["langue"] is None and not v.get("fr") and not c.get("repli")):
-        return "pas en anglais"
-    if c["langue"] in ("fr", "fr-en") and not (v["langue"] in ("fr", "multi") or v["langue"] is None and v.get("fr")):
-        return "en anglais" if v["langue"] == "en" else "langue non précisée" if v["langue"] is None else "dans une autre langue"
+    if (l := regles.langues(c["langue"])) and not dans(v, l[0], c.get("repli")):
+        return "pas en anglais" if l[0] == "en" else f"en {PARLEES[v['langue']]}" if v["langue"] in PARLEES else "langue non précisée" if v["langue"] is None else "dans une autre langue"
     if v["sources"] is not None and v["sources"] < max(1, c["sources_min"]):
-        return "aucune source" if not v["sources"] else f"{v['sources']} source{'s' if v['sources'] > 1 else ''} seulement"
+        return "aucun seed" if not v["sources"] else f"{v['sources']} seed{'s' if v['sources'] > 1 else ''} seulement"
     par_tome = v["taille"] / max(1, nombre) if v["taille"] else None
     if par_tome and c["taille_max"] and par_tome > c["taille_max"] * 1e6:
         return f"trop lourde, {round(par_tome / 1e6)} Mo par tome"
@@ -488,7 +499,7 @@ def _proches(d, l, reste, vus, c):
     o, refus = regles.voulue(d["oeuvre"]), set(d["refus"])
     if o["est_serie"] and d["tomes"] and len(reste) < 0.6 * len(d["tomes"]):
         return []  # tu as déjà commencé la série dans l'édition courante : deux éditions ne se complètent pas
-    cc, bons = {**c, "langue": "en" if o.get("langue") == "en" else "fr"}, []
+    cc, bons = {**c, "langue": regles.langue_de(d["oeuvre"])}, []
     for v in l:
         q = v.get("doute")
         if not q or (f"edition|{q['dit']}" if q["sorte"] == "edition" else "doute|") in refus or q["sorte"] == "edition" and o["genre"] not in DESSINES:
@@ -523,11 +534,12 @@ async def _en_audio(d, c):
     if d["oeuvre"]["genre"] != "livre" or o["est_serie"] or not o["auteurs"] or "audio|" in d["refus"] or any(k in index() for k in cles(o)) or await asyncio.to_thread(acquis, o):
         return None
     refusee, (l, _) = _refusees(d), await _versions(o)
-    bons = [v for v in l if not refusee(v) and set(v["formats"]) & set(EXT_AUDIO) and texte_auteur(o["auteurs"], v["titre"]) and acceptable(v, {**regles.pour("audio"), "langue": "fr"}, ())]
+    bons = [v for v in l if not refusee(v) and set(v["formats"]) & set(EXT_AUDIO) and texte_auteur(o["auteurs"], v["titre"]) and acceptable(v, {**regles.pour("audio"), "langue": regles.langue_de(d["oeuvre"])}, ())]
     if bons:
         return {**_dite(max(bons, key=lambda v: v.get("rang", v["note"]))), "audio": True}
-    # sous un titre voisin, du même auteur : « La Communication NonViolente : apaiser petits et grands conflits »
-    bons = [v for v in l if v.get("doute") and v["doute"]["dit"] != "autre auteur" and not refusee(v) and set(v["formats"]) & set(EXT_AUDIO) and acceptable({**v, "correspond": True, "note": max(v["note"], 60)}, {**regles.pour("audio"), "langue": "fr"}, ())]
+    # le même titre avec un sous-titre en plus ou en moins : « La Communication NonViolente : apaiser petits et grands conflits ». Un titre seulement voisin, dans un autre format, c'est deux fois trop loin.
+    entier = lambda t: min(1, max(couverture(o["titre"], t), couverture(t, o["titre"]))) == 1
+    bons = [v for v in l if v.get("doute") and v["doute"]["dit"] != "autre auteur" and entier(_autre(o, v)["livre"]["titre"]) and not refusee(v) and set(v["formats"]) & set(EXT_AUDIO) and acceptable({**v, "correspond": True, "note": max(v["note"], 60)}, {**regles.pour("audio"), "langue": regles.langue_de(d["oeuvre"])}, ())]
     if bons:
         v = max(bons, key=lambda v: v["sources"] or 0)
         return {**_dite(v), "audio": True, **_autre(o, v)}
@@ -545,7 +557,8 @@ def classer(l, reste, connu, ouvert, unique=None):
 async def essayer(o, numero=None):
     """Ce que tes règles feraient de chaque version trouvée, sans rien télécharger : la meilleure d'abord, et pour les autres la raison."""
     o, c = regles.voulue(o), regles.pour(o["genre"])
-    premiere = "fr" if c["langue"] == "fr-en" and o.get("langue") != "en" else "en" if c["langue"] in ("fr-en", "en-fr") else c["langue"]
+    p = passes(c["langue"], o, True, False)
+    premiere, seconde = p[0][0], next((x for x, repli, _ in p if repli), None)
     async for e in indexeurs.chercher(o, numero, indexeurs.requetes(o, numero), False):
         if e["type"] != "indexeur":
             yield e
@@ -556,7 +569,7 @@ async def essayer(o, numero=None):
                 continue
             n = max(1, round(v["chapitres"][1] / 12) if par_chapitres(v) and v["chapitres"][0] <= 1 else len(_etendue(v)))
             non = pourquoi_pas(v, {**c, "langue": premiere}, (), n)
-            secours = bool(non) and c["langue"] == "fr-en" and premiere == "fr" and pourquoi_pas(v, {**c, "langue": "en", "repli": True}, (), n) is None
+            secours = bool(non) and bool(seconde) and pourquoi_pas(v, {**c, "langue": seconde, "repli": True}, (), n) is None
             s = v["sources"] if v["sources"] is not None else 3
             poids = (0 if not o["est_serie"] or numero is not None else (0.5 if c["lots"] == "seuls" and n > 1 else n) * (1 if s >= 5 else 0.85 if s >= 2 else 0.6)) + v["rang"] / 150
             l.append({k: v.get(k) for k in ("titre", "taille", "sources", "indexeur", "logo", "langue", "format", "formats", "direct", "aimes", "evites")} | {"tomes": n, "non": non, "secours": secours, "poids": round(poids, 3)})
@@ -578,6 +591,12 @@ def _numero_chemin(nom, serie):
     if p[-1].rsplit(".", 1)[-1].lower() in EXT_IMAGE + EXT_AUDIO:
         return next((n for d in p[-2::-1] if (n := numero_fichier(d, serie)) is not None), None) if len(p) > 1 else None
     return numero_fichier(p[-1], serie)
+
+
+def _en_chapitres(fichiers, dernier):
+    """Des dossiers de chapitres dans un lot de tomes : plus nombreux que les tomes, et qui le disent."""
+    l = [float(m[1]) for f in fichiers if (m := RE_CHAP.search(f["nom"].rsplit("/", 1)[0] if "/" in f["nom"] else f["nom"]))]
+    return len(l) > 0.6 * len(fichiers) and max(l) > dernier
 
 
 def _une_fois(nums, noms, o):
@@ -614,7 +633,9 @@ async def prendre(d, v, reste, connu, ouvert, remplace=None):
             else:
                 nums = _une_fois(nums, {f["index"]: f["nom"] for f in utiles}, o)
             pris = {k: n for k, n in nums.items() if (n is not None and n > connu if ouvert else n in reste)}
-            if par_chapitres(v) and not ouvert:
+            if v["tomes"] and v["tomes"][1] > v["tomes"][0] and _en_chapitres(utiles, v["tomes"][1]):
+                pris = nums  # « Tome 1 à Tome 13 », et dedans « Chapitre 1 » à « Chapitre 126 » : le nom dit les tomes, les chapitres les composent
+            elif par_chapitres(v) and not ouvert:
                 pris = nums  # tous les chapitres : ce sont eux qui font les volumes
             elif not pris and ouvert and all(n is None for n in nums.values()):
                 pris, prevus = nums, {None}
@@ -768,7 +789,7 @@ async def traiter(i):
     if d["suivre"] and not ouvert and o["est_serie"] and d["tomes"]:
         # Les trackers ont parfois un tome avant les catalogues.
         a = await asyncio.to_thread(acquis, o, True)
-        vu = {n for v in l if acceptable(v, {**c, "langue": "fr"}, set()) and v["tomes"] and v["langue"] == "fr" for n in _etendue(v) if isinstance(n, int) and connu < n <= connu + 3 and n not in a}
+        vu = {n for v in l if acceptable(v, {**c, "langue": regles.langue_de(o)}, set()) and v["tomes"] and v["langue"] == regles.langue_de(o) for n in _etendue(v) if isinstance(n, int) and connu < n <= connu + 3 and n not in a}
         if vu:
             reste |= vu
             connu = max(vu)
@@ -818,10 +839,10 @@ async def traiter(i):
     elif reste and prises[0] >= MAX_PRISES:
         msg, prochain = "", t + 120
     elif reste:
-        fr = " en français" if d["langue"] == "fr" else ""
+        fr = f" en {PARLEES[d['langue']]}" if d["langue"] in PARLEES else ""
         msg = f"Pas encore trouvé{fr}" if None in reste or not o["est_serie"] else f"Pas encore trouvé{fr} : {_suite_txt(reste)}"
-        if not pris and any(v["sources"] is not None and v["sources"] < c["sources_min"] and pourquoi_pas({**v, "sources": 99}, {**c, "langue": "en" if o.get("langue") == "en" else "fr"}) is None for v in toute):
-            msg += f". Une version existe, mais avec moins de {c['sources_min']} sources"
+        if not pris and any(v["sources"] is not None and v["sources"] < c["sources_min"] and pourquoi_pas({**v, "sources": 99}, {**c, "langue": regles.langue_de(o)}) is None for v in toute):
+            msg += f". Une version existe, mais avec moins de {c['sources_min']} seeds"
         prochain = t + (300 if pris else attente("vieux" if t - d["cree"] > 30 * JOUR else "absent", d))
     else:
         msg, prochain = "", t + attente("serie", d) if d["suivre"] or pris else (t + attente("absent", d) if ouvert and not connu else None)
@@ -834,18 +855,23 @@ async def traiter(i):
         if not (f := lire(i)):
             return
         non = _refusees(f)
-        k["propose"] = [p for p in k["propose"] if not non(p) and not (f["langue"] == "fr" and p.get("langue") == "en" and not p.get("mieux"))]
+        k["propose"] = [p for p in k["propose"] if not non(p) and not (f["langue"] in PARLEES and p.get("langue") in PARLEES and p["langue"] != f["langue"] and not p.get("mieux"))]
         essais, prochain = 0, 0
     maj(i, essais=essais, message=msg, prochain=prochain, **k)
 
 
 # ---------- remplacer par mieux ----------
+def _ailleurs(f, o):
+    """Ce livre rangé est-il dans une langue que l'on ne voulait pas ?"""
+    regle = regles.langues(regles.pour(o["genre"])["langue"])
+    return (code_langue(f["langue"]) or "") not in ("", regles.langue_de(o), *regle[:1])
+
+
 def gagne(v, f, o, voulu, c, ancien=""):
     """Ce que cette version apporte de mieux que le livre rangé `f`, ou None. `ancien` : le titre de la version qui l'avait donné."""
     ordre = c["formats"][groupe(o["genre"])]
-    anglais = f["langue"].lower() in ("anglais", "english", "en", "eng")
-    fr = v["langue"] in ("fr", "multi") or v["langue"] is None and v.get("fr")
-    if o.get("langue") != "en" and not fr:
+    veut = regles.langue_de(o)
+    if not dans(v, veut):
         return None  # rien ne remplace un livre par une version étrangère
     la = f["format"]
     avant, apres = rang_format([la], ordre), rang_format(v["formats"], ordre)
@@ -853,8 +879,8 @@ def gagne(v, f, o, voulu, c, ancien=""):
         avant = 0  # Tomarr en fait la même chose
     if avant is not None and apres is not None and apres > avant and not (la in ("cbz", "cbr") and set(v["formats"]) & {"cbz", "cbr", "cb7"}):
         return None  # ni par un format moins bon
-    if voulu["langue"] and anglais and fr and o.get("langue") != "en":
-        return "en français"
+    if voulu["langue"] and _ailleurs(f, o):
+        return f"en {PARLEES[veut]}"
     if voulu["format"] and apres is not None and (avant is None or apres < avant):
         return f"en {ordre[apres].upper()} au lieu de {la.upper()}"
     if voulu["mots"] and ancien and v.get("aimes") and not contient(ancien, c["preferer"]):
@@ -878,7 +904,7 @@ async def ameliorer(i):
     k = {"mieux": time.time() + attente("mieux", d)}
     la = await asyncio.to_thread(bibliotheque.exemplaires, o)
     ordre, origines = c["formats"][groupe(o["genre"])], _origines(i)
-    pire = {n: f for n, f in la.items() if voulu["langue"] and f["langue"].lower() in ("anglais", "english", "en", "eng") and o.get("langue") != "en"
+    pire = {n: f for n, f in la.items() if voulu["langue"] and _ailleurs(f, o)
             or voulu["format"] and f["format"] not in ("cbz", "cbr") and rang_format([f["format"]], ordre) != 0
             or voulu["mots"] and origines.get(n) and not contient(origines[n], c["preferer"])}
     pire = {n: f for n, f in pire.items() if f"mieux|{n}" not in d["refus"]}  # tu as dit que tu gardais le tien
@@ -887,7 +913,7 @@ async def ameliorer(i):
     if en_route(i) or d["propose"] and not force:
         return maj(i, mieux=time.time() + JOUR)
     vus, pris, propose, reste, refusee = set(d["vus_mieux"]), [], [], set(pire), _refusees(d)
-    cl = {**c, "langue": "en" if o.get("langue") == "en" else "fr"}
+    cl = {**c, "langue": regles.langue_de(o)}
 
     async def essayer(l, unique=None):
         for v in sorted((v for v in l if not refusee(v)), key=lambda v: -v.get("rang", v["note"])):
