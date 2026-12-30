@@ -323,14 +323,14 @@ function peser(i) {
 }
 
 /* ---------- cadre : le menu et la recherche restent, seule la page change ---------- */
-export const MENU = [["accueil", "Accueil", "maison"], ["decouvrir", "Découvrir", "boussole"], ["collection", "Bibliothèque", "collection"], ["liste", "Ma liste", "signet"], ["hors", "Téléchargés", "telecharger"], ["calendrier", "Calendrier", "calendrier"], ["demandes", "Demandes", "demandes"]];
+export const MENU = [["accueil", "Accueil", "maison"], ["decouvrir", "Découvrir", "boussole"], ["collection", "Bibliothèque", "collection"], ["liste", "Ma liste", "signet"], ["hors", "Téléchargés", "telecharger"], ["calendrier", "Calendrier", "calendrier"], ["demandes", "Demandes", "demandes"], ["communaute", "Communauté", "foule"]];
 /* le menu de chacun : son ordre, et ses liens à la suite */
 export function auMenu() {
   const e = S.etat.ecran || {}, par = new Map([...MENU.map(([id, nom, signe]) => [id, { id, nom, signe }]), ...(e.liens || []).map(x => [x.id, { ...x, lien: true }])]);
-  return [...(e.ordre || par.keys())].map(id => par.get(id)).filter(Boolean).map(x => ({ ...x, vu: x.id === "accueil" || !e.menu?.includes(x.id) }));
+  return [...(e.ordre || par.keys())].map(id => par.get(id)).filter(x => x && !(x.id === "communaute" && moi().seul)).map(x => ({ ...x, vu: x.id === "accueil" || !e.menu?.includes(x.id) }));
 }
 /* dans quelle partie du menu vit chaque page, et où l'on y cherche */
-const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "hors", liste: "liste", calendrier: "calendrier", demandes: "demandes", reglages: "reglages", "premiers-pas": "reglages" };
+const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "hors", liste: "liste", calendrier: "calendrier", demandes: "demandes", communaute: "communaute", reglages: "reglages", "premiers-pas": "reglages" };
 const INVITES = { decouvrir: "À ajouter : titre, auteur, ISBN, EAN", collection: "Dans la bibliothèque : titre, auteur, ISBN", liste: "Dans la bibliothèque : titre, auteur, ISBN", "": "Titre, auteur, ISBN ou EAN" };
 /* un ISBN ou l'EAN d'un livre, avec ou sans tirets, avec ou sans les petits chiffres à droite du code-barres : toujours rendu à treize chiffres, ou rien */
 export function isbnDe(q) {
@@ -342,7 +342,7 @@ export function isbnDe(q) {
 export const cherchePour = () => PARTIES[S.ecran?.vue] === "decouvrir" ? "recherche" : "chez";
 let coquille = null, compteur = 0;
 const ecrans = new Map();  // les pages quittées : revenir en arrière les retrouve telles quelles
-const GARDEES = ["accueil", "recherche", "chez", "categorie", "auteur", "collection", "serie", "calendrier", "liste"];
+const GARDEES = ["accueil", "recherche", "chez", "categorie", "auteur", "collection", "serie", "calendrier", "liste", "communaute"];
 export const versGenre = id => id === "tout" || id === "accueil" ? { vue: "accueil" } : { vue: "categorie", genre: id };
 /* un interrupteur qui cache ce que tu possèdes en entier, là où l'on flâne */
 export function cacher() {
@@ -354,9 +354,9 @@ export function cacher() {
 }
 export const initiales = nom => (nom || "?").split(/\s+/).map(m => [...m][0]).filter(c => /[\p{L}\p{N}]/u.test(c || "")).slice(0, 2).join("").toUpperCase() || "?";
 /* une couleur par personne, toujours la même */
-export const pastille = (nom, classe = "") => {
+export const pastille = (nom, classe = "", sienne) => {
   let s = 0; for (const c of nom || "") s = (s * 31 + c.charCodeAt(0)) >>> 0;
-  const e = h("span", { class: "pastille " + classe, style: `--s:${s % 12 * 30 + 10}`, "aria-hidden": "true" }, initiales(nom)), photo = S.etat?.photos?.[nom];
+  const e = h("span", { class: "pastille " + classe, style: `--s:${s % 12 * 30 + 10}`, "aria-hidden": "true" }, initiales(nom)), photo = sienne || S.etat?.photos?.[nom];
   if (photo) { const i = h("img", { src: photo, alt: "", decoding: "async" }); i.addEventListener("error", () => i.remove()); e.append(i); }
   return e;
 };
@@ -377,7 +377,7 @@ export function monter() {
   const chezMoi = h("button", { type: "button", class: "chez-moi", title: "Réglages", "aria-label": "Réglages", onclick: () => aller({ vue: "reglages" }) }, visage());  // au téléphone, en haut à droite
   const chezLui = h("button", { type: "button", class: "vers-hors", title: "Téléchargements", "aria-label": "Téléchargements", onclick: () => aller({ vue: "hors" }) }, icone("telecharger"), h("b", { class: "compte en-chemin", hidden: true }));  // au téléphone, à côté
   const nav = h("nav", { class: "pages", "aria-label": "Menu" }), remplir = () => {
-    const l = auMenu().filter(x => x.vu), petits = l.filter(x => x.id !== "hors"), reste = petits.length > 6 ? petits.slice(5) : [];
+    const l = auMenu().filter(x => x.vu), petits = l.filter(x => x.id !== "hors"), trop = petits.length > 6 ? petits.length - 5 : 0, reste = petits.filter(x => x.id !== "demandes").slice(petits.length - trop - (petits.some(x => x.id === "demandes") ? 1 : 0)).slice(0, trop);  // les demandes portent un compteur : elles restent en vue
     nav.replaceChildren(...l.map(x => { const e = porte(x); if (reste.includes(x)) e.classList.add("apres-coup"); return e; }), ...(reste.length ? [autres(reste)] : []), h("div", { class: "bas" }, porte({ id: "reglages", nom: "Réglages", signe: visage() })));
   }; remplir();
   const main = h("main", {});
@@ -413,7 +413,7 @@ const choisie = n => n?.querySelector("[style*=view-transition-name]"), glisse =
 function adresse(e) {
   const x = encodeURIComponent;
   return e.vue === "recherche" ? "#" + x(e.q) : e.vue === "chez" ? "#/chez/" + x(e.q) : e.vue === "accueil" ? "/" : e.vue === "categorie" ? "#/" + [e.genre, e.coin, e.liste].filter(Boolean).join("/") : ["fiche", "auteur"].includes(e.vue) ? "#" + e.vue
-    : e.vue === "serie" ? `#/serie/${e.dessin}/${x(e.nom)}` : ["livre", "lire"].includes(e.vue) ? `#/${e.vue}/${e.id}` : e.vue === "collection" ? "#/bibliotheque" : e.vue === "liste" ? "#/ma-liste" + (e.sorte === "aime" ? "/aime" : "") : e.vue === "reglages" && e.partie ? "#/reglages/" + e.partie : "#/" + e.vue;
+    : e.vue === "serie" ? `#/serie/${e.dessin}/${x(e.nom)}` : ["livre", "lire"].includes(e.vue) ? `#/${e.vue}/${e.id}` : e.vue === "collection" ? "#/bibliotheque" : e.vue === "liste" ? "#/ma-liste" + (e.sorte === "aime" ? "/aime" : "") : e.vue === "reglages" && e.partie ? "#/reglages/" + e.partie : e.vue === "communaute" && e.qui ? "#/communaute/" + e.qui : "#/" + e.vue;
 }
 export function aller(e, remplacer) {
   const url = adresse(e);
