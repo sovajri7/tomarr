@@ -265,15 +265,32 @@ def tomes_possedes(noms, genre, attendre=False, o=None):
     return r
 
 
+_rangees = {"v": None, "de": None, "par": {}}
+
+
+def _par_titre(i):
+    """(support, titre simplifié) -> les livres rangés, dans l'ordre. Refait quand la bibliothèque change : chercher un titre ne la relit plus en entier."""
+    l, v = i.get("fiches") or [], (i.get("quand"), i.get("retouche"))
+    if _rangees["de"] is not l or _rangees["v"] != v:
+        par = {}
+        for n, f in enumerate(l):
+            for t in _formes(f["titre"]):
+                par.setdefault((f["sorte"], t), []).append((n, f))
+        _rangees.update(v=v, de=l, par=par)
+    return _rangees["par"]
+
+
 def exemplaires(o, attendre=True):
     """numéro -> le livre rangé, avec sa langue et son format. Un livre seul a le numéro None. Vide si Grimmory n'est pas relié."""
     from .avoir import famille, noms_de
-    l = [f for f in index(attendre=attendre).get("fiches") or [] if f["sorte"] == famille(o["genre"])]
+    i, sorte = index(attendre=attendre), famille(o["genre"])
     if o["est_serie"]:
-        c = {k for k in (cle_serie(n) for n in noms_de(o)) if not homonyme(k, famille(o["genre"]), o)}
+        l = [f for f in i.get("fiches") or [] if f["sorte"] == sorte]
+        c = {k for k in (cle_serie(n) for n in noms_de(o)) if not homonyme(k, sorte, o)}
         return {f["numero"]: f for f in l if f["numero"] is not None and c & {f["serie"], f["nom"]}}
-    t, noms = set(_formes(o["titre"])), {m for a in o["auteurs"] for m in norm(a).split() if len(m) > 2}
-    return next(({None: f} for f in l if t & set(_formes(f["titre"])) and (not noms or any(proche(m, set(norm(" ".join(f["auteurs"])).split())) for m in noms))), {})
+    par, noms = _par_titre(i), {m for a in o["auteurs"] for m in norm(a).split() if len(m) > 2}
+    l = [f for _, f in sorted((x for t in _formes(o["titre"]) for x in par.get((sorte, t), ())), key=lambda x: x[0])]
+    return next(({None: f} for f in l if (not noms or any(proche(m, set(norm(" ".join(f["auteurs"])).split())) for m in noms))), {})
 
 
 def en_chapitres(o):
