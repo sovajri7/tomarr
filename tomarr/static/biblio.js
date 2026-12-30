@@ -13,7 +13,7 @@ import { geste, plus } from "./menu.js";
 import { auteurs, alentours, autourDe, montrerTout } from "./autour.js";
 
 /* ---------- toute la bibliothèque tient dans le navigateur : y chercher ne demande rien au serveur ---------- */
-let B = null, L = null, quandB = 0, quandL = 0, attenteB = null, attenteL = null;
+let B = null, L = null, quandB = 0, quandL = 0, attenteB = null, apresB = null, attenteL = null;
 export const oublierBiblio = () => { B = L = null; quandB = quandL = 0; oublierEnvies(); };
 export const cleSerie = (dessin, cle) => `${dessin}|${cle}`;
 /* une série se compte en tomes, un webtoon en chapitres */
@@ -40,9 +40,12 @@ function resumer(s) {
 }
 export function lireBiblio(neuf) {
   if (B && !neuf && quandB > Date.now() - 12e4) return Promise.resolve(B);
-  attenteB ||= Promise.all([api("bibliotheque"), lireEnvies().catch(() => null)]).then(([r]) => { B = preparer(r); quandB = Date.now(); return B; }).finally(() => { attenteB = null; });
-  return B && !neuf ? Promise.resolve(B) : attenteB;  // un peu vieille : on la montre, elle se relit à côté
+  if (neuf && attenteB) return apresB ||= attenteB.catch(() => {}).then(() => { apresB = null; return chercherB(); });  // celle qui est déjà partie ne connaît pas ton dernier geste
+  const p = attenteB || chercherB(); return B && !neuf ? Promise.resolve(B) : p;  // un peu vieille : on la montre, elle se relit à côté
 }
+const chercherB = () => attenteB = Promise.all([api("bibliotheque"), lireEnvies().catch(() => null)]).then(([r]) => { B = preparer(r); quandB = Date.now(); return B; }).finally(() => { attenteB = null; });
+/* les tomes qui manquent et que personne n'a encore demandés */
+export const aDemander = s => (s.manque || []).filter(n => !s.demande || s.demande.reste.includes(n));
 export function lireLectures(neuf) {
   if (L && !neuf && quandL > Date.now() - 6e4) return Promise.resolve(L);
   attenteL ||= api("lectures").then(r => { L = r; quandL = Date.now(); return L; }).catch(x => { if (L) return L; throw x; }).finally(() => { attenteL = null; });
@@ -166,7 +169,7 @@ async function vueCollection(e) {
   function ligne(s) {
     const manque = s.manque?.length, prendre = n => demander(s.oeuvre, { numero: n ?? null, apres: relire });
     return h("li", { class: "serie" + (manque ? " trouee" : ""), "data-g": s.genre }, h("button", { type: "button", class: "serie-nom", onclick: () => ouvrirSerie(s) }, h("span", { class: "vignette" }, image(s.image, s.nom)), h("span", {}, h("b", {}, s.nom), h("small", {}, [NOMS[s.genre], s.auteur].filter(Boolean).join(", ")))),
-      tranches(s, prendre), h("div", { class: "serie-fin" }, h("span", { class: "etat" }, dire(s)), manque && s.oeuvre ? (s.demande?.attend ? h("span", { class: "deja" }, icone("coche"), "Demandé") : h("button", { type: "button", class: "bouton", onclick: () => prendre() }, "Demander")) : s.laisse && h("button", { type: "button", class: "bouton doux", onclick: async x => { x.currentTarget.disabled = true; try { await ecarter("serie", s.genre, s.nom, false); await relire(); } catch (y) { annoncer(majuscule(y.message), true); } } }, "Compléter")));
+      tranches(s, prendre), h("div", { class: "serie-fin" }, h("span", { class: "etat" }, dire(s)), manque && s.oeuvre ? (!aDemander(s).length ? h("span", { class: "deja" }, icone("coche"), "Demandé") : h("button", { type: "button", class: "bouton", onclick: () => prendre() }, "Demander")) : s.laisse && h("button", { type: "button", class: "bouton doux", onclick: async x => { x.currentTarget.disabled = true; try { await ecarter("serie", s.genre, s.nom, false); await relire(); } catch (y) { annoncer(majuscule(y.message), true); } } }, "Compléter")));
   }
   const rangee = (titre, l, carte, tout, classe = "") => {
     const { p, e: fleches } = piste(classe); derouler(p, l, carte);
@@ -244,7 +247,7 @@ async function vueSerie(e) {
   const agir = f => async ev => { const b = ev.currentTarget; b.disabled = true; try { await f(); } catch (x) { annoncer(majuscule(x.message), true); } b.disabled = false; };
   const relire = async () => { await lireBiblio(true); s = B.tomes.get(k) || s; if (j === S.jeton) peindre(); };
   function peindre() {
-    const l = lectureDe(s), t = l.suivant, ids = s.livres.map(x => x.id), manque = s.manque || [], audio = s.genre === "audio";
+    const l = lectureDe(s), t = l.suivant, ids = s.livres.map(x => x.id), manque = s.manque || [], reste = aDemander(s), audio = s.genre === "audio";
     titre.replaceChildren(h("h1", { translate: "no" }, s.nom), h("p", { class: "auteurs" }, auteurs((s.auteur || "").split(", ").filter(Boolean), { genre: s.genre, refs: s.oeuvre?.refs })), h("p", { class: "faits" }, etoile(s.note), [NOMS[s.genre], ...genresDe(s).slice(0, 2), s.etat, s.demande?.suivre && s.etat !== "Terminée" && "suivie", l.lus && (l.lus === l.n ? "tout lu" : `${l.lus} lu${l.lus > 1 ? "s" : ""}`), s.prochain && `${unite(s)} ${num(s.prochain.numero)} le ${dateFr(s.prochain.date)}`].filter(Boolean).join(", ")));
     const principal = t?.lisible && h("button", { type: "button", class: "bouton", onclick: () => lire(t.id, t.genre) }, icone(audio ? "ecouter" : "lecture"), l.etat === "lu" ? `Relire le ${unite(s)} ${num(t.numero)}` : l.ouvert ? `Continuer le ${unite(s)} ${num(t.numero)}` : l.lus ? `Lire le ${unite(s)} ${num(t.numero)}` : `Commencer le ${unite(s)} ${num(t.numero)}`);
     const suivie = s.demande?.suivre, faire = f => async () => { await f(); if (j === S.jeton) peindre(); };
@@ -257,9 +260,9 @@ async function vueSerie(e) {
       s.laisse?.length > 0 && { signe: "plus", nom: "Compléter la série", detail: `Il manque ${tirages(s.laisse)}`, f: async () => { await ecarter("serie", s.genre, s.nom, false); await relire(); } },
       s.oeuvre && { signe: "boussole", nom: "Voir la fiche complète", detail: "Résumé, auteur, livres proches", f: () => aller({ vue: "fiche", oeuvre: s.oeuvre, numero: null }) },
       admin() && { signe: "croix", nom: "Ce n'est pas la bonne série", detail: "Elle s'en va, la vraie est cherchée", sur: `Retirer ${pluriel(ids.length, unite(s))} et chercher la vraie série ?`, f: async () => { const r = await api("serie/mauvaise", "POST", { livres: ids }); annoncer(r.restent ? `${pluriel(r.retires, "fichier")} en cours de retrait. Le reste n'est pas venu de Tomarr` : "La série s'en va, Tomarr cherche la vraie"); aller({ vue: "demandes" }); } }])].filter(Boolean));
-    const m = new Map(s.livres.map(x => [x.numero, unLivre(x, true)])); for (const n of manque) if (!m.has(n)) m.set(n, h("div", { class: "livre absent" }, h("button", { type: "button", class: "ouvrir", title: `Demander le ${unite(s)} ${num(n)}`, onclick: () => demander(s.oeuvre, { numero: n, apres: relire }) }, h("span", { class: "dos" }, h("span", { class: "trou" }, icone("plus"), "Demander")), h("span", { class: "nom" }, `${majuscule(unite(s))} ${num(n)}`))));
+    const m = new Map(s.livres.map(x => [x.numero, unLivre(x, true)])); for (const n of manque) if (!m.has(n)) m.set(n, h("div", { class: "livre absent" }, h("button", { type: "button", class: "ouvrir", title: reste.includes(n) ? `Demander le ${unite(s)} ${num(n)}` : null, onclick: () => demander(s.oeuvre, { numero: n, apres: relire }) }, h("span", { class: "dos" }, h("span", { class: "trou" }, icone(reste.includes(n) ? "plus" : "coche"), reste.includes(n) ? "Demander" : "Demandé")), h("span", { class: "nom" }, `${majuscule(unite(s))} ${num(n)}`))));
     const rangs = [...m].sort((a, b) => a[0] - b[0]), { debut, fin, court } = autourDe(tomes, rangs.length, rangs.findIndex(x => x[0] === t?.numero), tousVus, { carte: innerWidth > 720 ? 128 : 104, lignes: 3, avant: false });
-    tomes.replaceChildren(h("div", { class: "bloc-tete" }, h("h2", {}, pluriel(s.livres.length, unite(s))), manque.length > 0 && h("span", { class: "dit" }, (manque.length > 1 ? `il en manque ${manque.length}` : `il manque ${tirages(manque)}`) + (s.demande?.attend ? ", déjà demandé" + (manque.length > 1 ? "s" : "") : "")), manque.length > 0 && s.oeuvre && h("button", { type: "button", class: "lien", onclick: () => demander(s.oeuvre, { apres: relire }) }, s.demande?.attend ? "Modifier la demande" : manque.length > 1 ? "Les demander" : "Le demander")), h("div", { class: "mur serre" + (audio ? " carres" : "") }, rangs.slice(debut, fin).map(x => x[1])), ...(court ? [montrerTout(`Montrer les ${pluriel(rangs.length, unite(s))}`, () => { tousVus = true; peindre(); })] : []));
+    tomes.replaceChildren(h("div", { class: "bloc-tete" }, h("h2", {}, pluriel(s.livres.length, unite(s))), manque.length > 0 && h("span", { class: "dit" }, (manque.length > 1 ? `il en manque ${manque.length}` : `il manque ${tirages(manque)}`) + (!reste.length ? ", déjà demandé" + (manque.length > 1 ? "s" : "") : "")), manque.length > 0 && s.oeuvre && h("button", { type: "button", class: "lien", onclick: () => demander(s.oeuvre, { apres: relire }) }, !reste.length ? "Modifier la demande" : manque.length > 1 ? "Les demander" : "Le demander")), h("div", { class: "mur serre" + (audio ? " carres" : "") }, rangs.slice(debut, fin).map(x => x[1])), ...(court ? [montrerTout(`Montrer les ${pluriel(rangs.length, unite(s))}`, () => { tousVus = true; peindre(); })] : []));
   }
   S.ecran.revenir = () => { lireLectures(true).then(() => { if (S.ecran?.noeud.isConnected && S.ecran.vue === "serie") { s = B?.tomes.get(k) || s; peindre(); } }).catch(() => {}); };
   peindre(); alentours(autour, oeuvreDe({ s }), j, chezMoi); lireLectures(quandL < Date.now() - 6e4).then(() => { if (j === S.jeton) peindre(); }).catch(() => {});
