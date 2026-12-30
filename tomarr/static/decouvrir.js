@@ -1,12 +1,14 @@
 import { S, GENRES, lue, modere, h, api, annoncer, majuscule, icone, couleur, cadre, aller, cacher, retour, visage } from "./outils.js";
-import { allees, choixGenre } from "./etal.js";
+import { allees, attente, choixGenre } from "./etal.js";
 import { suivreEnvies } from "./envies.js";
-import { livre, mur, attente, voulue } from "./cartes.js";
+import { livre, mur, voulue } from "./cartes.js";
 
 /* ---------- ce qui a déjà été lu, gardé dix minutes ---------- */
 let garde = {};
 export const oublierRayons = () => { garde = {}; };
 export const oublierRayon = motif => { for (const c of Object.keys(garde)) if (motif.test(c)) delete garde[c]; };
+/* ce que tu viens de demander l'est aussi dans les listes déjà lues */
+export const noterDemande = (o, pareille) => { for (const p of Object.values(garde)) p?.then?.(r => r.oeuvres?.forEach(x => { if (pareille(x)) x.demande = o.demande; }), () => {}); };
 suivreEnvies(() => oublierRayon(/pourtoi|parceque|mix-toi/));  // tes suggestions changent avec tes goûts
 export function lu(chemin) {
   if (!garde.quand || garde.quand < Date.now() - 6e5) garde = { quand: Date.now() };
@@ -18,27 +20,30 @@ const figure = a => h("button", { type: "button", class: "figure", onclick: () =
 function remplir(place, listes, { carres, vide } = {}) {
   const m = mur(attente(), carres), pied = h("div", { class: "mur-pied" }), vus = new Set();
   place.replaceChildren(m, pied);
-  let page = 0, k = 0, pose = 0, occupe = false, fini = false, titre = null;
+  let page = 0, k = 0, pose = 0, occupe = false, fini = false, titre = null, avance = null, feuillette = false; const vides_ = attente(10), oter = () => vides_.forEach(x => x.remove());
+  const lire = () => { const x = avance || listes[k].lire(page + 1); avance = null; return x; };
+  const tot = () => { if (feuillette && !occupe && !fini && !avance && m.isConnected && !listes[k].attend) { avance = lire(); avance.catch(() => {}); } };
+  addEventListener("scroll", () => { feuillette = true; tot(); }, { passive: true, once: true });  // dès qu'on feuillette, la page suivante se prépare
   const guetteur = new IntersectionObserver(v => v.some(x => x.isIntersecting) && pose + page && plus(), { rootMargin: "1400px 0px" });
   async function plus() {
     if (occupe || fini || !m.isConnected && page) return;
-    occupe = true;
+    occupe = true; const lent = setTimeout(() => pose && m.append(...vides_), 120);
     try {
       for (let vides = 0; vides < 12 && !fini; vides++) {  // des pages déjà vues : on saute plus loin sans attendre qu'on redescende
         if (listes[k].attend) pied.replaceChildren(h("span", { class: "dit" }, listes[k].attend));
-        const r = await listes[k].lire(page + 1); if (!m.isConnected && place.firstChild !== m) return;
+        const r = await lire(); if (!m.isConnected && place.firstChild !== m) return;
         const neufs = r.oeuvres.filter(o => voulue(o) && !vus.has(o.id) && vus.add(o.id)).map(o => livre({ ...o }));
-        if (!pose) m.replaceChildren();
+        if (!pose) m.replaceChildren(); else if (neufs.length) oter();
         if (neufs.length) { if (titre) { m.append(h("h2", { class: "relais" }, titre)); titre = null; } m.append(...neufs); pose += neufs.length; }
         page++;
         if (!r.suite) { page = 0; k++; if (k >= listes.length) fini = true; else titre = pose ? listes[k].nom : null; }
         if (neufs.length && m.lastChild.getBoundingClientRect().top > innerHeight) break;
       }
-      if (!pose && fini) m.replaceWith(h("p", { class: "vide" }, vide || "Cette liste est vide pour l'instant."));
+      clearTimeout(lent); oter(); if (!pose && fini) m.replaceWith(h("p", { class: "vide" }, vide || "Cette liste est vide pour l'instant."));
       pied.replaceChildren(); occupe = false;
-      if (!fini) { guetteur.unobserve(pied); guetteur.observe(pied); }  // si le bas est encore en vue, la suite arrive aussitôt
+      if (!fini) { guetteur.unobserve(pied); guetteur.observe(pied); tot(); }  // si le bas est encore en vue, la suite arrive aussitôt
     } catch (x) {
-      occupe = false; if (!pose) m.replaceChildren(); guetteur.unobserve(pied);
+      clearTimeout(lent); oter(); occupe = false; if (!pose) m.replaceChildren(); guetteur.unobserve(pied);
       pied.replaceChildren(h("span", { class: "dit ko" }, majuscule(x.message)), h("button", { type: "button", class: "bouton doux", onclick: plus }, "Réessayer"));
     }
   }
