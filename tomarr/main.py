@@ -20,7 +20,8 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import accueil as chez_toi
-from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, reponses, souhaits, sources, suivi
+from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, relais, reponses, souhaits, sources, suivi
+from . import VERSION
 from .comptes import connecte
 from .texte import FORMATS, GENRES, PARLEES, numero_fichier, est_chapitre
 
@@ -163,7 +164,7 @@ async def vie(app):
     asyncio.get_running_loop().run_in_executor(None, connus.charger)
     connaitre = asyncio.create_task(asyncio.to_thread(fonds.vedettes))
     connaitre.add_done_callback(lambda t: t.cancelled() or t.exception())
-    taches = [asyncio.create_task(f()) for f in (suivi.boucle, demandes.boucle, rayons.boucle, grimmory.boucle, liens.boucle, soin.boucle, chez_toi.boucle)]
+    taches = [asyncio.create_task(f()) for f in (suivi.boucle, demandes.boucle, rayons.boucle, grimmory.boucle, liens.boucle, soin.boucle, chez_toi.boucle, relais.boucle)]
     await asyncio.to_thread(bibliotheque.charger)
     liseuses.ouvrir_atelier()
     yield
@@ -272,9 +273,9 @@ async def etat(req: Request):
         r.update(inscription=inscription.mode() != "ferme", courriel=inscription.par_courriel())
     if u:
         comptes.courant.set(u)
-        r.update(moi=personnes.carte(u), photos=personnes.photos(u), ordre=parcourir.habitudes(), masquer=u["prefs"]["masquer"], theme=u["prefs"]["theme"], langue=u["prefs"]["langue"], livres=u["prefs"]["livres"] or regles.maison(), soutien=u["prefs"]["soutien"], indexeurs=bool(base.lire("indexeurs")), qbit=bool(base.lire("qbit").get("url")),
+        r.update(moi=personnes.carte(u), photos=personnes.photos(u), ordre=parcourir.habitudes(), masquer=u["prefs"]["masquer"], theme=u["prefs"]["theme"], langue=u["prefs"]["langue"], livres=u["prefs"]["livres"] or regles.maison(), soutien=u["prefs"]["soutien"], ecran=comptes.ecran(u), indexeurs=bool(base.lire("indexeurs")), qbit=bool(base.lire("qbit").get("url")),
                  grimmory=grimmory.actif() and base.lire("grimmory")["auto"], lecture=_lecture(req) if u["niveau"] >= 3 else "", accueillir=u["niveau"] >= 3 and bool(base.lire("accueillir", False)),
-                 sure=a if (a := base.lire("adresse", "") or "").startswith("https://") else "")
+                 version=VERSION, sure=a if (a := base.lire("adresse", "") or "").startswith("https://") else "")
     return r
 
 
@@ -334,8 +335,8 @@ async def portrait(nom: str, famille: str = "", ref: str = ""):
 @app.get("/api/logo/{source}/{site}", dependencies=[Depends(connecte)])
 async def logo(source: str, site: str):
     try:
-        r = await logos.logo(source, site)
-    except indexeurs.Erreur:
+        r = await asyncio.wait_for(logos.logo(source, site), 9)  # un site qui traîne garde son initiale
+    except (indexeurs.Erreur, TimeoutError):
         r = None
     if not r:
         raise HTTPException(404, "pas de logo")
@@ -345,17 +346,15 @@ async def logo(source: str, site: str):
 @app.get("/api/image", dependencies=[Depends(connecte)])
 async def relayer(u: str, g: int = 0):
     """Une couverture que le navigateur n'a pas réussi à prendre lui-même. Seulement chez les catalogues que Tomarr connaît. `g` : pour la page du livre."""
-    if not (r := _relais.get((u, g))):
-        if not (r := await logos.relayer(u)):
-            raise HTTPException(404, "pas d'image")
-        b = await anyio.to_thread.run_sync(couvertures.reduire, r[1], 1000 if g else 450, 250_000 if g else 60_000, limiter=COUVERTURES)
-        r = _relais[u, g] = (logos.nature(b) or r[0], b)
-        while sum(len(x[1]) for x in _relais.values()) > 40_000_000:
-            _relais.pop(next(iter(_relais)), None)
+    try:
+        r = await relais.prendre(u, g)
+    except relais.PasEncore:
+        raise HTTPException(503, "pas encore")
+    if not r:
+        raise HTTPException(404, "pas d'image")
     return Response(r[1], media_type=r[0], headers={"Cache-Control": "private, max-age=2592000"})
 
 
-_relais = {}  # les dernières relayées : le même mur, ouvert par un autre ami, ne redemande rien au catalogue
 COUVERTURES = anyio.CapacityLimiter(8)  # un mur entier de couvertures ne prend pas la place des autres réponses, et ménage Grimmory
 
 
