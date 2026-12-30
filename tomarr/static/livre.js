@@ -8,6 +8,7 @@ import { envoyer } from "./liseuses.js";
 import { boutonHors } from "./hors.js";
 import { plus as boutonPlus } from "./menu.js";
 import { demander } from "./demander.js";
+import { luIci } from "./communaute.js";
 import { auteurs as signatures, alentours, autourDe, montrerTout } from "./autour.js";
 
 /* ---------- lu, pas lu, en pause : un geste, gardé partout ---------- */
@@ -68,7 +69,7 @@ async function vueLivre(e) {
     face.querySelector(".avance")?.remove(); face.querySelector(".lu")?.remove(); if (etat.statut === "lu") face.append(h("i", { class: "lu", title: "Lu" }, icone("coche"))); else if (etat.part > 0) face.append(avanceDe(etat.part));
     const propre = serie && d.titre && !d.titre.toLowerCase().startsWith(serie.toLowerCase()) ? d.titre : "";
     titre.replaceChildren(h("h1", { translate: "no" }, serie ? serie : d.titre), h("p", { class: "auteurs" }, serie && `${mesure(d.titre)} ${num(d.numero)}`, serie && propre && ` : ${propre}`, serie && auteurs.length > 0 && ", par ", signatures(auteurs, { genre, refs: x?.s?.oeuvre?.refs })),
-      h("p", { class: "faits" }, plus?.avis > 0 && h("span", { class: "note-de" }, icone("etoile"), num(plus.avis)), [NOMS[genre], plus?.date && plus.date.slice(0, 4), plus?.pages && pluriel(plus.pages, "page"), plus?.voix && `lu par ${plus.voix}`, etat.statut === "lu" ? "lu" : etat.part > 0 && `${Math.round(etat.part)} % lus`].filter(Boolean).join(", ")));
+      h("p", { class: "faits" }, plus?.avis > 0 && h("span", { class: "note-de" }, icone("etoile"), num(plus.avis)), [NOMS[genre], plus?.date && plus.date.slice(0, 4), plus?.pages && pluriel(plus.pages, "page"), plus?.voix && `lu par ${plus.voix}`, etat.statut === "lu" ? "lu" : etat.part > 0 && `${Math.round(etat.part)} % lus`].filter(Boolean).join(", ")), ...(plus?.ici ? [luIci(plus.ici)] : []));
     const nom = serie ? `${serie}, ${mesure(d.titre).toLowerCase()} ${num(d.numero)}` : d.titre, lu = etat.statut === "lu", entame = etat.part > 0 && !lu;
     const faire = f => async () => { await f(); if (vivant()) peindre(); }, note = () => etoiles(etatDe(id).note, async v => { await api(`livre/${id}/note`, "PUT", { note: v }); poserEtat([id], { note: v || null }); if (vivant()) peindre(); });
     actions.replaceChildren(...[
