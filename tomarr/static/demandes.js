@@ -129,6 +129,17 @@ function depotsADecider(t) {
 const rate = t => h("li", { class: "carte", "data-g": t.genre }, h("span", { class: "vignette" }, image(t.image, t.titre)), h("div", { class: "corps-carte" }, tete({ ...t, titre: t.serie || t.titre }, t.numero !== null ? tirages([t.numero]) : null), h("p", { class: "question ko" }, majuscule(t.message)), h("p", { class: "quoi" }, h("span", {}, t.version.titre)),
   h("div", { class: "actions" }, vif("Réessayer", () => geste(x => { const y = x.dl.find(z => z.id === t.id); if (y) Object.assign(y, { etat: "telechargement", message: "" }); }, () => api(`telechargements/${t.id}/reessayer`, "POST")), "bouton"), vif("Oublier", () => retirerDl([t.id])))));
 
+/* la ronde a ouvert chaque livre rangé : voilà ceux qui ne sont pas les bons */
+const lePareil = x => x.serie !== x.autre.serie || !x.serie ? `Les mêmes pages que ${x.autre.titre}` : x.autre.chapitre ? `Les mêmes pages que le chapitre ${num(x.autre.numero)}` : `Les mêmes pages que le tome ${num(x.autre.numero)}`;
+function douteux(x) {
+  const abime = ["pages", "ferme"].includes(x.mal), sans = y => { y.ronde = y.ronde.filter(z => z.id !== x.id); };
+  const remplacer = y => () => geste(sans, () => api(`ronde/${y.id}/remplacer`, "POST"), abime ? "Un exemplaire sain est cherché. Le tien reste là en attendant." : "Il s'en va, le vrai est cherché");
+  const dit = x.mal === "copie" ? lePareil(x) : x.mal === "ferme" ? "Le fichier est abîmé" : x.mal === "pages" ? pluriel(x.pages, "page illisible", "pages illisibles") : majuscule(x.dit);
+  return h("li", { class: "carte", "data-g": x.genre }, couv(x, () => aller({ vue: "livre", id: x.id })), h("div", { class: "corps-carte" }, tete({ genre: x.genre, titre: x.serie || x.titre }, x.serie ? tirages([x.numero], x.chapitre ? "Ch. " : "T") : null), h("p", { class: "question" }, dit),
+    h("div", { class: "actions" }, x.mal === "copie" ? [x, x.autre].map((y, k) => vif(x.serie && x.serie === x.autre.serie ? `Remplacer le ${num(y.numero)}` : `Remplacer ${y.titre}`, remplacer(y), "bouton")) : vif("Remplacer", remplacer(x), "bouton"),
+      vif(x.mal === "copie" ? "Garder les deux" : "Garder", () => geste(sans, () => api(`ronde/${x.id}/garder`, "POST"), "Gardé, cette question ne reviendra pas")))));
+}
+
 /* ---------- en route, en recherche ---------- */
 /* la croix, et le reste dans « Plus » : presque personne ne change la priorité d'une demande */
 function gestesDe(d, ...l) {
@@ -210,11 +221,11 @@ return function bloc(cle, titre, l, { aide, signe, plie, outil, total } = {}) {
 }
 /* ce qui t'attend, ce qui arrive, ce qui est arrivé */
 const AVIS = ["choix", "erreur"];  // un fichier qui attend ta réponse
-export function repartir({ demandes: l, dl, souhaits }) {
+export function repartir({ demandes: l, dl, souhaits, ronde = [] }) {
   const par = (x, f) => l.filter(d => d.etape === x).map(d => ["d" + d.id, d, f]);
   const attend = e => t => t.etat === "termine" && t.depots.some(x => e.includes(x.etat)), aTrancher = attend(AVIS), questions = t => [...new Set(t.depots.filter(x => AVIS.includes(x.etat)).map(x => x.message))], aRanger = t => attend(["attente", "force"])(t) && !aTrancher(t);
   return { par,
-    decider: [...(souhaits?.attente || []).map(s => ["w" + s.id, s, souhait]), ...par("choix", propositions), ...dl.filter(aTrancher).flatMap(t => questions(t).map(m => ["t" + t.id + m, { ...t, depots: t.depots.filter(x => x.message === m && AVIS.includes(x.etat)) }, depotsADecider])), ...dl.filter(t => t.etat === "erreur").map(t => ["e" + t.id, t, rate])],
+    decider: [...(souhaits?.attente || []).map(s => ["w" + s.id, s, souhait]), ...par("choix", propositions), ...dl.filter(aTrancher).flatMap(t => questions(t).map(m => ["t" + t.id + m, { ...t, depots: t.depots.filter(x => x.message === m && AVIS.includes(x.etat)) }, depotsADecider])), ...dl.filter(t => t.etat === "erreur").map(t => ["e" + t.id, t, rate]), ...ronde.map(x => ["o" + x.id, x, douteux])],
     route: [...par("route", enRoute), ...dl.filter(t => ["telechargement", "preparation"].includes(t.etat) && !l.some(d => d.id === t.demande && d.etape === "route")).map(t => ["s" + t.id, t, dlSeul]), ...dl.filter(aRanger).map(t => ["r" + t.id, t, dlSeul])].sort((a, b) => (b[1].priorite ?? 1) - (a[1].priorite ?? 1)),
     venus: arrives(dl.filter(t => t.etat === "termine" && !aTrancher(t) && !aRanger(t))) };
 }
