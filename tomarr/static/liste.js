@@ -21,7 +21,8 @@ async function vueListe(e) {
     sortes.hidden = la.length < 2; sortes.replaceChildren(...[["", "Tout"], ...la].map(([id, t]) => h("button", { type: "button", "data-g": id, "data-id": id, "aria-pressed": String(id === g), onclick: () => { g = id; peindre(); } }, id && icone(id), t)));
     const vus = mien.filter(m => !g || m.genre === g), ici = vus.filter(m => m.s || m.v), dehors = vus.filter(m => !m.s && !m.v), carres = g === "audio";
     if (!vus.length) { const [t, d, signe] = VIDES[f]; return place.replaceChildren(h("div", { class: "vide liste-vide" }, icone(signe), h("h2", {}, t), h("p", {}, d), h("button", { type: "button", class: "bouton", onclick: () => aller({ vue: "decouvrir" }) }, "Trouver un livre"))); }
-    const bloc = (t, m, carte) => m.length && h("section", { class: "groupe" }, h("div", { class: "groupe-tete" }, h("h2", {}, t), h("span", { class: "nombre" }, String(m.length))), mur(m.map(carte), carres));
+    const peu = Math.max(ici.length, dehors.length) * 156 < place.clientWidth * .62;
+    const bloc = (t, m, carte) => m.length && h("section", { class: "groupe" }, h("div", { class: "groupe-tete" }, h("h2", {}, t), h("span", { class: "nombre" }, String(m.length))), peu ? h("div", { class: "piste peu" }, m.map(carte)) : mur(m.map(carte), carres));
     place.replaceChildren(...[bloc("Prêts à lire", ici, m => m.s ? face(m.s) : unLivre(m.v)), bloc("Pas encore dans la bibliothèque", dehors, m => livre({ ...m.x.oeuvre, aime: !!m.x.aime, liste: !!m.x.liste }))].filter(Boolean));
   }
   const relire = async neuf => { [B] = await Promise.all([lireCollection(neuf), lireEnvies(neuf)]); if (S.ecran === ecran) peindre(); };
