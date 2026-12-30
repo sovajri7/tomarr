@@ -1,6 +1,7 @@
-import { S, GENRES, NOMS, h, api, fil, annoncer, majuscule, cadre, couleur, icone, logo, aller, pluriel, taille, admin, image, LANGUES } from "./outils.js";
+import { S, GENRES, NOMS, h, api, fil, annoncer, majuscule, cadre, couleur, icone, logo, aller, pluriel, taille, admin, image, parlee, laLangue, oublierEcrans, LANGUES } from "./outils.js";
 import { sources } from "./sources.js";
-import { champ, dire, formulaire, segments, bascule, porteVers, groupe } from "./compte.js";
+import { champ, dire, formulaire, segments, bascule, porteVers, groupe, choixLangues } from "./compte.js";
+import { rangement } from "./organiser.js";
 import { reglerCourriel } from "./liseuses.js";
 
 /* chaque choix s'enregistre dès qu'on y touche */
@@ -34,10 +35,10 @@ function pagePrendre(r, zone) {
     portes.replaceChildren(...[["", "Pour tout"], ...GENRES.slice(1)].map(([id, n]) => h("button", { type: "button", "data-g": id, "data-id": id, "aria-pressed": String(id === g), onclick: () => { g = id; sessionStorage.setItem("tomarr-regle", g); peindre(); } }, id && icone(id), n, id && Object.keys(c.par[id] || {}).length > 0 && h("i", { class: "point", title: "A ses propres règles" }))));
     const fam = g && groupeDe(g), l = [
       ligne("Quand une version convient", null, segments("Quand une version convient", [[true, "La prendre"], [false, "Me demander"]], v("auto"), y => poser({ auto: y })), rendre("auto")),
-      ligne("Langue", v("langue") === "fr-en" ? "L'anglais, seulement après ton accord." : null, choix("Langue", [["fr-en", "Français, sinon anglais"], ["fr", "Français seulement"], ["en-fr", "Anglais, sinon français"], ["en", "Anglais seulement"], ["toutes", "Toutes les langues"]], v("langue"), y => poser({ langue: y })), rendre("langue")),
+      ligne("Langue des livres", v("langue").includes("-") ? `${majuscule(laLangue(v("langue").split("-")[1]))}, seulement après ton accord.` : null, choixLangues(v("langue"), y => poser({ langue: y })), rendre("langue")),
       g !== "livre" && ligne("Qualité", null, segments("Qualité", [["leger", "Légère"], ["", "Normale"], ["beau", "Belle"]], v("poids"), y => poser({ poids: y })), rendre("poids")),
       ligne("Taille d'un tome", "Maximum, puis minimum.", h("span", { class: "paire" }, choix("Taille au plus", avec(TAILLES, v("taille_max"), y => `${y} Mo`), v("taille_max"), y => poser({ taille_max: +y })), choix("Taille au moins", avec(MINIS, v("taille_min"), y => `${y} Mo`), v("taille_min"), y => poser({ taille_min: +y }))), rendre("taille_max") || rendre("taille_min") ? () => poser({ taille_max: null, taille_min: null }) : null),
-      ligne("Sources au minimum", "En dessous, Tomarr n'y touche pas.", choix("Sources au minimum", avec([[1, "1 source"], [2, "2 sources"], [3, "3 sources"], [5, "5 sources"], [10, "10 sources"], [20, "20 sources"]], v("sources_min"), y => `${y} sources`), v("sources_min"), y => poser({ sources_min: +y })), rendre("sources_min")),
+      ligne("Seeds au minimum", "En dessous, Tomarr n'y touche pas.", choix("Seeds au minimum", avec([[1, "1 seed"], [2, "2 seeds"], [3, "3 seeds"], [5, "5 seeds"], [10, "10 seeds"], [20, "20 seeds"]], v("sources_min"), y => `${y} seeds`), v("sources_min"), y => poser({ sources_min: +y })), rendre("sources_min")),
       ligne("Pour une série", null, segments("Pour une série", [["", "Au mieux"], ["entiers", "Lots d'abord"], ["seuls", "Tome par tome"]], v("lots"), y => poser({ lots: y })), rendre("lots")),
       ...(g ? [ligne("Formats", "Le premier est préféré.", ordre(x.formats || c.formats[fam], FORMATS[fam], y => poser({ formats: y })), rendre("formats"))]
         : [["dessin", "Formats des BD et mangas"], ["livre", "Formats des livres"], ["audio", "Formats des livres audio"]].map(([f, n], k) => ligne(n, k ? null : "Le premier est préféré.", ordre(c.formats[f], FORMATS[f], y => poser({ formats: { ...c.formats, [f]: y } }))))),
@@ -68,8 +69,8 @@ function simulateur() {
     const nums = choisi.est_serie && choisi.genre !== "audio" && h("div", { class: "segments" }, [[null, "Toute la série"], [1, "Tome 1"]].map(([v, n]) => h("label", {}, h("input", { type: "radio", name: "essai-tome", checked: v === numero, onchange: () => { numero = v; lancer(); } }), h("span", {}, n))));
     const peindre = fini => {
       const tri = [...l].sort((a, b) => b.poids - a.poids), bon = tri.find(v => !v.non), sec = !bon && tri.find(v => v.secours), reste = tri.filter(v => v !== (bon || sec));
-      const carte = v => h("div", { class: "verdict" }, h("b", { translate: "no" }, v.titre), h("small", {}, [v.tomes > 1 && `${v.tomes} tomes`, v.taille && taille(v.taille), v.direct ? "direct" : `${pluriel(v.sources ?? 0, "source")}`, (v.formats || []).join(", ").toUpperCase(), v.langue && ({ fr: "français", multi: "multi" }[v.langue] || LANGUES[v.langue]?.toLowerCase()), v.indexeur].filter(Boolean).join(", ")));
-      sortie.replaceChildren(...[nums, h("p", { class: "essai-dit" + (bon ? " bien" : "") }, bon ? "Tomarr prendrait" : sec ? "Rien en français. Il te proposerait" : fini ? (l.length ? "Rien ne passe tes règles" : "Aucune version trouvée") : `Recherche, ${faits} sur ${total || "…"}`), (bon || sec) && carte(bon || sec),
+      const carte = v => h("div", { class: "verdict" }, h("b", { translate: "no" }, v.titre), h("small", {}, [v.tomes > 1 && `${v.tomes} tomes`, v.taille && taille(v.taille), v.direct ? "direct" : `${pluriel(v.sources ?? 0, "seed")}`, (v.formats || []).join(", ").toUpperCase(), v.langue && (v.langue === "multi" ? "multi" : LANGUES[v.langue]?.toLowerCase()), v.indexeur].filter(Boolean).join(", ")));
+      sortie.replaceChildren(...[nums, h("p", { class: "essai-dit" + (bon ? " bien" : "") }, bon ? "Tomarr prendrait" : sec ? `Rien en ${parlee(S.etat.livres) || "français"}. Il te proposerait` : fini ? (l.length ? "Rien ne passe tes règles" : "Aucune version trouvée") : `Recherche, ${faits} sur ${total || "…"}`), (bon || sec) && carte(bon || sec),
         reste.length > 0 && h("details", { open: !bon && !sec }, h("summary", {}, `${pluriel(reste.length, "autre version", "autres versions")}`), h("ul", {}, reste.slice(0, 40).map(v => h("li", {}, h("span", {}, v.titre), h("small", { class: v.non ? "ko" : "" }, v.non ? majuscule(v.non) : "Conviendrait aussi")))))].filter(Boolean));
     };
     peindre(false);
@@ -84,13 +85,13 @@ const DUREES = [[1, "1 heure"], [3, "3 heures"], [6, "6 heures"], [12, "12 heure
 const delai = (r, cle, nom, detail, l) => ligne(nom, detail, choix(nom, avec(l, r.rythme[cle], v => `${v} heures`), r.rythme[cle], v => garder(r, "rythme", { [cle]: +v })));
 function pageMieux(r, zone) {
   const c = r.ameliorer, g = k => v => garder(r, "ameliorer", { [k]: v });
-  zone.append(groupe("Remplacer un livre déjà rangé par une version", bascule("En français", null, c.langue, g("langue")), bascule("Dans un format préféré", null, c.format, g("format")), bascule("Avec un mot préféré", null, c.mots, g("mots"))),
-    h("div", { class: "bloc-reglages" }, ligne("Quand il trouve mieux", c.auto ? "Ta progression dans l'ancien exemplaire est perdue." : null, segments("Quand il trouve mieux", [[false, "Me demander"], [true, "Remplacer"]], c.auto, v => garder(r, "ameliorer", { auto: v }))), delai(r, "mieux", "Il regarde", null, TOUS)));
+  zone.append(groupe("Remplacer un livre déjà rangé par une version", bascule("Dans la bonne langue", r.choix.langue === "toutes" ? null : majuscule(parlee(r.choix.langue.split("-")[0])), c.langue, g("langue")), bascule("Dans un format préféré", null, c.format, g("format")), bascule("Avec un mot préféré", null, c.mots, g("mots"))),
+    groupe(null, ligne("Quand il trouve mieux", c.auto ? "Ta progression dans l'ancien exemplaire est perdue." : null, segments("Quand il trouve mieux", [[false, "Me demander"], [true, "Remplacer"]], c.auto, v => garder(r, "ameliorer", { auto: v }))), delai(r, "mieux", "Il regarde", null, TOUS)));
 }
 function pageRythme(r, zone) {
   zone.append(groupe("Ce qui est introuvable", delai(r, "absent", "Il cherche à nouveau", null, TOUS), delai(r, "vieux", "Après un mois sans succès", null, TOUS)),
     groupe("Ce que tu suis", delai(r, "serie", "Les séries", null, TOUS), delai(r, "auteur", "Les auteurs", null, TOUS)),
-    groupe("Ce qui coince", delai(r, "muet", "Un torrent sans source", "Remplacé par un autre après ce temps.", DUREES), delai(r, "panne", "Un site en panne", "Mis de côté pendant ce temps.", DUREES)));
+    groupe("Ce qui coince", delai(r, "muet", "Un torrent sans seed", "Remplacé par un autre après ce temps.", DUREES), delai(r, "panne", "Un site en panne", "Mis de côté pendant ce temps.", DUREES)));
 }
 function pageRanger(r, zone, bibs) {
   const g = r.grimmory, lieux = h("div", { class: "bloc-reglages" });
@@ -152,6 +153,13 @@ async function pageGrimmory(r, zone) {
       nombre("Taille maximum d'un ajout à la main", null, g.envoi_mo, [100, 200, 500, 1000, 2000], v => poser({ envoi_mo: v })), nombre("Place gardée pour ouvrir vite", null, g.cache_mo, [1000, 2000, 5000, 10000, 20000], v => poser({ cache_mo: v })))),
     r.grimmory.lecture ? h("p", { class: "dit apres" }, "Le reste se règle ", h("a", { class: "lien", href: r.grimmory.lecture.replace(/\/$/, "") + "/settings", target: "_blank", rel: "noopener" }, "dans Grimmory"), ".") : "");
 }
+/* ---------- son accueil : les sections, et le mot de la fin ---------- */
+function pageAccueil(r, zone) {
+  const x = rangement(() => scrollTo({ top: 0, behavior: "smooth" }));
+  zone.classList.add("serre"); zone.append(h("div", { class: "bloc-reglages ranger-ici" }, x.liste), x.ajout, h("p", { class: "dit apres" }, h("button", { type: "button", class: "lien", onclick: () => x.garder(null) }, "Remettre comme au début")),
+    groupe("Tout en bas", bascule("Le mot de soutien", "GitHub et Ko-fi, en petit.", S.etat.soutien !== false, async v => { await api("moi", "PATCH", { soutien: v }); S.etat.soutien = v; oublierEcrans(); })));
+  x.lire().catch(y => annoncer(majuscule(y.message), true));
+}
 /* ---------- ce qui touche aux liseuses de tout le monde ---------- */
 async function pageLiseuses(r, zone) {
   const envoi = porteVers("bulle", "Envoi par e-mail", "Vérification…", () => reglerCourriel(voir)), voir = () => api("courriel").then(c => envoi.dire(c.hote ? `Depuis ${c.de}` : "À régler, pour les Kindle", c.hote ? "" : "ko")).catch(x => envoi.dire(majuscule(x.message), "ko"));
@@ -162,24 +170,25 @@ async function pageLiseuses(r, zone) {
 }
 
 /* ---------- la page : les parties à gauche, celle qu'on règle à droite ; sur un téléphone, l'une puis l'autre ---------- */
-const PARTIES = [["prendre", "Ce que Tomarr prend", "filtre", pagePrendre], ["mieux", "Meilleures versions", "monter", pageMieux], ["rythme", "Rythme de recherche", "horloge", pageRythme], ["rangement", "Rangement", "ranger", pageRanger], ["sources", "Sources", "sources", null], ["grimmory", "Dans Grimmory", "etagere", pageGrimmory], ["liseuses", "Liseuses", "liseuse", pageLiseuses]];
+const PARTIES = [["prendre", "Ce que Tomarr prend", "filtre", pagePrendre], ["mieux", "Meilleures versions", "monter", pageMieux], ["rythme", "Rythme de recherche", "horloge", pageRythme], ["rangement", "Rangement", "ranger", pageRanger], ["sources", "Sources", "sources", null], ["grimmory", "Dans Grimmory", "etagere", pageGrimmory], ["liseuses", "Liseuses", "liseuse", pageLiseuses], ["accueil", "Mon accueil", "maison", pageAccueil]];
 const SIMPLES = ["nyaa", "torznab", "opds", "rss"];
 const large = () => matchMedia("(min-width:1101px)").matches;
 async function vueReglages(e) {
   if (!admin()) return S.vues.compte({});
   let partie = PARTIES.some(p => p[0] === e.partie) ? e.partie : large() ? "prendre" : "";
-  const menu = h("nav", { class: "reglages-menu", "aria-label": "Réglages" }), zone = h("div", { class: "reglages-zone" }), j = cadre("reglages", h("div", { class: "page reglages-page" + (partie && e.partie ? " dedans" : "") }, h("div", {}, h("h1", {}, "Réglages"), menu), zone)); couleur(null);
+  const menu = h("nav", { class: "reglages-menu", "aria-label": "Réglages" }), zone = h("div", { class: "reglages-zone" }), gauche = h("div", {}, h("h1", {}, "Réglages"), menu), j = cadre("reglages", h("div", { class: "page reglages-page" + (partie && e.partie ? " dedans" : "") }, gauche, zone)); couleur(null);
+  new ResizeObserver(() => gauche.style.setProperty("--h", gauche.offsetHeight + "px")).observe(gauche);  // plus haut que l'écran, le menu suit la page jusqu'à son bout
   let r; try { r = await api("reglages"); } catch (x) { if (j === S.jeton) zone.replaceChildren(h("p", { class: "dit ko" }, majuscule(x.message))); return; }
   if (j !== S.jeton) return;
-  const LANGUE = { "fr-en": "Français, sinon anglais", fr: "Français seulement", "en-fr": "Anglais, sinon français", en: "Anglais seulement", toutes: "Toutes les langues" };
-  const resume = { prendre: () => `${DEPARTS.find(d => d[0] === r.depart)?.[1] || "À ta façon"}, ${LANGUE[r.choix.langue].toLowerCase()}`, mieux: () => r.ameliorer.auto ? "Remplacées toutes seules" : "Proposées, jamais imposées", rythme: () => `Introuvable : ${(TOUS.find(t => t[0] === r.rythme.absent)?.[1] || `toutes les ${r.rythme.absent} heures`).toLowerCase()}`, rangement: () => r.grimmory.auto ? "Automatique dans Grimmory" : "À la main dans Grimmory", sources: () => "Vérification…", grimmory: () => "Fiches, couvertures, Kobo", liseuses: () => "Kindle, OPDS, KOReader" };
+  const resume = { prendre: () => `${DEPARTS.find(d => d[0] === r.depart)?.[1] || "À ta façon"}, ${parlee(r.choix.langue.split("-")[0]) || "toutes langues"}`, mieux: () => r.ameliorer.auto ? "Remplacées toutes seules" : "Proposées, jamais imposées", rythme: () => `Introuvable : ${(TOUS.find(t => t[0] === r.rythme.absent)?.[1] || `toutes les ${r.rythme.absent} heures`).toLowerCase()}`, rangement: () => r.grimmory.auto ? "Automatique dans Grimmory" : "À la main dans Grimmory", sources: () => "Vérification…", grimmory: () => "Fiches, couvertures, Kobo", liseuses: () => "Kindle, OPDS, KOReader", accueil: () => "Ses sections et leur ordre" };
   const portes = Object.fromEntries(PARTIES.map(([id, nom, signe]) => { const b = porteVers(signe, nom, resume[id](), () => aller({ vue: "reglages", partie: id }, large() && !!e.partie)); if (id === partie) b.setAttribute("aria-current", "page"); return [id, b]; }));
   const eq = embleme("qbit", "qBittorrent", r.qbit.url), eg = embleme("grimmory", "Grimmory", r.grimmory.url), qb = porteVers(eq, "qBittorrent", "Vérification…", () => reglerQbit(r, voirQbit)), gr = porteVers(eg, "Grimmory", "Vérification…", () => reglerGrimmory(r, voirGrimmory));
   const etat = (b, v, c, t) => { v.voyant.className = "voyant " + c; b.dire(t, c === "ko" ? "ko" : ""); };
   const voirQbit = () => r.qbit.url ? api("tester/qbit", "POST", r.qbit).then(t => etat(qb, eq, t.visible === false ? "ko" : "ok", t.visible === false ? "Dossier introuvable" : "Connecté")).catch(x => etat(qb, eq, "ko", majuscule(x.message))) : etat(qb, eq, "", "À relier");
   const voirGrimmory = () => r.grimmory.url && r.grimmory.mdp ? api("tester/grimmory", "POST", { ...r.grimmory, doux: true }).then(t => { etat(gr, eg, t.manque.length ? "ko" : "ok", t.manque.length ? "Droits insuffisants" : `Relié, ${pluriel(r.bibliotheque, "livre")}`); return t.bibliotheques; }).catch(x => { etat(gr, eg, "ko", majuscule(x.message)); return []; }) : (etat(gr, eg, "", "À relier"), Promise.resolve([]));
-  menu.replaceChildren(groupe(null, PARTIES.map(p => portes[p[0]])), groupe("Connexions", qb, gr), groupe("La maison", porteVers("personnes", "Personnes", "Inviter des amis, donner un rôle", () => aller({ vue: "personnes" })), porteVers("porte", "Premiers pas", "Revoir l'installation", () => aller({ vue: "premiers-pas" }))));
-  const bibs = voirGrimmory(); voirQbit();
+  const poste = porteVers("courriel", "E-mails", "Vérification…", () => reglerCourriel(voirPoste)), voirPoste = () => api("courriel").then(c => poste.dire(c.hote ? `Depuis ${c.de}` : "Mots de passe oubliés, Kindle")).catch(x => poste.dire(majuscule(x.message), "ko"));
+  menu.replaceChildren(groupe(null, PARTIES.filter(p => p[0] !== "accueil").map(p => portes[p[0]])), groupe("Connexions", qb, gr, poste), groupe("La maison", portes.accueil, porteVers("personnes", "Personnes", "Inscriptions, invitations, rôles", () => aller({ vue: "personnes" })), porteVers("porte", "Premiers pas", "Revoir l'installation", () => aller({ vue: "premiers-pas" }))));
+  const bibs = voirGrimmory(); voirQbit(); voirPoste();
   api("sources").then(l => {
     const sites = l.flatMap(s => s.sites.filter(i => SIMPLES.includes(s.type) ? !s.coupee : i.actif)), ko = sites.filter(i => i.sante && !i.sante.ok), panne = l.find(s => s.erreur);
     portes.sources.dire(panne ? `${panne.nom} ne répond pas` : !sites.length ? "Aucun site : ajoutes-en un" : ko.length ? `${pluriel(sites.length, "site")}, ${ko.length} en panne` : `${pluriel(sites.length, "site")}, tout répond`, !sites.length || panne ? "ko" : "");
