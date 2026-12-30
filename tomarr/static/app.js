@@ -9,6 +9,7 @@ import "./biblio.js";
 import "./liste.js";
 import "./livre.js";
 import "./calendrier.js";
+import "./communaute.js";
 import "./lire.js";
 import "./ecoute.js";
 import "./reglages.js";
@@ -37,6 +38,7 @@ const selonAdresse = () => {
   if (vue === "serie" && y) return { vue, dessin: +x, nom: y };
   if (vue === "lire") return { vue: "collection" };
   if (vue === "reglages") return { vue, partie: x };
+  if (vue === "communaute") return { vue, qui: n || undefined };
   return S.vues[vue] && vue !== "recherche" ? { vue } : !a || vue || ["fiche", "auteur"].includes(a) ? { vue: "accueil" } : { vue: "recherche", q: a };
 };
 window.addEventListener("popstate", e => { document.querySelectorAll("dialog").forEach(d => d.close()); if (!S.etat.connecte) return demarrer(); quitter(); afficher(e.state || selonAdresse(), true); });
