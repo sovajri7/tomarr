@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from . import base
+from . import base, homonymie
 from .texte import JUMEAUX, EXT_AUDIO, EXT_BD, EXT_LIVRE, RE_TOME, VIDES, cle_serie, mots, nettoyer, nombre, norm, numero_fichier
 
 VIDE = {"quand": 0, "series": {}, "livres": [], "nombre": 0, "noms": {}, "auteurs": {}, "editions": {}, "attente": [], "titres": {}, "exact": False, "fiches": []}
@@ -229,12 +229,39 @@ def index(max_age=600, attendre=False):
     return _etat
 
 
-def tomes_possedes(noms, genre, attendre=False):
-    """Les tomes rangés de cette série, sur le même support : écouter « Dune » n'est pas le lire."""
+RE_CHAPITRE = re.compile(r"\bchapitre \d", re.I)
+_signees = {"v": None, "series": {}, "avec": {}}
+
+
+def signatures():
+    """Qui signe chaque série rangée, et qui travaille avec qui : « Kid Paddle » est de Midam ici, de Patelin ailleurs. Refait quand la bibliothèque change."""
+    v = (_etat["quand"], _etat.get("retouche"))
+    if _signees["v"] != v:
+        series, avec = {}, {}
+        for f in _etat.get("fiches") or []:
+            for a in f["auteurs"]:
+                avec.setdefault(norm(a), set()).update(f["auteurs"])
+            for c in {f["serie"], f["nom"]} - {""} if f["numero"] is not None else ():
+                s = series.setdefault((c, f["sorte"]), {"auteurs": [], "lieu": f["lieu"], "chapitres": True})
+                s["chapitres"] &= bool(RE_CHAPITRE.search(f["titre"]))
+                s["auteurs"] += [a for a in f["auteurs"] if a not in s["auteurs"]]
+        _signees.update(v=v, series=series, avec=avec)
+    return _signees
+
+
+def homonyme(cle, sorte, o):
+    """La série rangée sous ce nom est-elle celle de quelqu'un d'autre ?"""
+    s = signatures()
+    return bool(o and (siens := s["series"].get((cle, sorte)))) and homonymie.autres(o, siens, [cle], s["avec"])
+
+
+def tomes_possedes(noms, genre, attendre=False, o=None):
+    """Les tomes rangés de cette série, sur le même support : écouter « Dune » n'est pas le lire. `o` : l'œuvre voulue, pour écarter une autre série du même nom."""
     from .avoir import famille
-    i, r = index(attendre=attendre), set()
-    for n in noms:
-        r |= i["series"].get((cle_serie(n), famille(genre)), set())
+    i, r, f = index(attendre=attendre), set(), famille(genre)
+    for c in {cle_serie(n) for n in noms}:
+        if (l := i["series"].get((c, f))) and not homonyme(c, f, o):
+            r |= l
     return r
 
 
@@ -243,10 +270,17 @@ def exemplaires(o, attendre=True):
     from .avoir import famille, noms_de
     l = [f for f in index(attendre=attendre).get("fiches") or [] if f["sorte"] == famille(o["genre"])]
     if o["est_serie"]:
-        c = {cle_serie(n) for n in noms_de(o)}
+        c = {k for k in (cle_serie(n) for n in noms_de(o)) if not homonyme(k, famille(o["genre"]), o)}
         return {f["numero"]: f for f in l if f["numero"] is not None and c & {f["serie"], f["nom"]}}
     t, noms = set(_formes(o["titre"])), {m for a in o["auteurs"] for m in norm(a).split() if len(m) > 2}
     return next(({None: f} for f in l if t & set(_formes(f["titre"])) and (not noms or any(proche(m, set(norm(" ".join(f["auteurs"])).split())) for m in noms))), {})
+
+
+def en_chapitres(o):
+    """Cette série est-elle rangée chapitre par chapitre, comme la plupart des webtoons ?"""
+    from .avoir import famille, noms_de
+    s, f = signatures()["series"], famille(o["genre"])
+    return any(x["chapitres"] for n in noms_de(o) if (x := s.get((cle_serie(n), f))))
 
 
 def edition(noms):
