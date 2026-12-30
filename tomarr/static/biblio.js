@@ -1,4 +1,4 @@
-import { S, GENRES, NOMS, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, cherchePour, mesure, lettre, isbnDe } from "./outils.js";
+import { S, GENRES, NOMS, PARLEES, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, cherchePour, mesure, lettre, isbnDe } from "./outils.js";
 import { tranches, mur, ecarter, avanceDe, lecture, livre, lireVite as lireLa } from "./cartes.js";
 import { allees, choixGenre, piste, derouler, couler } from "./etal.js";
 import { lireEnvies, oublierEnvies, envies, envieDe, gestes, duo, suivreEnvies } from "./envies.js";
@@ -141,7 +141,7 @@ const FILTRES = [
   ["note", "Note", [["4.5", "4,5 et plus", x => x.note >= 4.5], ["4", "4 et plus", x => x.note >= 4], ["0", "Sans note", x => !x.note]]],
   ["taille", "Longueur", [["court", "Vite lu", x => x.livres ? x.livres.length <= 3 : x.pages > 0 && x.pages < 220 || x.genre === "bd"], ["moyen", "Moyen", x => x.livres ? x.livres.length > 3 && x.livres.length <= 12 : x.pages >= 220 && x.pages <= 450], ["long", "Long", x => x.livres ? x.livres.length > 12 : x.pages > 450]]],
   ["an", "Parution", [["2020", "Depuis 2020", x => x.an >= 2020], ["2010", "2010 à 2019", x => x.an >= 2010 && x.an < 2020], ["2000", "2000 à 2009", x => x.an >= 2000 && x.an < 2010], ["1900", "Avant 2000", x => x.an > 0 && x.an < 2000]]],
-  ["langue", "Langue", [["fr", "Français", x => x.langues.has("fr")], ["en", "Anglais", x => x.langues.has("en")]]],
+  ["langue", "Langue", PARLEES.map(([c, n]) => [c, n, x => x.langues.has(c)])],
   ["format", "Format", [["epub", "EPUB", x => x.formats.has("epub")], ["pdf", "PDF", x => x.formats.has("pdf")], ["cbz", "CBZ ou CBR", x => x.formats.has("cbz") || x.formats.has("cbr")]]],
 ];
 const dire = s => s.laisse ? `Sans ${tirages(s.laisse)}` : s.manque === null ? pluriel(s.eus.length, "tome") : s.manque.length ? `Manque ${tirages(s.manque)}` : s.prochain ? `T${num(s.prochain.numero)} le ${dateFr(s.prochain.date)}` : s.etat === "En cours" ? `À jour, ${pluriel(s.eus.length, "tome")}` : `Complète, ${pluriel(s.eus.length, "tome")}`;
