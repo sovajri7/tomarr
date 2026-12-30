@@ -13,6 +13,7 @@ import shutil
 import subprocess
 import threading
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, unquote
 
 from lxml import etree
@@ -245,6 +246,94 @@ def _reduire(b, t, large):
             return t, b
         raise Erreur("Cette page est abîmée.")
     return "image/jpeg", s.getvalue()
+
+
+# ---------- quelles pages se font face ----------
+BLANC = [255 if x > 235 else 0 for x in range(256)]
+_reliures, _une = {}, threading.Semaphore(2)
+
+
+def _cote(b):
+    """De quel côté est la marge de la reliure : g, d, = pour une double page d'un seul tenant, . quand rien ne le dit."""
+    from PIL import Image
+    try:
+        im = Image.open(io.BytesIO(b))
+        l, h = im.size
+        if l > h * 1.05:
+            return "="
+        if l * h > 120_000_000:
+            return "."
+        im.draft("L", (200, 300))
+        c = im.convert("L").resize((200, 300)).crop((0, 15, 200, 285)).point(BLANC).resize((200, 1), Image.BOX).tobytes()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return "."
+    g = next((k for k, x in enumerate(c) if x < 247), 200)
+    d = next((k for k, x in enumerate(reversed(c)) if x < 247), 200)
+    return "." if g == 200 else "g" if g > d + 3 else "d" if d > g + 3 else "."
+
+
+def apparier(s, droite):
+    """La première page de chaque double page. Un livre imprimé garde plus de blanc du côté de la reliure : deux pages qui se font face ont ce blanc au milieu.
+    Sans rien pour le dire, la couverture est seule, puis les pages vont par deux. `droite` : la première des deux est à droite, comme dans un manga."""
+    n, a, b = len(s), *(("g", "d") if droite else ("d", "g"))
+
+    def accord(k, x):
+        return 0 if s[k - 1] not in "gd" else 1 if s[k - 1] == x else -1
+
+    def large(k):
+        return 1 <= k <= n and s[k - 1] == "="
+    mieux, pas = [0.0] * (n + 3), [1] * (n + 3)
+    for k in range(n, 0, -1):  # une page de publicité ou un oubli décale tout : on accepte une page seule quand la suite y gagne
+        seule = mieux[k + 1] - (0 if k in (1, n) or large(k) else .4 if large(k - 1) or large(k + 1) else 1.6)
+        deux = mieux[k + 2] + accord(k, a) + accord(k + 1, b) + .01 if 1 < k < n and not large(k) and not large(k + 1) else -1e9
+        mieux[k], pas[k] = (deux, 2) if deux >= seule else (seule, 1)
+    r, k = [], 1
+    while k <= n:
+        if pas[k] == 2:
+            r.append(k)
+        k += pas[k]
+    return r
+
+
+def _cotes(f):
+    p = chemin(f)
+    if p.suffix.lower() in (".cbz", ".zip"):
+        noms = _zips.avec(p, lambda o: list(o[1]))
+
+        def octets(n):
+            return _zips.avec(p, lambda o: _extraire(o[0], n))
+    else:
+        d, noms = _dossiers.avec(p, lambda o: o)
+
+        def octets(n):
+            return (d / n).read_bytes()
+
+    def un(n):
+        try:
+            return _cote(octets(n))
+        except (Erreur, OSError):
+            return "."
+    if not 3 < len(noms) <= 900:
+        return ""
+    with ThreadPoolExecutor(4) as x:
+        return "".join(x.map(un, noms))
+
+
+def doubles(f, droite, attendre=True):
+    """Les doubles pages de ce livre, mesurées une fois et retenues. None quand on ne le sait pas, ou pas encore."""
+    if genre(f) != "page":
+        return None
+    cle = f"reliure {f['id']} {f.get('fid') or 0}-{f.get('ko') or 0}"
+    if (s := base.cache_lire(cle)) is None:
+        if not attendre:
+            return None
+        with _reliures.setdefault(f["id"], threading.Lock()):
+            if (s := base.cache_lire(cle)) is None:
+                with _une:
+                    s = _cotes(f)
+                base.cache_ecrire(cle, s, 400 * 86400)
+        _reliures.pop(f["id"], None)
+    return apparier(s, droite) if s else None
 
 
 # ---------- le texte ----------
