@@ -181,7 +181,7 @@ def oeuvre(**k):
     return d
 
 
-IMAGES = (".mzstatic.com", ".anilist.co", ".media-amazon.com", ".openlibrary.org", ".archive.org", ".mangadex.org", ".peppercarrot.com", ".framabook.org", ".epagine.fr", ".pstatic.net")
+IMAGES = (".mzstatic.com", ".anilist.co", ".media-amazon.com", ".openlibrary.org", ".archive.org", ".mangadex.org", ".peppercarrot.com", ".framabook.org", ".epagine.fr", ".pstatic.net", ".canalbd.b-cdn.net")
 LONGS = {"titre": 300, "serie": 300, "resume": 8000, "editeur": 160, "id": 200, "source": 80, "genre": 20, "langue": 20, "etat": 60, "sens": 20, "date": 30, "isbn13": 20, "asin": 20}
 
 
@@ -761,13 +761,15 @@ async def fiche(o, frais=False, patience=None):
                 base.cache_ecrire("nom " + o["id"], nom_fr, 90 * JOUR)
     if not parnum and not bn and not isinstance(ap, Exception):
         parnum = ranger(ap, ("en",))  # jamais sortie en France : au moins les numéros
+    from . import palmares
+    rayon = palmares.tomes(noms) if o["genre"] in DESSINES and not anglais else {}
     tomes = []
-    for n in sorted(set(bn) | set(parnum)):
-        b, a = bn.get(n) or {}, parnum.get(n) or {}
+    for n in sorted(set(bn) | set(parnum) | set(rayon)):
+        b, a = bn.get(n) or {}, parnum.get(n) or rayon.get(n) or {}
         ta = a.get("titre") or ""
         ta = "" if re.search(r"- Tome \d+$", ta) else ta
         tomes.append({"numero": n, "titre": b.get("titre") or ta, "isbn13": b.get("isbn13") or a.get("isbn13"),
-                      "editeur": b.get("editeur"), "annee": b.get("annee") or a.get("annee"),
+                      "editeur": b.get("editeur") or a.get("editeur"), "annee": b.get("annee") or a.get("annee"),
                       # Apple donne la sortie numérique : on ne la garde que si elle tombe l'année du livre papier.
                       "date": a.get("date") if b.get("annee") in (None, a.get("annee")) else None,
                       "pages": b.get("pages"), "resume": a.get("resume") or b.get("resume") or "",
