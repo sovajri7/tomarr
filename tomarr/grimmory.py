@@ -12,7 +12,7 @@ import time
 
 import httpx
 
-from . import avoir, base, bibliotheque, classement, couvertures, fichiers
+from . import avoir, base, bibliotheque, classement, couvertures, fichiers, homonymie
 from .fichiers import francais
 from .texte import DESSINES, EXT_AUDIO, cle_serie, norm, numero_fichier
 
@@ -229,10 +229,16 @@ def _langue(code, livres):
     return vus.most_common(1)[0][0] if vus else formes[0].capitalize()
 
 
-def _memes(noms, livres, support):
-    """Les livres de la bibliothèque qui appartiennent à cette série, sous l'un de ses noms, et sur le même support."""
-    cles = {cle_serie(n) for n in noms if n} - {""}
-    return [l for l in livres if support == famille(l) and {cle_serie(l["serie"]), cle_serie(serie_du_titre(l) or "")} & cles]
+def _memes(noms, livres, support, o=None):
+    """Les livres de la bibliothèque qui appartiennent à cette série, sous l'un de ses noms, et sur le même support. `o` : l'œuvre, pour écarter une autre série du même nom."""
+    cles, par = {cle_serie(n) for n in noms if n} - {""}, {}
+    for l in livres:
+        if support == famille(l) and (c := {cle_serie(l["serie"]), cle_serie(serie_du_titre(l) or "")} & cles):
+            par.setdefault(cle_serie(l["serie"]) or min(c), []).append(l)
+    if o:
+        avec = bibliotheque.signatures()["avec"]
+        par = {c: l for c, l in par.items() if not homonymie.autres(o, {"auteurs": [a for x in l for a in x["auteurs"]], "lieu": l[0]["bib"]}, [c], avec)}
+    return [x for l in par.values() for x in l]
 
 
 def est_dessin(l):
@@ -262,7 +268,7 @@ def _sure(m, entree):
     if m.get("isbn13") and t.get("isbn13") == m["isbn13"]:
         return t
     if m.get("serie") and m.get("numero") is not None:
-        return t if t.get("seriesNumber") == m["numero"] and cle_serie(t.get("seriesName") or "") == cle_serie(m["serie"]) else {}
+        return t if t.get("seriesNumber") == m["numero"] and cle_serie(t.get("seriesName") or "") == cle_serie(m["serie"]) and not homonymie.autres(m, {"genre": m.get("genre"), "auteurs": t.get("authors")}, [m["serie"]]) else {}
     return t if not m.get("serie") and norm(t.get("title")) == norm(m["titre_fiche"]) and {x for a in t.get("authors") or [] for x in norm(a).split()} & {x for a in m.get("auteurs") or [] for x in norm(a).split()} else {}
 
 
@@ -314,7 +320,7 @@ def _resume(m, t):
     return None if m.get("langue") == "fr" and len(RE_ANGLAIS.findall(d)) > len(RE_FRANCAIS.findall(d)) else d
 
 
-def composer(m, entree, livres, noms=()):
+def composer(m, entree, livres, noms=(), voulue=None):
     """La fiche finale : ce que Tomarr sait du tome, complété par Grimmory quand il parle bien du même livre."""
     t, o = _sure(m, entree), entree.get("originalMetadata") or {}
     if m.get("chapitre"):  # le chapitre 7 n'est pas le tome 7 : ni son ISBN, ni sa date, ni son éditeur
@@ -323,7 +329,7 @@ def composer(m, entree, livres, noms=()):
     serie, numero, titre, sous = m.get("serie"), m.get("numero"), m["titre_fiche"], None
     auteurs = [_nom_propre(a) for a in _graphie(m.get("auteurs") or [], t.get("authors"))]
     if serie and numero is not None:
-        freres = [l for l in _memes([serie, *noms], livres, avoir.famille(m.get("genre"))) if l["serie"]]
+        freres = [l for l in _memes([serie, *noms], livres, avoir.famille(m.get("genre")), voulue) if l["serie"]]
         if freres:  # la série existe déjà : même nom, mêmes auteurs, donc même dossier
             serie = collections.Counter(l["serie"] for l in freres).most_common(1)[0][0]
             if dessin and (deja := collections.Counter(tuple(l.get("genres") or ()) for l in freres).most_common(1)[0][0]):
@@ -335,6 +341,8 @@ def composer(m, entree, livres, noms=()):
                 auteurs = _graphie(auteurs, [a for l in freres for a in l["auteurs"]])
         else:
             serie = _casse(serie)
+            if voulue and _memes([serie], livres, avoir.famille(m.get("genre"))):  # une autre série porte déjà ce nom : celle-ci dit de quelle année elle est
+                serie = avoir.nom_a_part({**voulue, "serie": serie}) or serie
         if dessin:
             n = fichiers.numero_txt(numero, 2)
             nu = re.fullmatch(rf"{re.escape(m['serie'])}\s+T?0*{re.escape(fichiers.numero_txt(numero, 1))}", titre, re.I)
@@ -378,7 +386,7 @@ def juger(o, m, livres, nature="tome"):
         return "Tomarr n'a pas trouvé le numéro de ce tome."
     if m.get("serie") and m.get("numero") is not None:
         noms = [m["serie"], *avoir.noms_de(o)]
-        eus = {n for l in _memes(noms, livres, support) if (n := numero(l)) is not None}
+        eus = {n for l in _memes(noms, livres, support, o) if (n := numero(l)) is not None}
         if m["numero"] in eus:
             return "Tu as déjà ce tome dans Grimmory."
         total = o.get("total") if o.get("etat") == "Terminée" else None  # en un seul volume au Japon, « The Ghost in the Shell » en compte plusieurs en France
@@ -424,11 +432,13 @@ def _categorie(bib, nom):
 
 # ---------- suivi des dépôts ----------
 def noter(telechargement, d, etat="attente"):
-    """Un fichier vient d'arriver dans le dossier de dépôt."""
+    """Un fichier vient d'arriver dans le dossier de dépôt. `doute` : il attend ta réponse avant d'être rangé."""
+    if d.get("doute"):
+        etat = "choix"
     t = time.time()
-    base.executer("INSERT INTO depots(nom,telechargement,numero,nature,cree,maj,etat) VALUES(?,?,?,?,?,?,?) ON CONFLICT(nom) DO UPDATE SET "
-                  "telechargement=excluded.telechargement, numero=excluded.numero, nature=excluded.nature, cree=excluded.cree, maj=excluded.maj, etat=excluded.etat, message='', essais=0, livre=NULL",
-                  d["nom"], telechargement, d["numero"], "neutre" if d.get("neutre") else ("chapitre voulu" if d.get("voulu") else "chapitre") if d.get("chapitre") else "tome", t, t, etat)
+    base.executer("INSERT INTO depots(nom,telechargement,numero,nature,cree,maj,etat,message) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(nom) DO UPDATE SET "
+                  "telechargement=excluded.telechargement, numero=excluded.numero, nature=excluded.nature, cree=excluded.cree, maj=excluded.maj, etat=excluded.etat, message=excluded.message, essais=0, livre=NULL",
+                  d["nom"], telechargement, d["numero"], "neutre" if d.get("neutre") else ("chapitre voulu" if d.get("voulu") else "chapitre") if d.get("chapitre") else "tome", t, t, etat, f"{A_VERIFIER} : {d['doute']}." if d.get("doute") else "")
 
 
 def _maj(nom, **k):
@@ -456,7 +466,7 @@ def _couverture(tomes, n, fiche, nom):
 
 
 _relu, _absents = {"quand": 0}, {}
-DEJA = "Tu as déjà"
+DEJA, A_VERIFIER = "Tu as déjà", "À vérifier"
 
 
 def passer():
@@ -467,7 +477,7 @@ def passer():
     for l in base.sql("SELECT nom, message FROM depots WHERE etat='choix'"):
         if not (base.BOOKDROP / l["nom"]).exists():  # rangé juste avant un redémarrage, ou réglé dans Grimmory : plus rien à décider
             _maj(l["nom"], etat="range" if l["message"] == MEME_NOM else "parti", message="")
-    voulus = [dict(l) for l in base.sql("SELECT d.*, t.oeuvre, t.remplace FROM depots d JOIN telechargements t ON t.id=d.telechargement WHERE d.etat IN ('attente','force') OR d.etat='erreur' AND d.essais<? AND d.maj<?",
+    voulus = [dict(l) for l in base.sql("SELECT d.*, t.oeuvre, t.remplace, t.demande, t.signature FROM depots d JOIN telechargements t ON t.id=d.telechargement WHERE d.etat IN ('attente','force') OR d.etat='erreur' AND d.essais<? AND d.maj<?",
                                         ESSAIS, time.time() - 10 * MINUTE)]
     voulus = [l for l in voulus if r["auto"] or l["etat"] == "force"]
     if not voulus:
@@ -515,9 +525,14 @@ def passer():
                 if raison:
                     if raison.startswith(DEJA) and n is not None and base.sql("SELECT 1 FROM depots WHERE telechargement=? AND numero=? AND nom<>? AND etat='range'", l["telechargement"], n, l["nom"]):
                         raison = f"Deux fichiers de ce lot portent le numéro {n:g}, et l'autre est déjà rangé."  # une deuxième partie, une édition spéciale : à toi de voir
+                    elif raison.startswith(DEJA) and l["demande"] and l["signature"]:  # Tomarr l'a pris tout seul, et pour rien : il n'y a rien à te demander
+                        c.jeter(e["id"])
+                        _maj(l["nom"], etat="jete", message="")
+                        journal.info("%s : déjà rangé, cette copie en trop est retirée du dépôt", l["nom"])
+                        continue
                     _maj(l["nom"], etat="choix", message=raison)
                     continue
-                fiche = composer(m, e, livres, avoir.noms_de(o)) if l["nature"] != "neutre" else {k: v for k, v in (e.get("fetchedMetadata") or e.get("originalMetadata") or {}).items() if v is not None and not k.endswith("Locked")}
+                fiche = composer(m, e, livres, avoir.noms_de(o), o) if l["nature"] != "neutre" else {k: v for k, v in (e.get("fetchedMetadata") or e.get("originalMetadata") or {}).items() if v is not None and not k.endswith("Locked")}
                 if o["genre"] in DESSINES and n is not None and l["nature"] == "tome":
                     u = _couverture(d["tomes"], n, fiche, l["nom"])
                     fiche = {**{k: v for k, v in fiche.items() if k != "thumbnailUrl"}, **({"thumbnailUrl": u} if u else {})}
