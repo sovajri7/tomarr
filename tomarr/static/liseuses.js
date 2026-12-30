@@ -1,4 +1,4 @@
-import { S, h, api, annoncer, majuscule, cadre, couleur, icone, fenetre, aller, admin, retour, jours, pluriel, mesure } from "./outils.js";
+import { S, h, api, annoncer, majuscule, icone, fenetre, admin, jours, pluriel, mesure } from "./outils.js";
 import { champ, dire, formulaire, bascule, porteVers, groupe } from "./compte.js";
 
 /* ---------- mes liseuses, gardées une minute ---------- */
@@ -104,15 +104,14 @@ export async function reglerCourriel(fini) {
 
 /* ---------- la page ---------- */
 const ETATS = { attente: "en préparation", cours: "en préparation", pret: "prêt", envoye: "envoyé" };
-async function vueLiseuses() {
-  const zone = h("div", { class: "etroit" }, h("p", { class: "dit" }, "Lecture…"));
-  const j = cadre("liseuses", h("div", { class: "page" }, retour("Compte"), h("div", { class: "titre" }, h("h1", {}, "Liseuses"), h("button", { type: "button", class: "bouton", onclick: () => ajouter() }, icone("plus"), "Ajouter")), zone)); couleur(null);
+export function pageLiseuses(zone, vivant) {
+  zone.append(h("p", { class: "dit" }, "Lecture…"));
   async function lire() {
     let r; try { r = await lireLiseuses(true); } catch (x) { zone.replaceChildren(h("p", { class: "dit ko" }, majuscule(x.message))); return; }
-    if (j !== S.jeton) return;
-    if (!r.liseuses.length) return zone.replaceChildren(h("p", { class: "grand-dit" }, "Relie ta liseuse une fois. Ensuite, un bouton sur chaque livre l'envoie dessus."), h("button", { type: "button", class: "bouton", onclick: () => ajouter() }, icone("liseuse"), "Ajouter ma liseuse"));
-    zone.replaceChildren(...r.liseuses.map(l => une(l, r)));
-    if (r.liseuses.some(l => l.envois.some(e => ["attente", "cours"].includes(e.etat)))) setTimeout(() => j === S.jeton && lire(), 2500);
+    if (!vivant()) return; plus.hidden = !r.liseuses.length;
+    if (!r.liseuses.length) return zone.replaceChildren(h("p", { class: "grand-dit" }, "Relie ta liseuse une fois. Ensuite, un bouton sur chaque livre l'envoie dessus."), h("button", { type: "button", class: "bouton", onclick: () => ajouter() }, icone("liseuse"), "Ajouter ma liseuse"), h("div", { class: "plus-bas" }, adresses(r)));
+    zone.replaceChildren(...r.liseuses.map(l => une(l, r)), adresses(r));
+    if (r.liseuses.some(l => l.envois.some(e => ["attente", "cours"].includes(e.etat)))) setTimeout(() => vivant() && lire(), 2500);
   }
   function une(l, r) {
     const attend = l.envois.filter(e => e.etat === "pret" && !e.pris).length;
@@ -120,7 +119,9 @@ async function vueLiseuses() {
       h("button", { type: "button", class: "ote", title: "Retirer de la liste", "aria-label": `Retirer ${e.titre}`, onclick: async ev => { ev.currentTarget.closest(".envoi").remove(); try { await api("envois/" + e.id, "DELETE"); oublier(); } catch (x) { annoncer(majuscule(x.message), true); lire(); } } }, icone("croix"))));
     return groupe(l.nom, porteVers("liseuse", l.sorte === "courriel" ? l.adresse : SORTES[l.sorte], [attend && `${pluriel(attend, "livre")} à prendre`, l.vu ? "vue " + jours(l.vu) : l.sorte === "appli" || l.sorte === "navigateur" ? "pas encore venue" : null].filter(Boolean).join(", ") || "Prête", () => regler(l, r, lire)), envois);
   }
-  S.ecran.relire = lire; S.ecran.revenir = lire; lire();
+  const adresses = r => groupe("Adresses à connaître", h("div", { class: "ligne-reglage" }, h("span", {}, h("b", {}, "Navigateur d'une liseuse"), h("small", { translate: "no" }, r.ici + "/liseuse"))), h("div", { class: "ligne-reglage" }, h("span", {}, h("b", {}, "Catalogue OPDS"), h("small", { translate: "no" }, r.ici + "/opds"))));
+  const plus = h("button", { type: "button", class: "bouton", hidden: true, onclick: () => ajouter() }, icone("plus"), "Ajouter");  // sans liseuse, le grand bouton de la page suffit
+  S.ecran.relire = S.ecran.revenir = lire; lire(); return plus;
 }
 function regler(l, r, fini) {
   const d = fenetre(l.nom, { class: "etroite" }), corps = h("div", { class: "corps" }), [n, ln] = champ("Son nom", l.nom, { large: true, maxlength: "40" });
@@ -131,4 +132,4 @@ function regler(l, r, fini) {
     h("div", { class: "pied" }, l.sorte === "appli" && revoir("Refaire son mot de passe", async () => acces(await api(`liseuses/${l.id}/cle`, "POST"), r.grimmory)), l.sorte === "kobo" && revoir("Revoir la ligne à copier", async () => ligneKobo((await api(`liseuses/${l.id}/kobo`)).ligne)), enlever));
   d.append(h("header", {}, h("h2", {}, l.nom), h("p", { class: "dit" }, l.adresse || SORTES[l.sorte])), corps, h("footer", {}, h("button", { type: "button", class: "bouton", onclick: () => d.close() }, "Fermer"))); d.showModal();
 }
-S.vues.liseuses = vueLiseuses;
+
