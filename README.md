@@ -1,5 +1,14 @@
 <p align="center"><img src="tomarr/static/icone.svg" width="112" alt=""></p>
 <h1 align="center">Tomarr</h1>
+
+> **Merci, Anna's Archive.**
+>
+> Pour l'étudiant fauché, pour la gamine qui n'a pas de bibliothèque, pour les livres que plus personne n'imprime et que toi, tu gardais quand même. Tu demandais rien et tu donnais tout.
+>
+> Meta, Anthropic et OpenAI se sont gavés de livres que tu partageais pour nourrir leurs machines et nous sortir des prompts cramés à la poudre d'IA. Ils pèsent des milliards et on les appelle des génies. Spotify a démarré avec des MP3 pirates et ils t'ont réclamé 322 millions. Toi, tu partageais. Ils t'ont flinguée. Honte à eux.
+>
+> Les livres sont encore là, on en prend soin. Repose en paix, Anna.
+
 <p align="center">Cherche, télécharge, range et lis tes livres, BD, comics, mangas, webtoons et livres audio.<br>Comme Sonarr et Radarr, mais pour tout ce qui se lit.</p>
 <p align="center"><b>Français</b> | <a href="README.en.md">English</a></p>
 
