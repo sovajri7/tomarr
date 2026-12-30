@@ -5,7 +5,7 @@ import time
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 
-from . import affinites, base, calendrier, chezsoi, comptes, envies, gouts, inscription, lectures, parcourir, rayons, ronde, souhaits, suivi
+from . import affinites, base, calendrier, chezsoi, communaute, comptes, envies, gouts, inscription, lectures, parcourir, rayons, ronde, souhaits, suivi
 from .comptes import connecte
 from .reponses import repondre
 
@@ -13,7 +13,7 @@ journal = logging.getLogger("tomarr")
 routes = APIRouter(dependencies=[Depends(connecte)])
 # ce que l'on voit sans rien régler : lire d'abord, trancher, puis découvrir
 LIRE = [("bacs", "Que lire ?", "etagere"), ("reprendre", "Reprendre", "lecture"), ("idees", "À lire maintenant", "livre"), ("neufs", "Derniers ajouts", "collection"), ("suivi", "À toi de décider", "bulle"), ("liste", "Ta liste de lecture", "signet"),
-        ("comme", "Parce que tu aimes…", "coeur"), ("dates", "Bientôt", "calendrier"), ("manque", "Il te manque", "collection"), ("choisis", "Choisi pour toi", "etincelle")]
+        ("comme", "Parce que tu aimes…", "coeur"), ("autour", "Lu autour de toi", "foule"), ("dates", "Bientôt", "calendrier"), ("manque", "Il te manque", "collection"), ("choisis", "Choisi pour toi", "etincelle")]
 CATEGORIES = {"livre": "Livres", "bd": "BD", "comic": "Comics", "manga": "Mangas", "webtoon": "Webtoons", "audio": "Livres audio"}
 # ce que chacun peut ajouter
 CHEZ_TOI = [("courts", "Vite lus", "eclair"), ("completes", "Séries complètes", "ranger"), ("notes", "Les mieux notés", "etoile"), ("changer", "Pour changer", "de"), ("auteurs", "De tes auteurs", "plume"), ("oublies", "Ils t'attendent", "sablier"), ("relire", "À relire", "recharger")]
@@ -114,7 +114,7 @@ def _etagere(u, i):
     return [chezsoi.carte([par[n]]) for n in reversed(e["livres"]) if n in par][:90] if e else []
 
 
-CALCULS = {"bacs": chezsoi.bacs, "reprendre": _reprendre, "idees": chezsoi.idees, "neufs": _neufs, "liste": _liste, "comme": chezsoi.comme, "dates": _dates, "manque": _manque, "suivi": _suivi}
+CALCULS = {"bacs": chezsoi.bacs, "reprendre": _reprendre, "idees": chezsoi.idees, "neufs": _neufs, "liste": _liste, "comme": chezsoi.comme, "autour": communaute.autour_de, "dates": _dates, "manque": _manque, "suivi": _suivi}
 
 
 async def _une(u, ident):
