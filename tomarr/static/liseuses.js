@@ -96,8 +96,8 @@ export async function reglerCourriel(fini) {
   const se = h("select", { class: "champ" }, [["starttls", "STARTTLS (587)"], ["ssl", "SSL (465)"], ["aucune", "Aucune"]].map(([v, n]) => h("option", { value: v, selected: v === r.securite }, n)));
   const gmail = h("div", { class: "large" }, h("button", { type: "button", class: "lien", onclick: () => { ho.value = "smtp.gmail.com"; po.value = "587"; se.value = "starttls"; aide.hidden = false; ut.value ? mp.focus() : ut.focus(); } }, "C'est un compte Gmail"));
   const aide = h("p", { class: "dit", hidden: r.hote !== "smtp.gmail.com" }, "Le mot de passe est un ", h("a", { class: "lien", href: "https://myaccount.google.com/apppasswords", target: "_blank", rel: "noopener noreferrer" }, "mot de passe d'application"), ", pas celui de ton compte."); gmail.append(aide);
-  formulaire("Envoi par e-mail", "Pour les Kindle, depuis n'importe quel compte d'e-mail.", [gmail, lho, lpo, h("label", {}, "Protection", se), lde, lut, lmp, lma, les], async () => {
-    await api("courriel", "PUT", { hote: ho.value, port: +po.value || 587, securite: se.value, utilisateur: ut.value, mdp: mp.value, de: de.value, maxi: +ma.value || 25, essai: es.value }); oublier(); fini?.();
+  formulaire("Envoi par e-mail", "Pour les Kindle et les mots de passe oubliés.", [gmail, lho, lpo, h("label", {}, "Protection", se), lde, lut, lmp, lma, les], async () => {
+    await api("courriel", "PUT", { hote: ho.value, port: +po.value || 587, securite: se.value, utilisateur: ut.value, mdp: mp.value, de: de.value, maxi: +ma.value || 25, essai: es.value, ici: location.origin }); oublier(); fini?.();
     return ho.value.trim() ? (es.value.trim() ? "E-mail d'essai envoyé" : "Enregistré") : "Envoi par e-mail coupé";
   }, "Enregistrer");
 }
