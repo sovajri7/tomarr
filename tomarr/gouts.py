@@ -14,12 +14,19 @@ def _mot(statut, note, aime):
     return "aimes" if aime or (note or 0) >= 7 else "lis" if statut == "encours" else "as lu"
 
 
+def signature(u):
+    """Ce qu'a fait cette personne, en un nombre. Ce que lisent ou aiment les autres n'y change rien : ses conseils ne se refont que pour elle."""
+    p = u["prefs"]
+    return hash((tuple(sorted((k, x[0], x[1] > 0, x[2], int((x[3] or 0) // 3600)) for k, x in lectures.etats(u)["livres"].items())), tuple((x["cle"], x["aime"], x["liste"]) for x in envies.toutes(u)),
+                 tuple(sorted(p["ecartes"])), tuple(sorted(p["ecran"].get("sans") or ()))))
+
+
 def graines(u):
     """Ce qui dit le mieux ses goûts, le plus parlant d'abord : [{poids, sorte, nom, auteurs, genres, mot, serie}]. Un poids négatif : ça ne lui a pas plu."""
     if not u:
         return []
     e = lectures.etats(u)["livres"]
-    v = (base.version("envies", "lectures"), bibliotheque.index()["quand"], hash(tuple((k, x[0], x[2]) for k, x in sorted(e.items()))))
+    v = (bibliotheque.index()["quand"], signature(u))
     if (m := _memo.get(u["id"])) and m[0] == v:
         return m[1]
     par, r = {f["id"]: f for f in bibliotheque.index().get("fiches") or []}, {}
