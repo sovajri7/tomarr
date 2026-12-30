@@ -1,4 +1,4 @@
-import { S, GENRES, h, api, fil, annoncer, majuscule, icone, couleur, cadre, monter, aller, modere, visage, pluriel } from "./outils.js";
+import { S, GENRES, h, api, fil, annoncer, majuscule, icone, couleur, cadre, monter, aller, modere, visage, pluriel, sansAccent } from "./outils.js";
 import { livre, mur, attente } from "./cartes.js";
 import { piste, derouler } from "./etal.js";
 import { deuxPortees, trouver, lireBiblio, biblio } from "./biblio.js";
@@ -46,7 +46,11 @@ function changer(p, id) {
 }
 const DITS = { isbn: "cet ISBN", asin: "ce code Audible", anilist: "cette fiche AniList", apple: "cette fiche Apple Books" };
 function peindre(p, m) {
-  const gens = m.identifiant ? [] : m.auteurs;
+  let gens = m.identifiant ? [] : m.auteurs;
+  if (gens && !/\S\s+\S/.test(p.q.trim())) {  // « dune » ou « germinal » est d'abord un titre : un homonyme ne se montre que s'il a écrit un de ces livres
+    const l = Object.values(m.rayons).flat(), eux = new Set(l.flatMap(o => o.auteurs.map(sansAccent)));
+    if (l.length || m.reste > 0) gens = gens.filter(x => x.chez || eux.has(sansAccent(x.nom)));
+  }
   if (gens) {
     const a = !p.vite && gens.find(x => x.exact), signe = JSON.stringify([!!a, gens.map(x => [x.nom, x.image])]);
     if (signe !== p.signe && (!p.touche || p.gens.firstChild)) { p.signe = signe; if (p.lignee?.qui !== (a ? a.nom + a.famille : "")) p.lignee = a ? lignee(a) : null; p.gens.replaceChildren(...[desAuteurs(gens), p.lignee].filter(Boolean)); }
