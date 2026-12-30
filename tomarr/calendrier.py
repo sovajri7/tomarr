@@ -160,7 +160,7 @@ _memo = {}
 
 async def pour(u, garder=None):
     """`garder` : ce que l'on en montrera. Marquer mille sorties pour n'en montrer que huit prenait l'essentiel du temps."""
-    v = (base.version("envies", "lectures", "demandes", "complet"), bibliotheque.index()["quand"], _date(0), hash(repr((sorted(comptes.pref("ecartes")), sorted(comptes.sans())))), len(base.cache_lire("parutions relevés") or {}), int(time.time() // 900))
+    v = (base.version("demandes", "complet"), bibliotheque.index()["quand"], _date(0), await asyncio.to_thread(gouts.signature, u), len(base.cache_lire("parutions relevés") or {}), int(time.time() // 900))
     if _memo.get(u["id"], (None,))[0] != v:
         _memo[u["id"]] = (v, await asyncio.to_thread(_calculer, u))
     l = [{**x, "oeuvre": {**x["oeuvre"]}} for x in (garder(_memo[u["id"]][1]) if garder else _memo[u["id"]][1])]
