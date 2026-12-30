@@ -14,6 +14,7 @@ from contextvars import ContextVar
 from fastapi import HTTPException, Request, Response
 
 from . import base
+from .courriel import RE_ADRESSE
 from .texte import norm
 
 journal = logging.getLogger("tomarr")
@@ -22,11 +23,11 @@ SESSION = 60 * JOUR
 NIVEAUX = {"utilisateur": 1, "moderateur": 2, "admin": 3}
 TOUS, MODERER = 1, 2
 courant = ContextVar("courant", default=None)  # la personne pour qui on répond ; rien quand Tomarr travaille tout seul
-PREFS = {"theme": "sombre", "masquer": False, "ecartes": {}, "lecteurs": {}, "texte": {}, "photo": "", "accueil": [], "langue": ""}
+PREFS = {"theme": "sombre", "masquer": False, "ecartes": {}, "lecteurs": {}, "texte": {}, "photo": "", "accueil": [], "langue": "", "livres": "", "soutien": True}
 
 DROITS = {
     # soi
-    "POST /api/deconnexion": TOUS, "PUT /api/motdepasse": TOUS, "GET /api/moi": TOUS, "PATCH /api/moi": TOUS, "PUT /api/moi/grimmory": TOUS, "PUT /api/moi/photo": TOUS, "GET /api/photo/{i}/{v}": TOUS,
+    "POST /api/deconnexion": TOUS, "PUT /api/motdepasse": TOUS, "GET /api/moi": TOUS, "PATCH /api/moi": TOUS, "PUT /api/moi/courriel": TOUS, "PUT /api/moi/grimmory": TOUS, "PUT /api/moi/photo": TOUS, "GET /api/photo/{i}/{v}": TOUS,
     # découvrir
     **dict.fromkeys(("GET /api/parcourir", "GET /api/galerie", "GET /api/portrait", "GET /api/logo/{source}/{site}", "GET /api/image", "GET /api/couverture/{livre}",
                      "GET /api/rayon/{ident}", "GET /api/auteur", "GET /api/recherche", "POST /api/fiche", "POST /api/autour", "GET /api/liens", "POST /api/ecarter", "GET /api/compte"), TOUS),
@@ -95,7 +96,7 @@ def _nom(nom, sauf=None):
     nom = " ".join((nom or "")[:400].split())[:40]
     if len(norm(nom)) < 2:
         raise HTTPException(400, "Choisis un nom d'au moins deux lettres.")
-    if (u := par_nom(nom)) and u["id"] != sauf:
+    if (u := par_nom(nom)) and u["id"] != sauf or base.sql("SELECT 1 FROM inscriptions WHERE cle=?", norm(nom)):
         raise HTTPException(409, "Ce nom est déjà pris, choisis-en un autre.")
     return nom
 
@@ -107,16 +108,28 @@ def _verifier_mdp(mdp):
         raise HTTPException(400, "Ce mot de passe est trop long.")
 
 
-def creer(nom, mdp, role="utilisateur", direct=False, adulte=False, limite=0, prefs=None):
+def adresse_valable(a):
+    """Une adresse e-mail, ou rien : elle est facultative."""
+    a = (a or "").strip()
+    if a and (len(a) > 200 or not RE_ADRESSE.fullmatch(a)):
+        raise HTTPException(400, "Cette adresse e-mail n'est pas valable.")
+    return a
+
+
+def sceller(mdp):
+    sel = secrets.token_hex(16)
+    return sel, _hacher(mdp, sel)
+
+
+def creer(nom, mdp, role="utilisateur", direct=False, adulte=False, limite=0, prefs=None, courriel=""):
     nom = _nom(nom)
     _verifier_mdp(mdp)
-    sel = secrets.token_hex(16)
-    return inserer(nom, sel, _hacher(mdp, sel), role, direct, adulte, limite, prefs)
+    return inserer(nom, *sceller(mdp), role, direct, adulte, limite, prefs, courriel)
 
 
-def inserer(nom, sel, hache, role, direct=False, adulte=False, limite=0, prefs=None):
-    return base.executer("INSERT INTO utilisateurs(cree,nom,cle,sel,hash,role,direct,adulte,limite,prefs) VALUES(?,?,?,?,?,?,?,?,?,?)", time.time(), nom, norm(nom), sel, hache,
-                         role if role in NIVEAUX else "utilisateur", int(direct), int(adulte), int(limite), json.dumps(prefs or {}, ensure_ascii=False))
+def inserer(nom, sel, hache, role, direct=False, adulte=False, limite=0, prefs=None, courriel=""):
+    return base.executer("INSERT INTO utilisateurs(cree,nom,cle,sel,hash,role,direct,adulte,limite,prefs,courriel) VALUES(?,?,?,?,?,?,?,?,?,?,?)", time.time(), nom, norm(nom), sel, hache,
+                         role if role in NIVEAUX else "utilisateur", int(direct), int(adulte), int(limite), json.dumps(prefs or {}, ensure_ascii=False), courriel)
 
 
 def poser(i, **k):
@@ -128,9 +141,18 @@ def poser(i, **k):
 def changer_mdp(i, mdp):
     """Un nouveau mot de passe déconnecte tous les appareils."""
     _verifier_mdp(mdp)
-    sel = secrets.token_hex(16)
-    poser(i, sel=sel, hash=_hacher(mdp, sel))
+    sel, h = sceller(mdp)
+    poser(i, sel=sel, hash=h)
     base.executer("DELETE FROM sessions WHERE utilisateur=?", i)
+    base.executer("DELETE FROM invitations WHERE pour=?", i)  # un lien demandé avant ne sert plus
+    retrouve(i)
+
+
+def retrouve(i):
+    """Cette personne n'attend plus de nouveau mot de passe."""
+    with base.ensemble():
+        if str(i) in (o := base.lire("oublis", {})):
+            base.ecrire("oublis", {k: v for k, v in o.items() if k != str(i)})
 
 
 def seul_admin(i):
@@ -218,8 +240,12 @@ def entrer(req, nom, mdp):
     cles = ("ip " + adresse(req), "nom " + norm(nom))
     freiner(cles, (12, 60))
     u = par_nom(nom) if (nom or "").strip() else l[0] if len(l) == 1 else None
-    bon = secrets.compare_digest(_hacher((mdp or "")[:500], u["sel"] if u else "00" * 16), u["hash"] if u else "")
+    attend = None if u else next(iter(base.sql("SELECT sel, hash FROM inscriptions WHERE cle=?", norm(nom))), None)
+    x = u or attend
+    bon = secrets.compare_digest(_hacher((mdp or "")[:500], x["sel"] if x else "00" * 16), x["hash"] if x else "")
     if not bon or not u or not u["actif"]:
+        if bon and attend:
+            raise HTTPException(403, "Ton inscription attend encore l'accord de l'admin.")
         if bon and u:
             raise HTTPException(403, "Ton accès est suspendu.")
         raise HTTPException(403, "Nom ou mot de passe incorrect." if len(l) > 1 else "Mot de passe incorrect.")
@@ -274,13 +300,13 @@ async def connecte(req: Request):
 
 
 # ---------- inviter ----------
-def inviter(par, role="utilisateur", direct=False, adulte=False, limite=0, pour=None):
-    """Un lien à usage unique. `pour` : un compte existant, dont la personne choisira un nouveau mot de passe."""
+def inviter(par, role="utilisateur", direct=False, adulte=False, limite=0, pour=None, duree=None):
+    """Un lien à usage unique. `pour` : un compte existant, dont la personne choisira un nouveau mot de passe. Sans `par`, elle l'a demandé elle-même : le lien donné par l'admin reste bon."""
     j = secrets.token_urlsafe(18)
     base.executer("DELETE FROM invitations WHERE expire<?", time.time() - 7 * JOUR)
     if pour:
-        base.executer("DELETE FROM invitations WHERE pour=?", pour)
-    base.executer("INSERT INTO invitations(jeton,cree,expire,par,role,direct,adulte,limite,pour) VALUES(?,?,?,?,?,?,?,?,?)", _jeton(j), time.time(), time.time() + (2 if pour else 7) * JOUR, par,
+        base.executer("DELETE FROM invitations WHERE pour=?" + ("" if par else " AND par IS NULL"), pour)
+    base.executer("INSERT INTO invitations(jeton,cree,expire,par,role,direct,adulte,limite,pour) VALUES(?,?,?,?,?,?,?,?,?)", _jeton(j), time.time(), time.time() + (duree or (2 if pour else 7) * JOUR), par,
                   role if role in NIVEAUX else "utilisateur", int(direct), int(adulte), int(limite), pour)
     return j
 
@@ -295,9 +321,9 @@ def invitation(req, jeton):
     return dict(l[0])
 
 
-def accepter(req, jeton, nom, mdp):
+def accepter(req, jeton, nom, mdp, courriel=""):
     """Rend le numéro du compte, et s'il existait déjà : son mot de passe vient alors de changer."""
-    v = invitation(req, jeton)
+    v, courriel = invitation(req, jeton), adresse_valable(courriel)
     _verifier_mdp(mdp)
     if not v["pour"]:
         _nom(nom)  # un nom refusé ne doit pas user le lien
@@ -307,4 +333,4 @@ def accepter(req, jeton, nom, mdp):
         if v["pour"]:
             changer_mdp(v["pour"], mdp)
             return v["pour"], True
-        return creer(nom, mdp, v["role"], v["direct"], v["adulte"], v["limite"]), False
+        return creer(nom, mdp, v["role"], v["direct"], v["adulte"], v["limite"], courriel=courriel), False
