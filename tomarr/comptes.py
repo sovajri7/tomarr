@@ -25,12 +25,12 @@ SESSION = 60 * JOUR
 NIVEAUX = {"utilisateur": 1, "moderateur": 2, "admin": 3}
 TOUS, MODERER = 1, 2
 courant = ContextVar("courant", default=None)  # la personne pour qui on répond ; rien quand Tomarr travaille tout seul
-PREFS = {"theme": "sombre", "masquer": False, "ecartes": {}, "lecteurs": {}, "texte": {}, "photo": "", "accueil": [], "langue": "", "livres": "", "soutien": True, "ecran": {}}
+PREFS = {"theme": "sombre", "masquer": False, "ecartes": {}, "lecteurs": {}, "texte": {}, "photo": "", "accueil": [], "langue": "", "livres": "", "soutien": True, "ecran": {}, "public": False, "discrets": {}}
 # l'allure de Tomarr pour chacun : la première valeur est celle d'origine
 ECRAN = {"fond": ("", "rouge", "orange", "or", "vert", "turquoise", "bleu", "violet", "rose"), "taille": ("normale", "petite", "grande"), "sous": ("tout", "titre", "rien"),
-         "depart": ("accueil", "decouvrir", "collection", "liste", "hors", "calendrier", "demandes")}
+         "depart": ("accueil", "decouvrir", "collection", "liste", "hors", "calendrier", "demandes", "communaute")}
 LISTES = {"sans": ("livre", "bd", "comic", "manga", "webtoon", "audio")}  # les catégories qu'il ne veut pas voir
-MENU = ("accueil", "decouvrir", "collection", "liste", "hors", "calendrier", "demandes")
+MENU = ("accueil", "decouvrir", "collection", "liste", "hors", "calendrier", "demandes", "communaute")
 SIGNES = ("planete", "ecran", "manette", "note", "bulle", "foule", "livre", "coeur", "etoile", "cadeau")  # le dessin d'un lien ajouté au menu
 LIENS = 12
 
@@ -44,9 +44,11 @@ DROITS = {
     # demander
     "POST /api/demandes": TOUS, "GET /api/souhaits": TOUS, "DELETE /api/souhaits/{i}": TOUS,
     # lire
-    **dict.fromkeys(("GET /api/bibliotheque", "GET /api/lectures", "GET /api/reprendre", "GET /api/alire", "GET /api/livre/{i}", "GET /api/livre/{i}/pages",
+    **dict.fromkeys(("GET /api/bibliotheque", "GET /api/lectures", "GET /api/reprendre", "GET /api/alire", "GET /api/livre/{i}", "GET /api/livre/{i}/pages", "GET /api/livre/{i}/doubles",
                      "GET /api/livre/{i}/page/{n}", "GET /api/livre/{i}/texte/{k}", "GET /api/livre/{i}/piece/{nom:path}", "GET /api/livre/{i}/son/{k}", "GET /api/livre/{i}/fichier", "PUT /api/livre/{i}/position", "PUT /api/livres/statut", "GET /api/envies", "PUT /api/envie", "GET /api/calendrier", "PUT /api/livre/{i}/note",
                      "POST /api/etageres", "PUT /api/etageres/{i}", "DELETE /api/etageres/{i}", "PUT /api/etageres/{i}/livres"), TOUS),
+    # ce que les autres lisent
+    **dict.fromkeys(("GET /api/communaute", "GET /api/communaute/{i}", "PUT /api/communaute/cacher"), TOUS),
     # ses liseuses
     **dict.fromkeys(("GET /api/liseuses", "POST /api/liseuses", "PATCH /api/liseuses/{i}", "DELETE /api/liseuses/{i}", "GET /api/liseuses/{i}/kobo", "POST /api/liseuses/{i}/cle", "POST /api/liseuses/{i}/envoyer",
                      "POST /api/liseuses/koreader", "GET /api/envois", "DELETE /api/envois/{i}"), TOUS),
