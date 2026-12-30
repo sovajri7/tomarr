@@ -133,9 +133,9 @@ From Tomarr's folder, without losing any setting:
 
 ### Find what to read
 
-On the home page, **What to read?** suggests one book at a time, to suit your mood and the time you have. Further down, **Something else** brings new suggestions without repeating the same ones. A cross removes a book for good.
+On the home page, **What to read?** sorts your books by mood: a thrill, a laugh, an escape, something to learn. Touch a bin, and say how much time you have if you like. Further down, **Something else** brings new suggestions without repeating the same ones. A cross removes a book for good.
 
-The button next to **What to read?** arranges the home page: move sections up or down, hide them, add others.
+Arrange your home page in **Account > My home page**, or at the very bottom of the page: move sections up or down, hide them, add others.
 
 ### Search
 
@@ -200,11 +200,15 @@ Everyone connects their own from **Account > E-readers**.
 
 ### Change the language
 
-**Account > Display > Tomarr's language.** Everyone has their own. It starts with the browser's.
+**Account > Display > Tomarr's language.** French or English, everyone has their own. It starts with the browser's.
+
+**Language of my books**, just below, is for the books you request: French, English, Spanish, German, Italian or Portuguese. It can differ from the household's.
 
 ### Invite people
 
-**Settings > People > Invite someone.** The link works once, for 7 days.
+**Settings > People > Invite.** The link works once, for 7 days.
+
+People can also sign up from the front page. In **Settings > People > Sign-up** you choose: by invitation only, with your approval (the default), or open to anyone.
 
 | Role | What they can do |
 | --- | --- |
@@ -236,7 +240,7 @@ Then change what you like, for everything or for one category. The last ones are
 | Setting | What it's for |
 | --- | --- |
 | **When a version fits** | take it right away, or ask you |
-| **Language** | English otherwise French, the other way round, one language only, or any |
+| **Book language** | yours, out of six, and the one you accept otherwise, only once you agree. Or all of them |
 | **Quality** | light, normal or high, for comics and manga |
 | **Size of a volume** | a maximum and a minimum, to avoid huge or suspicious files |
 | **Minimum seeds** | how many people must share a torrent, 2 to begin with. Below that, Tomarr leaves it alone |
@@ -294,9 +298,9 @@ Each site can be paused, preferred or kept as a last resort. At the bottom of th
 
 Grimmory's most useful settings, without leaving Tomarr: where it looks for details, what it does with new books, the shape of covers, Kobo options and the Komga-compatible catalogue.
 
-### E-readers
+### Emails and e-readers
 
-The account that sends e-mails to Kindles, and the addresses to give to e-readers. With Gmail you need an [app password](https://myaccount.google.com/apppasswords), not your account's own.
+**Connections > Emails** sets the account that sends books to Kindles and links for lost passwords. **E-readers** gives the addresses to copy. With Gmail you need an [app password](https://myaccount.google.com/apppasswords), not your account's own.
 
 ### Connections
 
@@ -351,7 +355,7 @@ tomarr.example.com {
 }
 ```
 
-The proxy must pass on the `X-Forwarded-Proto` header, which these already do. Then enter that address in **Settings > People > Address for invitations**. Don't open qBittorrent or Prowlarr to the Internet, Tomarr doesn't need it.
+The proxy must pass on the `X-Forwarded-Proto` header, which these already do. Then enter that address in **Settings > People > Tomarr address**: invitations and emails use it. Don't open qBittorrent or Prowlarr to the Internet, Tomarr doesn't need it.
 
 ## If something goes wrong
 
@@ -369,7 +373,8 @@ docker logs --tail 50 tomarr
 | A book stays "to file" | Tomarr gives Grimmory 12 minutes to find its details. After that, check that both see the same drop folder and that a library exists for that category |
 | No seed is responding | nobody shares that torrent. Tomarr takes another one after 24 hours |
 | A site asks to prove you are human | `./installer.sh flaresolverr` |
-| Forgotten password | an admin creates a new link in **Settings > People** |
+| Forgotten password | press **Forgot your password?** when logging in. A link goes out by email if your account has an address, otherwise the admin is told and gives you one |
+| The admin lost theirs | `docker exec tomarr python -m tomarr.secours` shows a link that works for one hour |
 | qBittorrent's or Prowlarr's password | qBittorrent's is in `.env`, line `QBITTORRENT_MDP`, with the user `admin`. Prowlarr lets you choose its own when you open it |
 | A port is taken | run `./installer.sh` again, or change the port in `.env` then `docker compose up -d` |
 
