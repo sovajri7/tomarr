@@ -1,8 +1,6 @@
-import { LANGUE, LOC, tr, changerLangue } from "./langue.js";
-import { S, PARLEES, parlee, h, api, annoncer, majuscule, cadre, couleur, icone, fenetre, aller, admin, moi, pastille, demonter, monter, masquer, teinte, oublierEcrans, jours, pluriel, retour } from "./outils.js";
+import { LOC, tr } from "./langue.js";
+import { S, PARLEES, parlee, h, api, annoncer, majuscule, icone, fenetre, aller, moi, pastille, demonter, monter, oublierEcrans, jours, pluriel } from "./outils.js";
 import { oublierRayons } from "./decouvrir.js";
-import { ecarter } from "./cartes.js";
-import { organiser } from "./organiser.js";
 import { oublierBiblio } from "./biblio.js";
 import { gardes, rendre, toutOublier } from "./hors.js";
 
@@ -25,10 +23,10 @@ export function bascule(nom, detail, coche, f) {
 export const porteVers = (signe, nom, detail, f, voyant) => { const dit = h("small", {}, detail), e = h("button", { type: "button", class: "vers", onclick: f }, typeof signe === "string" ? h("i", {}, icone(signe)) : signe, h("span", {}, h("b", {}, nom), dit), icone("droite")); e.dire = (t, c) => { dit.textContent = t; dit.className = c || ""; }; return e; };
 export const groupe = (titre, ...l) => h("section", { class: "groupe-reglages" }, titre && h("h2", {}, titre), h("div", { class: "bloc-reglages" }, l));
 
-/* la langue des livres : celle que l'on veut, puis celle que l'on accepte à défaut */
+/* la langue des éditions cherchées : celle que l'on veut, puis celle que l'on accepte à défaut */
 export function choixLangues(valeur, f) {
   const [une, deux = ""] = valeur === "toutes" ? ["toutes"] : valeur.split("-"), s = (nom, l, v, g) => h("select", { class: "champ", "aria-label": nom, onchange: e => g(e.target.value) }, l.map(([c, n]) => h("option", { value: c, selected: c === v }, n)));
-  return h("span", { class: "paire langues" }, s("Langue des livres", [...PARLEES, ["toutes", "Toutes"]], une, v => f(v === "toutes" ? v : [v, v === deux ? une : deux].filter(Boolean).join("-"))),
+  return h("span", { class: "paire langues" }, s("Langue de recherche", [...PARLEES, ["toutes", "Toutes"]], une, v => f(v === "toutes" ? v : [v, v === deux ? une : deux].filter(Boolean).join("-"))),
     une !== "toutes" && s("À défaut", [["", "rien d'autre"], ...PARLEES.filter(l => l[0] !== une).map(([c, n]) => [c, `sinon ${n.toLowerCase()}`])], deux, v => f([une, v].filter(Boolean).join("-"))));
 }
 export function diteLangue(v) { const [une, deux] = v.split("-"), n = PARLEES.find(l => l[0] === une)?.[1]; return !n ? "Toutes les langues" : deux ? `${n}, sinon ${parlee(deux)}` : `${n} seulement`; }
@@ -104,61 +102,38 @@ function regler(u, fini) {
 export const repondreEntree = async (x, oui) => { await api("inscriptions/" + x.id, "POST", { oui }); annoncer(oui ? `${x.nom} peut entrer` : `${x.nom} n'entrera pas`); };
 export const donnerLien = async u => { const r = await api("invitations", "POST", { pour: u.id }); montrerLien(`Nouveau mot de passe pour ${u.nom}`, "Il marche une seule fois, pendant 2 jours.", lienDe(r), "Voici de quoi choisir un nouveau mot de passe pour Tomarr."); };
 const INSCRIPTIONS = [["ferme", "Sur invitation"], ["accord", "Avec ton accord"], ["ouvert", "Ouverte"]];
-async function vuePersonnes() {
-  if (!admin()) return S.vues.accueil({});
-  const zone = h("div", { class: "etroit" }), j = cadre("personnes", h("div", { class: "page" }, retour("Réglages"), h("div", { class: "titre" }, h("h1", {}, "Personnes"), h("button", { type: "button", class: "bouton", onclick: () => inviter(lire) }, icone("plus"), "Inviter")), zone)); couleur(null);
+export function pagePersonnes(zone, vivant, fini) {
+  const inviteur = h("button", { type: "button", class: "bouton", onclick: () => inviter(lire) }, icone("plus"), "Inviter");
   async function lire() {
     let r; try { r = await api("personnes"); } catch (x) { zone.replaceChildren(h("p", { class: "dit ko" }, majuscule(x.message))); return; }
-    if (j !== S.jeton) return;
+    if (!vivant()) return; fini(r);
     const agir = f => async e => { e.currentTarget.disabled = true; try { await f(); } catch (x) { annoncer(majuscule(x.message), true); } lire(); };
     zone.replaceChildren(...(r.attente.length ? [groupe("Voudraient entrer", r.attente.map(x => h("div", { class: "ligne-reglage" }, h("span", {}, h("b", { translate: "no" }, x.nom), h("small", {}, [jours(x.cree), x.courriel].filter(Boolean).join(", "))), h("button", { type: "button", class: "bouton", onclick: agir(() => repondreEntree(x, true)) }, "Accepter"), h("button", { type: "button", class: "bouton doux", onclick: agir(() => repondreEntree(x, false)) }, "Refuser"))))] : []),
       ...(r.oublis.length ? [groupe("Mot de passe oublié", r.oublis.map(x => h("div", { class: "ligne-reglage" }, h("span", {}, h("b", { translate: "no" }, x.nom), h("small", {}, `Demandé ${jours(x.quand)}`)), h("button", { type: "button", class: "bouton", onclick: agir(() => donnerLien(x)) }, "Donner un lien"), h("button", { type: "button", class: "rond", title: "Ignorer", "aria-label": `Ignorer ${x.nom}`, onclick: agir(() => api("oublis/" + x.id, "DELETE")) }, icone("croix")))))] : []),
       groupe(null, r.personnes.map(u => h("button", { type: "button", class: "vers" + (u.actif ? "" : " eteint"), onclick: () => regler(u, lire) }, pastille(u.nom), h("span", {}, h("b", {}, u.nom), h("small", {}, [ROLES[u.role][0], !u.actif ? "suspendu" : u.role === "utilisateur" && u.direct ? "demandes acceptées d'office" : u.role === "utilisateur" && u.limite ? `${u.limite} demandes par semaine` : null, u.id === moi().id ? "toi" : u.vu ? "vu " + jours(u.vu) : null].filter(Boolean).join(", "))), icone("droite")))),
       ...(r.invitations.length ? [groupe("Invitations en attente", r.invitations.map(v => h("div", { class: "ligne-reglage" }, h("span", {}, h("b", {}, ROLES[v.role][0]), h("small", {}, `Créée ${jours(v.cree)}, valable jusqu'au ${new Date(v.expire * 1000).toLocaleDateString(LOC, { day: "numeric", month: "long" })}`)), h("button", { type: "button", class: "bouton doux", onclick: async () => { try { await api("invitations/" + v.id, "DELETE"); lire(); } catch (x) { annoncer(majuscule(x.message), true); } } }, "Annuler"))))] : []),
       r.personnes.length < 2 && !r.invitations.length ? h("p", { class: "dit apres" }, "Invite un ami : il reçoit un lien, choisit son nom, et c'est prêt.") : "",
-      groupe("Inscription", h("div", { class: "bascule haute" }, h("span", {}, "Créer un compte soi-même", h("small", {}, { ferme: "Personne n'entre sans un lien de toi.", accord: "Tu dis oui ou non à chacun.", ouvert: "Toute personne qui connaît l'adresse peut entrer." }[r.inscription])), segments("Inscription", INSCRIPTIONS, r.inscription, async v => { try { await api("reglages", "PUT", { inscription: v }); } catch (y) { annoncer(majuscule(y.message), true); } lire(); }))),
-      groupe("Adresse de Tomarr", h("form", { class: "ligne-reglage", onsubmit: async e => { e.preventDefault(); try { const x = await api("reglages", "PUT", { adresse: e.target.elements[0].value }); e.target.elements[0].value = x.adresse; annoncer("Enregistré"); } catch (y) { annoncer(majuscule(y.message), true); } } }, h("input", { class: "champ", value: r.adresse || "", placeholder: location.origin, "aria-label": "Adresse publique de Tomarr", inputmode: "url", autocomplete: "off" }), h("button", { class: "bouton doux" }, "Enregistrer"))));
+      groupe("Inscription", h("div", { class: "bascule haute" }, h("span", {}, "Créer un compte soi-même", h("small", {}, { ferme: "Personne n'entre sans un lien de toi.", accord: "Tu dis oui ou non à chacun.", ouvert: "Toute personne qui connaît l'adresse peut entrer." }[r.inscription])), segments("Inscription", INSCRIPTIONS, r.inscription, async v => { try { await api("reglages", "PUT", { inscription: v }); } catch (y) { annoncer(majuscule(y.message), true); } lire(); }))));
   }
-  lire();
+  lire(); return inviteur;
 }
 
 /* ---------- mon compte ---------- */
-export function changerTeinte(v) { teinte(v); api("moi", "PATCH", { theme: v }).catch(x => annoncer(majuscule(x.message), true)); }
-function revoir(l, fini) {  /* changer d'avis sur un titre écarté */
-  const d = fenetre("Ce que tu as écarté");
-  d.append(h("header", {}, h("h2", {}, "Ce que tu as écarté")), h("ul", { class: "corps sites" }, l.map(x => { const [sorte, famille] = x.cle.split("|"), e = h("li", { class: "site" }, h("div", {}, h("h3", { translate: "no" }, x.nom), h("p", { class: "dit" }, sorte === "serie" ? "Série laissée incomplète" : "N'est plus proposé")), h("button", { type: "button", class: "bouton doux", onclick: async () => { try { await ecarter(sorte, famille === "dessin" ? "manga" : famille, x.nom, false); e.remove(); oublierRayons(); oublierEcrans(); oublierBiblio(); fini(); } catch (y) { annoncer(majuscule(y.message), true); } } }, "Remettre")); return e; })), h("footer", {}, h("button", { type: "button", class: "bouton doux", onclick: () => d.close() }, "Fermer")));
-  d.showModal();
-}
 /* se déconnecter efface les livres gardés ici : on le dit avant */
 function partir(f) {
   if (!gardes().length) return f(); const d = fenetre("Se déconnecter", { class: "etroite" });
   d.append(h("header", {}, h("h2", {}, "Se déconnecter")), h("div", { class: "corps" }, h("p", {}, gardes().length > 1 ? `Les ${gardes().length} livres téléchargés seront effacés de cet appareil.` : "Le livre téléchargé sera effacé de cet appareil.")), h("footer", {}, h("button", { type: "button", class: "bouton", onclick: () => { d.close(); f(); } }, "Se déconnecter"), h("button", { type: "button", class: "bouton doux", onclick: () => d.close() }, "Annuler")));
   d.showModal();
 }
-async function vueCompte() {
-  const u = moi(), zone = h("div", { class: "etroit" }, h("p", { class: "dit" }, "Lecture…"));
-  const [cadreur, choix, role] = portrait(u, () => aller({ vue: "compte" }, true));
-  const j = cadre("compte", h("div", { class: "page" }, h("div", { class: "titre moi" }, cadreur, choix, h("div", {}, h("h1", { translate: "no" }, u.nom), role)), zone)); couleur(null);
-  async function lire() {
-    let r; try { r = await api("moi"); } catch (x) { zone.replaceChildren(h("p", { class: "dit ko" }, majuscule(x.message))); return; }
-    if (j !== S.jeton) return;
-    zone.replaceChildren(...[
-      r.niveau >= 3 && groupe("La maison", porteVers("reglages", "Réglages", "Téléchargements, sources, connexions", () => aller({ vue: "reglages" })), porteVers("personnes", "Personnes", "Inscriptions, invitations, rôles", () => aller({ vue: "personnes" }))),
-      groupe("À l'écran", h("div", { class: "bascule" }, h("span", {}, "Teinte"), segments("Teinte", [["sombre", "Sombre"], ["clair", "Claire"], ["auto", "Auto"]], r.theme, changerTeinte)),
-        h("div", { class: "bascule" }, h("span", {}, "Langue de Tomarr"), h("span", { translate: "no" }, segments("Langue", [["fr", "Français"], ["en", "English"]], LANGUE, async v => { try { await api("moi", "PATCH", { langue: v }); changerLangue(v); } catch (x) { annoncer(majuscule(x.message), true); } }))),
-        h("label", { class: "bascule" }, h("span", {}, "Langue de mes livres", h("small", {}, "Pour ce que je demande.")), h("select", { class: "champ mince", onchange: async e => { try { await api("moi", "PATCH", { livres: e.target.value }); await S.relireEtat(); oublierEcrans(); } catch (x) { annoncer(majuscule(x.message), true); } } }, [["", `Comme la maison : ${parlee(r.maison)}`], ...PARLEES].map(([v, n]) => h("option", { value: v, selected: v === r.livres }, n)))),
-        porteVers("ajuster", "Mon accueil", "Ses sections et leur ordre", organiser),
-        bascule("Le mot de soutien", "Tout en bas de l'accueil.", r.soutien, async v => { await api("moi", "PATCH", { soutien: v }); S.etat.soutien = v; oublierEcrans(); }),
-        bascule("Cacher ce que j'ai", "Dans Découvrir seulement.", r.masquer, async v => { await api("moi", "PATCH", { masquer: v }); masquer(v); }),
-        r.niveau >= 3 && bascule("Contenu pour adultes", null, r.adulte, async v => { await api("moi", "PATCH", { adulte: v }); oublierRayons(); oublierEcrans(); }),
-        r.ecartes.length > 0 && porteVers("oeil", "Ce que tu as écarté", pluriel(r.ecartes.length, "titre"), () => revoir(r.ecartes, lire))),
-      groupe("Lire ailleurs", porteVers("telecharger", "Téléchargements", gardes().length ? `${pluriel(gardes().length, "livre")} sur cet appareil` : "À lire même sans réseau", () => aller({ vue: "hors" })), porteVers("liseuse", "Liseuses", "Kindle, Kobo, PocketBook, applications", () => aller({ vue: "liseuses" }))),
-      groupe("Mon compte", porteVers("personne", "Nom", r.nom, () => { const [n, l] = champ("Ton prénom ou un pseudo", r.nom, { large: true, maxlength: "40", autocomplete: "username" }); formulaire("Changer de nom", null, [l], async () => { await api("moi", "PATCH", { nom: n.value }); await S.relireEtat(); demonter(); monter(); aller({ vue: "compte" }, true); return "Nom changé"; }, "Enregistrer"); }),
-        porteVers("courriel", "Adresse e-mail", r.courriel || "Si tu perds ton mot de passe", () => { const [a, la] = champ("Adresse e-mail", r.courriel, { type: "email", large: true, autocomplete: "email" }), [m, lm] = champ("Mot de passe actuel", "", { type: "password", large: true, autocomplete: "current-password" }); formulaire("Adresse e-mail", "Un lien y partira si tu perds ton mot de passe.", [la, lm], async () => { await api("moi/courriel", "PUT", { adresse: a.value, mdp: m.value }); lire(); return a.value.trim() ? "Adresse enregistrée" : "Adresse retirée"; }, "Enregistrer"); }),
-        porteVers("cle", "Mot de passe", r.appareils > 1 ? `Connecté sur ${r.appareils} appareils` : "Le changer", () => { const [a, la] = champ("Mot de passe actuel", "", { type: "password", autocomplete: "current-password" }), [n, ln] = champ("Nouveau mot de passe", "", { type: "password", autocomplete: "new-password", minlength: "8" }); let aussi = true; formulaire("Changer de mot de passe", "Tes autres appareils devront se reconnecter.", [la, ln, h("div", { class: "large" }, bascule("Déconnecter aussi mes liseuses", "Utile si quelqu'un a vu ton mot de passe.", true, v => { aussi = v; }))], async () => { await api("motdepasse", "PUT", { ancien: a.value, nouveau: n.value, liseuses_aussi: aussi }); lire(); return "Mot de passe changé"; }, "Changer"); }),
-        porteVers("livre", "Mes lectures", r.relie ? `Gardées aussi dans Grimmory, compte ${r.grimmory}` : "Gardées dans Tomarr", () => { const [n, l] = champ("Utilisateur Grimmory", r.grimmory || "", { autocomplete: "off" }), [m, lm] = champ("Mot de passe", "", { type: "password", autocomplete: "new-password" }); formulaire("Mes lectures", "Relie ton compte Grimmory pour retrouver ce que tu y lis.", [l, lm], async () => { await api("moi/grimmory", "PUT", { nom: n.value, mdp: m.value }); await S.relireEtat(); oublierBiblio(); oublierEcrans(); lire(); return n.value.trim() ? "Compte relié" : "Compte détaché"; }, "Relier"); }),
-        porteVers("sortir", "Se déconnecter", "Sur cet appareil", () => partir(async () => { await rendre().catch(() => {}); try { await api("deconnexion", "POST"); } catch { /* la session était déjà fermée */ } await toutOublier(); history.replaceState(null, "", "/"); oublierRayons(); oublierBiblio(); S.demarrer(); })))].filter(Boolean));
-  }
-  lire();
+export function pageMoi(zone, r, relire) {
+  const [cadreur, choix, role] = portrait(moi(), relire);
+  const nom = () => { const [n, l] = champ("Ton prénom ou un pseudo", r.nom, { large: true, maxlength: "40", autocomplete: "username" }); formulaire("Changer de nom", null, [l], async () => { await api("moi", "PATCH", { nom: n.value }); await S.relireEtat(); demonter(); monter(); relire(); return "Nom changé"; }, "Enregistrer"); };
+  const adresse = () => { const [a, la] = champ("Adresse e-mail", r.courriel, { type: "email", large: true, autocomplete: "email" }), [m, lm] = champ("Mot de passe actuel", "", { type: "password", large: true, autocomplete: "current-password" }); formulaire("Adresse e-mail", "Un lien y partira si tu perds ton mot de passe.", [la, lm], async () => { await api("moi/courriel", "PUT", { adresse: a.value, mdp: m.value }); relire(); return a.value.trim() ? "Adresse enregistrée" : "Adresse retirée"; }, "Enregistrer"); };
+  const passe = () => { const [a, la] = champ("Mot de passe actuel", "", { type: "password", autocomplete: "current-password" }), [n, ln] = champ("Nouveau mot de passe", "", { type: "password", autocomplete: "new-password", minlength: "8" }); let aussi = true; formulaire("Changer de mot de passe", "Tes autres appareils devront se reconnecter.", [la, ln, h("div", { class: "large" }, bascule("Déconnecter aussi mes liseuses", "Utile si quelqu'un a vu ton mot de passe.", true, v => { aussi = v; }))], async () => { await api("motdepasse", "PUT", { ancien: a.value, nouveau: n.value, liseuses_aussi: aussi }); relire(); return "Mot de passe changé"; }, "Changer"); };
+  const relier = () => { const [n, l] = champ("Utilisateur Grimmory", r.grimmory || "", { autocomplete: "off" }), [m, lm] = champ("Mot de passe", "", { type: "password", autocomplete: "new-password" }); formulaire("Mes lectures", "Relie ton compte Grimmory pour retrouver ce que tu y lis.", [l, lm], async () => { await api("moi/grimmory", "PUT", { nom: n.value, mdp: m.value }); await S.relireEtat(); oublierBiblio(); oublierEcrans(); relire(); return n.value.trim() ? "Compte relié" : "Compte détaché"; }, "Relier"); };
+  const sortir = () => partir(async () => { await rendre().catch(() => {}); try { await api("deconnexion", "POST"); } catch { /* la session était déjà fermée */ } await toutOublier(); history.replaceState(null, "", "/"); oublierRayons(); oublierBiblio(); S.demarrer(); });
+  zone.append(h("div", { class: "titre moi" }, cadreur, choix, h("div", {}, h("h2", { class: "partie-nom", translate: "no" }, r.nom), role)),
+    groupe(null, porteVers("personne", "Nom", r.nom, nom), porteVers("courriel", "Adresse e-mail", r.courriel || "Si tu perds ton mot de passe", adresse), porteVers("cle", "Mot de passe", r.appareils > 1 ? `Connecté sur ${r.appareils} appareils` : "Le changer", passe),
+      porteVers("livre", "Mes lectures", r.relie ? `Gardées aussi dans Grimmory, compte ${r.grimmory}` : "Gardées dans Tomarr", relier)),
+    groupe(null, porteVers("telecharger", "Livres sur cet appareil", gardes().length ? pluriel(gardes().length, "livre") : "À lire même sans réseau", () => aller({ vue: "hors" })), porteVers("sortir", "Se déconnecter", "Sur cet appareil", sortir)));
 }
-Object.assign(S.vues, { compte: vueCompte, personnes: vuePersonnes });
