@@ -172,6 +172,14 @@ def acquis(o, attendre=False):
     return avoir.eus(o, attendre=attendre) | deposes(o)
 
 
+def a_prendre(o, a, nums, montres=()):
+    """Les tomes qui manquent d'après la liste connue, et ceux que l'écran montrait au moment du clic : cette liste a pu vieillir."""
+    m = avoir.manquants(o, a, sorted({*nums, *montres}))
+    if avoir.reperer(o) or m == [] and bibliotheque.edition(avoir.noms_de(o)):
+        return []
+    return sorted({*(m or []), *(n for n in avoir.utiles({*nums, *a, *montres}, None, a) if n in montres and n not in a)})
+
+
 # ---------- création ----------
 def creer(o, choix="tout", numeros=(), suivre=False, priorite=None):
     """Ajoute à la demande de la même série s'il y en a une. Deux ajouts rapprochés passent l'un après l'autre : jamais de doublon."""
@@ -192,12 +200,14 @@ def _creer(o, choix, numeros, suivre, priorite):
         if d["pret"]:
             nums = [t["numero"] for t in d["tomes"]]
             a = acquis(d["oeuvre"])
-            plus = avoir.manquants(d["oeuvre"], a, nums) or [] if choix == "tout" and nums else [None] if choix == "tout" and not o["est_serie"] else list(numeros)
+            plus = [None] if choix == "tout" and not o["est_serie"] else a_prendre(d["oeuvre"], a, nums, numeros) if choix == "tout" and (nums or numeros) else list(numeros)
             k["voulus"] = sorted({*d["voulus"], *plus}, key=lambda n: (n is None, n or 0))
         elif choix == "liste" and d["choix"] == "liste":
             k["voulus"] = sorted({*d["voulus"], *numeros})
         else:
             k["choix"] = "tout" if "tout" in (choix, d["choix"]) else choix
+            if numeros:
+                k["voulus"] = sorted({*d["voulus"], *numeros})
         maj(d["id"], **k)
         toucher(d["id"])
         i = d["id"]
@@ -216,7 +226,7 @@ def _alleger(d):
         return
     if o["est_serie"]:
         a = acquis(o, True)
-        m = avoir.manquants(o, a, [t["numero"] for t in d["tomes"]]) if d["choix"] == "tout" and d["tomes"] else None
+        m = a_prendre(o, a, [t["numero"] for t in d["tomes"]], d["voulus"]) if d["choix"] == "tout" and d["tomes"] else None
         reste = [n for n in d["voulus"] if n not in a and (m is None or n in m or n > max((t["numero"] for t in d["tomes"]), default=0))]
     else:
         bibliotheque.index(attendre=True)
@@ -720,7 +730,7 @@ async def _preparer(d):
     k = {"oeuvre": neuf, "tomes": tomes, "fiche": t, "pret": True, "connu": max([d["connu"], *nums])}
     if not d["pret"]:
         if d["choix"] == "tout":
-            k["voulus"] = avoir.manquants(neuf, a, nums) or []
+            k["voulus"] = a_prendre(neuf, a, nums, d["voulus"]) if nums or d["voulus"] else []
         elif d["choix"] == "futurs":
             k["voulus"] = []
         if not nums:  # catalogue muet (souvent un webtoon) : on part de ce que tu as déjà
