@@ -1,4 +1,4 @@
-import { S, h, api, annoncer, majuscule, icone, fenetre, oublierEcrans } from "./outils.js";
+import { S, h, api, annoncer, majuscule, icone, oublierEcrans } from "./outils.js";
 
 /* ---------- ranger son accueil : l'ordre, ce que l'on cache, ce que l'on ajoute. Chaque geste est enregistré aussitôt, et la page suit derrière ---------- */
 export function rangement(enHaut) {
@@ -29,9 +29,4 @@ export function rangement(enHaut) {
     ajout.replaceChildren(...(lots.size ? [h("h3", { class: "grand-titre" }, "Ajouter")] : []), ...[...lots].map(([g, m]) => h("div", {}, h("h4", {}, g), h("div", { class: "puces" }, m.map(x => h("button", { type: "button", onclick: () => { l.unshift({ ...x, vu: true }); autres = autres.filter(y => y !== x); peindre(); noter(); enHaut(); annoncer(`${x.nom} est en haut de ton accueil`); } }, icone(x.icone), x.nom))))));
   }
   return { liste, ajout, garder, lire: async () => recevoir(await api("accueil/plan")) };
-}
-export async function organiser() {
-  const d = fenetre("Mon accueil", { class: "etroite haute organiser" }), x = rangement(() => corps.scrollTo({ top: 0, behavior: "smooth" })), corps = h("div", { class: "corps" }, x.liste, x.ajout);
-  d.append(h("header", {}, h("h2", {}, "Mon accueil")), corps, h("footer", {}, h("button", { type: "button", class: "bouton", onclick: () => d.close() }, "Terminé"), h("button", { type: "button", class: "lien", onclick: () => x.garder(null) }, "Remettre comme au début")));
-  try { await x.lire(); d.showModal(); } catch (y) { d.remove(); annoncer(majuscule(y.message), true); }
 }
