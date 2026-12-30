@@ -92,21 +92,21 @@ function dates(x) {
 /* les séries à compléter : oui les demande, non les laisse ainsi pour de bon */
 function manque(x) {
   const n = h("span", { class: "nombre" }), { e, p } = section(x, { classe: "rangee a-completer", outils: [n], vers: () => { sessionStorage.setItem("tomarr-biblio-filtre", "manque"); oublierEcrans(); aller({ vue: "collection" }); } });
-  let total = 0; const compter = l => { total = l; n.textContent = l; e.hidden = !l; };
+  let total = 0, geste = 0; const compter = l => { total = l; n.textContent = l; e.hidden = !l; };
   function carte(s) {
     const c = h("div", { class: "livre a-prendre", "data-g": s.genre }), partir = () => { c.remove(); compter(total - 1); };
     const oui = h("button", { type: "button", class: "bouton doux", onclick: async () => {
       oui.disabled = true;
-      try { await api("demandes", "POST", { oeuvre: s.oeuvre, choix: "tout", numeros: [], suivre: !!s.demande?.suivre, priorite: s.demande?.priorite ?? 1, suivre_auteurs: [] }); partir(); lireCollection(true).catch(() => {}); annoncer(`${s.nom} : ${tirages(s.manque)} demandé${s.manque.length > 1 ? "s" : ""}`); S.vues.accueil.rafraichir(); } catch (y) { annoncer(majuscule(y.message), true); oui.disabled = false; }
+      try { await api("demandes", "POST", { oeuvre: s.oeuvre, choix: "tout", numeros: s.manque, suivre: !!s.demande?.suivre, priorite: s.demande?.priorite ?? 1, suivre_auteurs: [] }); geste = performance.now(); partir(); lireCollection(true).catch(() => {}); annoncer(`${s.nom} : ${tirages(s.manque)} demandé${s.manque.length > 1 ? "s" : ""}`); S.vues.accueil.rafraichir(); } catch (y) { annoncer(majuscule(y.message), true); oui.disabled = false; }
     } }, "Demander");
     const non = h("button", { type: "button", class: "rond", title: "Laisser cette série ainsi", "aria-label": `Laisser ${s.nom} ainsi`, onclick: async () => {
-      const suivante = c.nextSibling; partir();
-      try { await ecarter("serie", s.genre, s.nom); lireCollection(true).catch(() => {}); annoncer(`${s.nom} reste comme elle est`, false, ["Annuler", async () => { await ecarter("serie", s.genre, s.nom, false); lireCollection(true).catch(() => {}); p.insertBefore(c, suivante?.isConnected ? suivante : null); compter(total + 1); }]); } catch (y) { annoncer(majuscule(y.message), true); }
+      const suivante = c.nextSibling; geste = Infinity; partir();
+      try { await ecarter("serie", s.genre, s.nom).finally(() => { geste = performance.now(); }); lireCollection(true).catch(() => {}); annoncer(`${s.nom} reste comme elle est`, false, ["Annuler", async () => { await ecarter("serie", s.genre, s.nom, false); lireCollection(true).catch(() => {}); p.insertBefore(c, suivante?.isConnected ? suivante : null); compter(total + 1); }]); } catch (y) { annoncer(majuscule(y.message), true); }
     } }, icone("croix"));
     c.append(h("button", { type: "button", class: "ouvrir", onclick: () => ouvrirSerie({ ...s, livres: [1] }) }, h("span", { class: "dos" }, image(s.image, s.nom, false, "petite", s.auteur), h("span", { class: "obi partie" }, s.manque.length > 1 ? `Manque ${s.manque.length} tomes` : `Manque ${tirages(s.manque)}`)), h("span", { class: "nom" }, s.nom), h("span", { class: "qui" }, tirages(s.manque))), h("div", { class: "choisir" }, oui, non));
     return c;
   }
-  e.maj = siNeuf(r => { derouler(p, r.series, carte); compter(r.total); }); return e;
+  const montrer = siNeuf(r => { derouler(p, r.series, carte); compter(r.total); }); e.maj = (r, quand) => { if (!quand || quand > geste) montrer(r); }; return e;  // une réponse partie avant ton clic ne le connaît pas
 }
 /* ce qui attend une réponse ; pour un ami, où en sont les siennes */
 function suivi(x) {
@@ -126,8 +126,11 @@ function suivi(x) {
 function enApprochant(e, f) { const g = new IntersectionObserver(v => { if (v.some(x => x.isIntersecting)) { g.disconnect(); e.la = true; f(); } }, { rootMargin: "350px 0px" }); g.observe(e); }
 /* une liste des catalogues, sans fin. Ce que tu as au complet n'y est pas */
 function etaler(p, ident, l1, raison, bout) {
-  const vus = new Set(), poser = q => q.oeuvres.filter(o => (raison || !o.complet) && voulue(o) && !vus.has(o.id) && vus.add(o.id)).map(o => livre({ ...o }, null, true)), l = poser(l1); let suite = l1.suite;
-  p.suite?.(); if (l.length) sansFin(p, async k => { if (!suite) return null; const q = await api(`rayon/${ident}?page=${k + 1}`); suite = q.suite; return poser(q); }, bout);
+  const vus = new Set(), poser = q => q.oeuvres.filter(o => (raison || !o.complet) && voulue(o) && !vus.has(o.id) && vus.add(o.id)).map(o => livre({ ...o }, null, true)), l = poser(l1); let suite = l1.suite, page = 1, avance = null, moi_;
+  const lire = () => { const x = avance || api(`rayon/${ident}?page=${page + 1}`); avance = null; return x; }, tot = () => { if (suite && !avance && p.sienne === moi_) { avance = lire(); avance.catch(() => {}); } };
+  p.suite?.(); if (!l.length) return l;
+  moi_ = sansFin(p, async () => { if (!suite) return null; const q = await lire(); page++; suite = q.suite; tot(); return poser(q); }, bout);
+  p.addEventListener("scroll", tot, { passive: true, once: true });  // dès qu'on feuillette, la suite se prépare
   return l;
 }
 function choisis(x) {
