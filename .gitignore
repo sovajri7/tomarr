@@ -1,0 +1,21 @@
+# ce qui est à toi ne part jamais dans le dépôt
+.env
+.env.*
+!.env.example
+donnees/
+sauvegardes/
+compose.dossiers.yml
+config/
+*.db
+*.db-*
+*.sqlite*
+*.pem
+*.key
+*.log
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.venv/
+*.jar
+.DS_Store
