@@ -2,19 +2,34 @@
 import math
 import time
 
-from . import base, bibliotheque, sources
+from . import base, bibliotheque, homonymie, sources
 from .texte import DESSINES, cle_serie
 
 _memo = {"cle": None, "connues": {}}
 
 
+def nom_a_part(o):
+    """Le nom d'une série quand une autre le porte déjà : « Player (2020) »."""
+    q = o.get("annee") or next(iter(o.get("auteurs") or []), None)
+    return f"{o['serie']} ({q})" if o.get("serie") and q else None
+
+
 def noms_de(o):
     l = [o.get("serie") or o.get("titre"), *(o.get("alias") or [])]
-    return [n for n in dict.fromkeys([*l, *(sources.RE_ORIGINALE.sub("", n) for n in l if n)]) if n and cle_serie(n)]
+    return [n for n in dict.fromkeys([*l, *(sources.RE_ORIGINALE.sub("", n) for n in l if n), nom_a_part(o)]) if n and cle_serie(n)]
+
+
+def eus(o, genre=None, attendre=False):
+    """Les tomes que tu as de cette œuvre-là, et pas d'une autre du même nom."""
+    return bibliotheque.tomes_possedes(noms_de(o), genre or o["genre"], attendre, o)
 
 
 def famille(genre):
     return "audio" if genre == "audio" else "dessin" if genre in DESSINES else "texte"
+
+
+def _qui(o):
+    return {k: o.get(k) for k in ("id", "genre", "auteurs")}
 
 
 def _connues():
@@ -28,14 +43,14 @@ def _connues():
             f = l["cle"].split(" ", 2)[1]
             if v.get("tomes"):
                 for n in [v["nom"], *noms_de(v["oeuvre"])]:
-                    r[(f, cle_serie(n))] = (v["tomes"], v["oeuvre"].get("total") if v["oeuvre"].get("etat") == "Terminée" else None)
+                    r.setdefault((f, cle_serie(n)), []).insert(0, (v["tomes"], v["oeuvre"].get("total") if v["oeuvre"].get("etat") == "Terminée" else None, _qui(v["oeuvre"])))
         jour = time.strftime("%Y-%m-%d")
         for d in demandes.partagees():
             o = d["oeuvre"]
             if d["tomes"] and o["genre"] != "audio":
                 t = [x["numero"] for x in d["tomes"] if (x.get("date") or "") <= jour]
                 for n in noms_de(o):
-                    r[(famille(o["genre"]), cle_serie(n))] = (t, o.get("total") if o.get("etat") == "Terminée" else None)
+                    r.setdefault((famille(o["genre"]), cle_serie(n)), []).insert(0, (t, o.get("total") if o.get("etat") == "Terminée" else None, _qui(o)))
         _memo.update(cle=cle, connues=r)
     return _memo["connues"]
 
@@ -46,8 +61,8 @@ def oublier():
 
 def reperer(o):
     """La décision que tu as prise toi-même sur cette œuvre : True « j'ai tout », False « il m'en manque », ou None."""
-    d = base.lire("complets", {})
-    return next((d[c] for c in cles_choix(o) if c in d), None)
+    d, qui = base.lire("complets", {}), base.lire("complets_qui", {})
+    return next((d[c] for c in cles_choix(o) if c in d and not homonymie.autres(o, qui.get(c) or {}, [c.split(":", 1)[-1]])), None)
 
 
 def cles_choix(o):
@@ -70,7 +85,7 @@ def manquants(o, eus, tomes=None):
     if choix:
         return []
     f = famille(o["genre"])
-    connu = next((_connues()[k] for n in noms if (k := (f, cle_serie(n))) in _connues()), None)
+    connu = next((x for n in noms for x in _connues().get((f, cle_serie(n)), ()) if not homonymie.autres(o, x[2], [n])), None)
     total = (o.get("total") if o.get("etat") == "Terminée" else None) or (connu[1] if connu else None)
     t = utiles(tomes or (connu[0] if connu else None) or (range(1, total + 1) if total else []), total, eus)
     if not t:
@@ -90,15 +105,16 @@ def marquer(o):
     if o["genre"] == "audio" and not o["est_serie"]:  # le numéro d'un livre audio dans sa série manque souvent : son titre suffit
         o["possede"], o["depose"] = bibliotheque.possede(o["titre"], o["auteurs"], "audio"), bool(depot)
     elif o["est_serie"]:
-        eus = bibliotheque.tomes_possedes(noms_de(o), o["genre"])
-        o["possede"], o["depose"] = len(eus), len(depot - eus - {None})
-        m = manquants(o, eus | depot) if eus or depot or reperer(o) else None
+        a = eus(o)
+        o["chapitres"] = bool(a) and bibliotheque.en_chapitres(o)
+        o["possede"], o["depose"] = len(a), len(depot - a - {None})
+        m = manquants(o, a | depot) if a or depot or reperer(o) else None
         o["complet"] = m == [] and reperer(o) is not False
-        if m and eus:
+        if m and a:
             o["reste"] = len(m)
         return o
     elif o["serie"] and o["numero"] is not None:
-        o["possede"], o["depose"] = o["numero"] in bibliotheque.tomes_possedes(noms_de(o), o["genre"]), o["numero"] in depot
+        o["possede"], o["depose"] = o["numero"] in eus(o), o["numero"] in depot
     else:
         o["possede"], o["depose"] = bibliotheque.possede(o["titre"], o["auteurs"], o["genre"]), bool(depot)
     choix = reperer(o)
