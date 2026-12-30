@@ -97,6 +97,10 @@ function planches({ d, scene, outils, bas, m, quand, fins, barres, boite, fin, i
   const largeur = () => { const l = (mode === "defile" ? Math.min(innerWidth, 1000) : cadrage === "largeur" ? innerWidth / (double() ? 2 : 1) : double() ? innerWidth / 2 : Math.min(innerWidth, innerHeight)) * Math.min(devicePixelRatio || 1, 2.5); return [800, 1200, 1600, 2400].find(x => x >= l * .92) || 2400; };
   const adresse = k => adresseHors(d.id, `/api/livre/${d.id}/page/${k}?l=${largeur()}&v=${d.v}`);
   const pretes = new Map();
+  /* quelles pages se font face : le serveur l'a lu dans les marges. Tant qu'il ne l'a pas dit, elles vont par deux après la couverture */
+  let paires = d.doubles ? new Set(d.doubles) : null, cherche = null;
+  const lier = () => cherche ||= paires || d.genre !== "page" || S.hors ? Promise.resolve() : api(`livre/${d.id}/doubles`).then(r => { if (!r.doubles) return; paires = new Set(r.doubles); if (boite.isConnected && tour && double() && mode !== "defile" && (paires.has(p - 1) || paires.has(p) !== vues.length > 1)) montrer(p); }).catch(() => {});
+  const debut = k => double() && paires?.has(k - 1) ? k - 1 : k, seule = k => k < 2 || k >= n || !!paires && !paires.has(k);
   function charger(k) {
     if (k < 1 || k > n) return Promise.resolve(null);
     if (!pretes.has(k)) pretes.set(k, new Promise(ok => { const i = new Image(); i.decoding = "async"; i.alt = `Page ${k}`; i.draggable = false; i.onload = () => ok({ i, large: i.naturalWidth > i.naturalHeight * 1.05 }); i.onerror = () => { pretes.delete(k); ok({ i: h("div", { class: "abimee" }, h("p", {}, `La page ${k} ne s'ouvre pas.`), h("button", { type: "button", class: "bouton doux", onclick: () => montrer(p) }, "Réessayer")), ko: true }); }; i.src = adresse(k); }));
@@ -106,8 +110,8 @@ function planches({ d, scene, outils, bas, m, quand, fins, barres, boite, fin, i
   bas.append(barre, dit);
   const retenir = () => { const der = vues[vues.length - 1]; dit.textContent = vues.length > 1 ? `Pages ${vues[0]} et ${der} sur ${n}` : `Page ${p} sur ${n}`; barre.value = String(p - 1); m.poser({ page: p }, 100 * der / n); };
   async function montrer(k) {
-    k = Math.max(1, Math.min(n, k)); if (mode === "defile") return defiler(k);
-    const t = ++tour, attend = setTimeout(() => { if (t === tour) rond.hidden = false; }, 260), a = await charger(k), b = double() && k > 1 && k < n && !a.large ? await charger(k + 1) : null;
+    k = Math.max(1, Math.min(n, k)); if (mode === "defile") return defiler(k); if (double()) lier(); k = debut(k);
+    const t = ++tour, attend = setTimeout(() => { if (t === tour) rond.hidden = false; }, 260), a = await charger(k), b = double() && !seule(k) && !a.large ? await charger(k + 1) : null;
     clearTimeout(attend); if (t !== tour || !boite.isConnected) return; rond.hidden = true;
     p = k; vues = b && !b.large && !b.ko ? [k, k + 1] : [k]; const l = vues.length > 1 ? [a.i, b.i] : [a.i]; if (inverse()) l.reverse();
     feuille.className = "feuille " + cadrage + (l.length > 1 ? " deux" : ""); feuille.replaceChildren(...l); scene.scrollTop = 0; if (cadrage === "largeur" && inverse()) scene.scrollLeft = scene.scrollWidth;
@@ -115,7 +119,7 @@ function planches({ d, scene, outils, bas, m, quand, fins, barres, boite, fin, i
     for (const x of pretes.keys()) if (x < k - 5 || x > k + 8) pretes.delete(x);
   }
   const avancer = () => { const k = p + vues.length; k > n ? fin() : montrer(k); };
-  async function reculer() { let k = p - 1; if (k < 1) return barres(true, 2000); if (double() && k > 1) { const [a, b] = await Promise.all([charger(k), k > 2 ? charger(k - 1) : null]); if (!a.large && b && !b.large && !b.ko) k--; } montrer(k); }
+  async function reculer() { let k = p - 1; if (k < 1) return barres(true, 2000); if (double() && k > 1 && !paires) { const [a, b] = await Promise.all([charger(k), k > 2 ? charger(k - 1) : null]); if (!a.large && b && !b.large && !b.ko) k--; } montrer(k); }
   /* le défilement : une seule bande, qui se remplit avant d'arriver sous les yeux */
   let bande = null, guetteur = null;
   function defiler(k) {
@@ -147,7 +151,13 @@ function planches({ d, scene, outils, bas, m, quand, fins, barres, boite, fin, i
   const gauche = () => inverse() ? avancer() : reculer(), droite = () => inverse() ? reculer() : avancer();
   gestes({ quand, scene, boite, barres }, { gauche, droite, libre: () => mode === "defile", bouge: (dx, fini) => { feuille.style.transition = fini ? "transform .18s" : "none"; feuille.style.transform = dx ? `translateX(${dx * .6}px)` : ""; } });
   let taille = null; quand(window, "resize", () => { clearTimeout(taille); taille = setTimeout(() => { if (mode !== "defile") { pretes.clear(); montrer(p); } }, 200); }); fins.push(() => { guetteur?.disconnect(); tour++; });
-  installer();
+  /* on reprend au milieu : les marges d'abord, sinon la page changerait de voisine sous les yeux */
+  if (p > 1 && double() && !paires && d.genre === "page" && !S.hors) { scene.replaceChildren(rond); rond.hidden = false; Promise.race([lier(), new Promise(ok => setTimeout(ok, 1500))]).then(() => { if (boite.isConnected) installer(); }); } else installer();
+  /* la première fois qu'un livre se lit vers la gauche, on le dit, et on peut dire non */
+  if (inverse() && !d.sens_dit) {
+    const dire = h("div", { class: "sens-dit", role: "status" }, icone("gauche"), h("p", {}, h("b", {}, "Un manga se lit de droite à gauche"), "La page suivante est à gauche, comme dans le livre imprimé."), h("div", {}, h("button", { type: "button", class: "bouton", onclick: () => finir() }, "Compris"), h("button", { type: "button", class: "bouton doux", onclick: () => { sens = "gd"; garder(); finir(); annoncer("Ce livre avance maintenant vers la droite"); } }, "Dans l'autre sens")));
+    const finir = () => { dire.remove(); api("ecarter", "POST", { sorte: "astuce", genre: "livre", nom: "sens" }).catch(() => {}); }; boite.append(dire);
+  }
   return { touche(k) {
     if (mode === "defile") { const pas = { ArrowDown: 120, ArrowUp: -120, PageDown: innerHeight * .9, PageUp: -innerHeight * .9, " ": (k.shiftKey ? -1 : 1) * innerHeight * .9 }[k.key]; if (pas) { k.preventDefault(); scene.scrollBy({ top: pas, behavior: Math.abs(pas) > 200 ? "smooth" : "auto" }); } if (k.key === "ArrowRight") montrer(p + 1); if (k.key === "ArrowLeft") montrer(p - 1); if (k.key === "Home") montrer(1); if (k.key === "End") montrer(n); return; }
     const f = { ArrowRight: droite, ArrowLeft: gauche, " ": () => k.shiftKey ? reculer() : avancer(), PageDown: avancer, PageUp: reculer, Enter: avancer, Home: () => montrer(1), End: () => montrer(n) }[k.key];
