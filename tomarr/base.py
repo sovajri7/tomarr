@@ -28,6 +28,7 @@ DEFAUTS = {
     # Ce que Tomarr a le droit de prendre tout seul pour une demande.
     "choix": {"auto": True, "langue": "fr-en", "sources_min": 2, "taille_max": 0, "taille_min": 0, "poids": "", "lots": "", "formats": FORMATS, "mots": [],
               "par": {}},  # « par » : pour un genre, seulement ce qui change
+    "inscription": "accord",  # qui peut créer un compte : « ferme » (sur invitation), « accord » (l'admin dit oui), « ouvert »
     "adresse": "",  # celle que tes amis ouvrent, pour les liens d'invitation
     # Ce qui mérite de remplacer un livre déjà rangé, et si Tomarr peut le faire sans demander.
     "ameliorer": {"langue": True, "format": True, "mots": False, "auto": False},
@@ -41,6 +42,7 @@ DEFAUTS = {
 }
 COLONNES = {
     "sessions": {"utilisateur": "INTEGER"},
+    "utilisateurs": {"courriel": "TEXT NOT NULL DEFAULT ''"},
     "telechargements": {"detail": "TEXT NOT NULL DEFAULT '[]'", "demande": "INTEGER", "attendus": "TEXT NOT NULL DEFAULT '[]'", "signature": "TEXT NOT NULL DEFAULT ''",
                         "remplace": "TEXT NOT NULL DEFAULT '{}'", "bouge": "REAL NOT NULL DEFAULT 0", "muet": "INTEGER NOT NULL DEFAULT 0", "chutes": "INTEGER NOT NULL DEFAULT 0"},
     "demandes": {"priorite": "INTEGER NOT NULL DEFAULT 1", "mieux": "REAL NOT NULL DEFAULT 0", "vus_mieux": "TEXT NOT NULL DEFAULT '[]'",
@@ -91,6 +93,9 @@ def cx():
                 role TEXT NOT NULL DEFAULT 'utilisateur', actif INTEGER NOT NULL DEFAULT 1, direct INTEGER NOT NULL DEFAULT 0, adulte INTEGER NOT NULL DEFAULT 0,
                 limite INTEGER NOT NULL DEFAULT 0, vu REAL NOT NULL DEFAULT 0, prefs TEXT NOT NULL DEFAULT '{}',
                 grim_id INTEGER, grim_nom TEXT NOT NULL DEFAULT '', grim_mdp TEXT NOT NULL DEFAULT '', grim_cree INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS inscriptions(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, cree REAL NOT NULL, nom TEXT NOT NULL, cle TEXT NOT NULL UNIQUE, sel TEXT NOT NULL, hash TEXT NOT NULL,
+                courriel TEXT NOT NULL DEFAULT '', prefs TEXT NOT NULL DEFAULT '{}');
             CREATE TABLE IF NOT EXISTS invitations(
                 jeton TEXT PRIMARY KEY, cree REAL NOT NULL, expire REAL NOT NULL, par INTEGER, role TEXT NOT NULL, direct INTEGER NOT NULL DEFAULT 0,
                 adulte INTEGER NOT NULL DEFAULT 0, limite INTEGER NOT NULL DEFAULT 0, pour INTEGER);
