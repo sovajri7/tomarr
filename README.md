@@ -41,7 +41,7 @@ Au premier démarrage, Tomarr t'accompagne en quatre étapes. Une étape cochée
 3. **Tes sources.** Tomarr cherche déjà dans une douzaine de sites sans aucun réglage. Ajoute les tiens ici.
 4. **Ce que tu préfères.** Un réglage tout prêt et une langue. Rien d'obligatoire.
 
-Tu peux t'arrêter en route et y revenir par **Réglages > Premiers pas**.
+Tu peux t'arrêter en route et y revenir par **Réglages > Connexions > Premiers pas**.
 
 ## Sommaire
 
@@ -150,7 +150,7 @@ Depuis **Bibliothèque**, la recherche regarde ce que tu as déjà. Depuis **Dé
 
 Sur l'accueil, **Que lire ?** range tes livres par envie : frissonner, rire, t'évader, apprendre. Touche un bac, et précise si tu veux le temps que tu as. Plus bas, **Autre chose** renouvelle les conseils, sans remontrer les mêmes. Une croix écarte un livre pour de bon.
 
-Ton accueil se range dans **Compte > Mon accueil**, ou tout en bas de la page : monte, descends, masque ou ajoute des sections.
+Ton accueil se range dans **Réglages > Accueil et menu** : monte, descends, masque ou ajoute des sections. Tu ne lis pas de comics ? Dis-le dans **Réglages > Mes goûts**, et ils ne te sont plus proposés.
 
 ### Demander un livre
 
@@ -191,7 +191,7 @@ Il s'ouvre alors en plein écran, avec son icône, et garde tes livres télécha
 
 ### Les liseuses
 
-Chacun relie la sienne depuis **Compte > Liseuses**.
+Chacun relie la sienne depuis **Réglages > Liseuses**.
 
 | Liseuse | Comment ça marche |
 | --- | --- |
@@ -202,9 +202,9 @@ Chacun relie la sienne depuis **Compte > Liseuses**.
 
 ### Changer de langue
 
-**Compte > À l'écran > Langue de Tomarr.** Français ou anglais, chacun a la sienne. Au départ, c'est celle du navigateur.
+**Réglages > Apparence > Langue de Tomarr.** Français ou anglais, chacun a la sienne. Au départ, c'est celle du navigateur.
 
-**Langue de mes livres**, juste en dessous, est celle des livres que tu demandes : français, anglais, espagnol, allemand, italien ou portugais. Elle peut être différente de celle de la maison.
+**Réglages > Mes goûts > Langue de recherche** choisit les éditions que Tomarr cherche pour toi : français, anglais, espagnol, allemand, italien ou portugais. Rien n'est traduit : Tomarr cherche un livre déjà paru dans cette langue. Elle peut être différente de celle de la maison.
 
 ### Inviter des proches
 
@@ -222,9 +222,24 @@ Pour un lecteur, tu décides si ses demandes attendent un accord, combien il peu
 
 ## Tous les réglages
 
-Tout se règle dans la page **Réglages**, et s'enregistre dès que tu y touches. Les valeurs de départ conviennent à la plupart des gens.
+Tout se règle dans la page **Réglages**, et s'enregistre dès que tu y touches. Un champ de recherche mène droit au bon réglage. Les valeurs de départ conviennent à la plupart des gens.
 
 ![Les réglages](images/reglages.jpg)
+
+### À ton goût
+
+Chacun a les siens, les autres n'en voient rien :
+
+| Partie | Ce qu'elle change |
+| --- | --- |
+| **Mon compte** | ton nom, ta photo, ton mot de passe, les livres gardés sur l'appareil |
+| **Apparence** | teinte sombre, noire, claire ou comme l'appareil, couleur, taille des couvertures et texte dessous, langue de Tomarr |
+| **Accueil et menu** | la page de départ, les entrées du menu, les sections de l'accueil et leur ordre |
+| **Mes goûts** | ce que tu lis, ce que tu aimes, ce que tu as écarté, la langue des éditions cherchées |
+| **Lecture** | la taille du texte, la police, le fond, et le sens de lecture des mangas, BD, comics et webtoons |
+| **Liseuses** | les tiennes, et les adresses à recopier dessus |
+
+Les parties suivantes sont celles de la maison. Seul un admin les voit.
 
 ### Ce que Tomarr prend
 
@@ -242,7 +257,7 @@ Puis change ce que tu veux, pour tout ou pour un seul genre. Les derniers sont s
 | Réglage | À quoi il sert |
 | --- | --- |
 | **Quand une version convient** | la prendre tout de suite, ou te demander |
-| **Langue des livres** | la tienne parmi six, et celle que tu acceptes à défaut, seulement après ton accord. Ou toutes |
+| **Langue recherchée** | la tienne parmi six, et celle que tu acceptes à défaut, seulement après ton accord. Ou toutes |
 | **Qualité** | légère, normale ou belle, pour les livres dessinés |
 | **Taille d'un tome** | un maximum et un minimum, pour écarter les fichiers énormes ou suspects |
 | **Seeds au minimum** | combien de personnes doivent partager un torrent, 2 au départ. En dessous, Tomarr n'y touche pas |
@@ -256,7 +271,7 @@ Puis change ce que tu veux, pour tout ou pour un seul genre. Les derniers sont s
 
 Un livre déjà rangé peut être remplacé quand mieux arrive : dans ta langue si tu ne l'avais que dans une autre, dans un format que tu préfères, ou avec un mot que tu aimes. Au départ, Tomarr regarde toutes les deux semaines et te demande. L'ancien exemplaire ne part qu'une fois le nouveau en place.
 
-### Rythme de recherche
+### Recherche automatique
 
 | Réglage | Au départ |
 | --- | --- |
@@ -264,7 +279,7 @@ Un livre déjà rangé peut être remplacé quand mieux arrive : dans ta langue 
 | Après un mois sans succès | toutes les semaines |
 | Une série suivie, pour attraper chaque nouveau tome | tous les 2 jours |
 | Un auteur suivi | toutes les semaines |
-| Un torrent sans source est abandonné, puis remplacé | après 24 heures |
+| Un torrent sans seed est abandonné, puis remplacé | après 24 heures |
 | Un site en panne est laissé tranquille | 3 heures |
 
 Une demande en priorité haute est cherchée deux fois plus souvent.
@@ -302,7 +317,7 @@ Les réglages de Grimmory les plus utiles, sans quitter Tomarr : où il cherche 
 
 ### E-mails et liseuses
 
-**Connexions > E-mails** règle le compte qui envoie les livres vers les Kindle et les liens des mots de passe oubliés. **Liseuses** donne les adresses à recopier. Avec Gmail, il faut un [mot de passe d'application](https://myaccount.google.com/apppasswords), pas celui de ton compte.
+**Connexions > E-mails** règle le compte qui envoie les livres vers les Kindle et les liens des mots de passe oubliés. Avec Gmail, il faut un [mot de passe d'application](https://myaccount.google.com/apppasswords), pas celui de ton compte.
 
 ### Connexions
 
@@ -357,7 +372,7 @@ tomarr.exemple.fr {
 }
 ```
 
-Le proxy doit transmettre l'en-tête `X-Forwarded-Proto`, ce que ceux-ci font déjà. Indique ensuite cette adresse dans **Réglages > Personnes > Adresse de Tomarr** : c'est elle qui figure dans les invitations et les e-mails. N'ouvre pas qBittorrent ni Prowlarr sur Internet, Tomarr n'en a pas besoin.
+Le proxy doit transmettre l'en-tête `X-Forwarded-Proto`, ce que ceux-ci font déjà. Indique ensuite cette adresse dans **Réglages > Connexions > Adresse de Tomarr** : c'est elle qui figure dans les invitations et les e-mails. N'ouvre pas qBittorrent ni Prowlarr sur Internet, Tomarr n'en a pas besoin.
 
 ## En cas de souci
 
