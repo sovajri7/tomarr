@@ -2,7 +2,10 @@ import { LOC } from "./langue.js";
 export const racine = document.getElementById("racine");
 export const GENRES = [["tout", "Tout"], ["livre", "Livres"], ["bd", "BD"], ["comic", "Comics"], ["manga", "Mangas"], ["webtoon", "Webtoons"], ["audio", "Livres audio"]];
 export const NOMS = { livre: "Livre", bd: "BD", comic: "Comic", manga: "Manga", webtoon: "Webtoon", audio: "Livre audio" };
-export const LANGUES = { en: "Anglais", es: "Espagnol", it: "Italien", de: "Allemand", pt: "Portugais", nl: "Néerlandais", ro: "Roumain", pl: "Polonais", autre: "Autre langue" };
+/* les langues que l'on peut choisir pour ses livres */
+export const PARLEES = [["fr", "Français"], ["en", "Anglais"], ["es", "Espagnol"], ["de", "Allemand"], ["it", "Italien"], ["pt", "Portugais"]];
+export const parlee = c => (PARLEES.find(l => l[0] === c)?.[1] || "").toLowerCase(), laLangue = c => (/^[aei]/.test(parlee(c)) ? "l'" : "le ") + parlee(c), deLangue = c => (/^[aei]/.test(parlee(c)) ? "d'" : "de ") + parlee(c);
+export const LANGUES = { fr: "Français", en: "Anglais", es: "Espagnol", it: "Italien", de: "Allemand", pt: "Portugais", nl: "Néerlandais", ro: "Roumain", pl: "Polonais", autre: "Autre langue" };
 /* ce que toutes les pages partagent */
 export const S = { genre: "tout", etat: {}, dernieres: [], jeton: 0, vues: {} };
 export const doux = matchMedia("(prefers-reduced-motion: reduce)");
@@ -26,7 +29,7 @@ export const fichier = nom => new URL(nom, import.meta.url).pathname;
 const EDITION = import.meta.url.split("/v/")[1]?.split("/")[0];
 const verifier = r => { const e = r.headers.get("x-edition"); if (EDITION && e && e !== EDITION) S.perime = true; return r; };
 export async function api(chemin, methode = "GET", corps, signal) {
-  let r; try { r = verifier(await fetch("/api/" + chemin, { method: methode, signal, headers: { "X-Tomarr": "1", ...(corps ? { "Content-Type": "application/json" } : {}) }, body: corps ? JSON.stringify(corps) : undefined })); }
+  let r; try { r = verifier(await fetch("/api/" + chemin, { method: methode, signal, keepalive: methode !== "GET" && (corps ? JSON.stringify(corps).length < 60000 : true), headers: { "X-Tomarr": "1", ...(corps ? { "Content-Type": "application/json" } : {}) }, body: corps ? JSON.stringify(corps) : undefined })); }
   catch (x) { if (x.name === "AbortError") throw x; S.perdu?.(); throw Object.assign(new Error("Pas de connexion. Réessaie quand elle est revenue."), { reseau: true }); }
   if (r.status === 401) { S.demarrer(); throw new Error("Reconnecte-toi."); }
   const j = await r.json().catch(() => ({}));
@@ -110,6 +113,7 @@ const TRACES = {
   crane: "M12 4a7.5 7.5 0 00-7.5 7.5c0 2.5 1.2 4 3 5V20h9v-3.5c1.8-1 3-2.5 3-5A7.5 7.5 0 0012 4zM9 11.5v.01M15 11.5v.01M10.5 17.5V20M13.5 17.5V20",
   crayon: "M5 19l1-4.5L16.5 4 20 7.5 9.5 18zM14 6.5l3.5 3.5",
   pouls: "M3 12.5h4l2-5.5 3.5 11 2.5-7.5 1.5 2H21",
+  courriel: "M4 6h16v12H4zM4.5 6.5L12 13l7.5-6.5", tasse: "M5 9h11v5.5a4.5 4.5 0 01-4.5 4.5h-2A4.5 4.5 0 015 14.5zM16 10.5h1.7a2.3 2.3 0 010 4.6H16M8.5 3v2.5M12.5 3v2.5",
   de: "M5 5h14v14H5zM9 9v.01M15 9v.01M12 12v.01M9 15v.01M15 15v.01",
   ecran: "M3.5 5h17v11.5h-17zM9 20h6M12 16.5V20",
   feuille: "M7 17.5C3.5 11 9 5 19.5 4.5 20 14.5 13.5 21 7 17.5zM4.5 20.5c1.7-4 4.5-7.2 8.5-9.5",
