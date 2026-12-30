@@ -80,7 +80,7 @@ From **Library**, it searches your books. Everywhere else, it searches the catal
 2. For a series, choose the volumes: all, a few, or future ones too.
 3. Follow it in **Requests**.
 
-Tomarr searches until it finds it, checks the file, and files it with its details and cover. If two series share a name and nothing proves it's the right one, it shows you both covers and asks. If nothing matches exactly, it offers another edition. Say no and it won't offer it again.
+Tomarr searches until it finds it, checks the file, and files it with its details and cover. It also opens the books already on your shelves, one at a time: damaged page, wrong volume, duplicate chapter, it shows you and you decide. If two series share a name and nothing proves it's the right one, it shows you both covers and asks. If nothing matches exactly, it offers another edition. Say no and it won't offer it again.
 
 ![A book's page](images/en/fiche.jpg)
 
