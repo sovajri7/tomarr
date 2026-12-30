@@ -150,7 +150,7 @@ export function horsLigne(oui) {
 async function revenir() {
   if (!S.hors) return; const j = await direct(6000); if (!j || !S.hors) return;
   horsLigne(false); if (!j.connecte) return S.demarrer();
-  S.etat = j; oublierEcrans(); rendre(); reprendreHors();
+  S.etat = j; oublierEcrans(); rendre(); reprendreHors(); if (j.choisir && !document.querySelector(".liseuse")) return S.demarrer();
   if (S.ecran?.vue === "hors" && voulu && !document.querySelector(".liseuse")) { const e = voulu; voulu = null; afficher(e); }
 }
 let doute = null;
