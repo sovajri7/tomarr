@@ -4,7 +4,7 @@ import re
 import zipfile
 
 from . import regles
-from .texte import DESSINES, EXT_IMAGE, _d_affilee, _son, langue_de, mots, norm, parlants, titre_court
+from .texte import DESSINES, EXT_IMAGE, PARLEES, _d_affilee, _son, langue_de, mots, norm, parlants, titre_court
 
 PAGES = {"manga": 40, "bd": 16, "comic": 10}  # moins que cela : un extrait, un chapitre ou une annonce, pas un tome
 RE_EXTRAIT = re.compile(r"\bextraits?\b|\bsample\b|\bpreview\b", re.I)
@@ -36,7 +36,6 @@ def _autre_livre(f, o, tomes, m):
     return f"c'est un autre livre, « {titre[:80]} » de {', '.join(auteurs[:2])[:80]}"
 
 
-DIT = {"en": "anglais", "es": "espagnol", "it": "italien", "de": "allemand", "pt": "portugais"}
 DEBUT = 60000  # les premières pages : la page de titre y est, avec le nom de l'auteur
 
 
@@ -67,10 +66,9 @@ def _debut_pdf(p):
 def _autre_contenu(f, debut, milieu, o, tomes, m, muet=False):
     """Ce que disent les pages elles-mêmes : la langue, puis le titre et l'auteur. `muet` : la fiche du fichier ne vaut rien, seules les pages parlent."""
     langue = langue_de(milieu) or langue_de(debut)
-    if langue in DIT and (regles.voulue(o).get("langue") or "fr") == "fr" and regles.pour(o["genre"])["langue"] != "toutes":
-        return f"il est en {DIT[langue]}, pas en français"
-    if langue == "fr" and regles.pour(o["genre"])["langue"] == "en":
-        return "il est en français, pas en anglais"
+    regle = regles.langues(regles.pour(o["genre"])["langue"])
+    if langue in PARLEES and regle and langue not in (regles.langue_de(o), regle[0] if not o.get("voulue") else ""):
+        return f"il est en {PARLEES[langue]}, pas en {PARLEES[regles.langue_de(o)]}"
     voulus = [x for a in [*(o.get("auteurs") or []), *(m.get("auteurs") or [])] for x in mots(a, True)[-1:] if len(x) > 2]
     if not voulus or not langue or o["genre"] in DESSINES:  # rien de lisible : on ne juge pas
         return None
