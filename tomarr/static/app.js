@@ -49,23 +49,42 @@ addEventListener("scroll", poserTete, { passive: true });
 
 /* ---------- la porte : entrer, arriver par une invitation, ou ouvrir Tomarr pour la première fois ---------- */
 const saisie = (nom, extra) => { const i = h("input", { class: "champ", required: true, ...extra }); return [i, h("label", {}, nom, i)]; };
-function porte({ titre, dit, champs, bouton, envoyer }) {
+function porte({ titre, dit, champs, bouton, envoyer, apres = [] }) {
   const mot = h("p", { class: "dit ko", role: "alert" }), b = h("button", { class: "bouton" }, bouton);
   racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, h("img", { src: fichier("logo.svg"), alt: "" }), h("h1", {}, titre), dit && h("p", {}, dit), h("form", { onsubmit: async e => {
     e.preventDefault(); mot.textContent = ""; b.disabled = true;
-    try { await envoyer(); history.replaceState(null, "", "/"); await demarrer(); } catch (x) { mot.textContent = x.message; b.disabled = false; champs[champs.length - 1][0].select(); }
-  } }, champs.map(c => c[1]), b, mot), h("button", { type: "button", class: "lien autre-langue", translate: "no", onclick: () => { try { sessionStorage.setItem("tomarr-langue-porte", "1"); } catch { /* navigation privée */ } changerLangue(LANGUE === "fr" ? "en" : "fr"); } }, LANGUE === "fr" ? "English" : "Français"))));
+    try { const suite = await envoyer(); if (suite) return suite(); history.replaceState(null, "", "/"); await demarrer(); } catch (x) { mot.textContent = x.message; b.disabled = false; champs[champs.length - 1][0].select(); }
+  } }, champs.map(c => c[1]), b, mot), apres.some(Boolean) && h("div", { class: "porte-suite" }, apres), h("button", { type: "button", class: "lien autre-langue", translate: "no", onclick: () => { try { sessionStorage.setItem("tomarr-langue-porte", "1"); } catch { /* navigation privée */ } changerLangue(LANGUE === "fr" ? "en" : "fr"); } }, LANGUE === "fr" ? "English" : "Français"))));
   (champs.find(c => !c[0].value) || champs[0])[0].focus();
 }
 const motDePasse = (nom, neuf) => saisie(nom, { type: "password", autocomplete: neuf ? "new-password" : "current-password", ...(neuf ? { minlength: "8" } : {}) });
 const nomDe = v => saisie("Ton prénom ou un pseudo", { value: v || "", autocomplete: "username", maxlength: "40", autocapitalize: "words" });
+/* un message à la porte, et un seul geste pour en sortir */
+const annonce = (titre, dit, bouton = "Revenir") => racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, h("img", { src: fichier("logo.svg"), alt: "" }), h("h1", {}, titre), h("p", {}, dit), h("button", { type: "button", class: "bouton", onclick: () => { history.replaceState(null, "", "/"); demarrer(); } }, bouton))));
+const versPorte = (nom, ou, classe = "lien") => h("button", { type: "button", class: classe, onclick: () => { history.pushState(null, "", ou); demarrer(); } }, nom);
+const adresseDe = () => saisie("Adresse e-mail", { type: "email", required: false, autocomplete: "email", inputmode: "email", placeholder: "Facultatif, si tu perds ton mot de passe" });
+/* s'inscrire soi-même : on entre tout de suite, ou quand l'admin a dit oui */
+function sInscrire() {
+  const nom = nomDe(), adresse = adresseDe(), mdp = motDePasse("Choisis un mot de passe", true);
+  porte({ titre: "Créer un compte", champs: [nom, adresse, mdp], bouton: "Créer mon compte", apres: [versPorte("J'ai déjà un compte", "/")], envoyer: async () => {
+    const r = await api("inscription", "POST", { nom: nom[0].value, adresse: adresse[0].value, mdp: mdp[0].value, langue: LANGUE });
+    return r.attente ? () => annonce("Presque", "L'admin doit encore dire oui. Reviens ensuite avec ton nom et ton mot de passe.") : null;
+  } });
+}
+function oublie() {
+  const qui = saisie("Ton nom ou ton e-mail", { autocomplete: "username", maxlength: "200" });
+  porte({ titre: "Mot de passe oublié", champs: [qui], bouton: "Demander un lien", apres: [versPorte("Revenir", "/")], envoyer: async () => {
+    await api("oubli", "POST", { qui: qui[0].value });
+    return () => annonce("C'est parti", S.etat.courriel ? "Si ton compte a une adresse e-mail, un lien vient d'y partir. Sinon, l'admin est prévenu et t'en donnera un." : "L'admin est prévenu, il te donnera un lien.");
+  } });
+}
 async function parInvitation(jeton) {
   let v; try { v = await api("invitation", "POST", { jeton }); } catch (x) {
-    return racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, h("img", { src: fichier("logo.svg"), alt: "" }), h("h1", {}, "Ce lien ne marche plus"), h("p", {}, majuscule(x.message)), h("button", { type: "button", class: "bouton", onclick: () => { history.replaceState(null, "", "/"); demarrer(); } }, "Aller à Tomarr"))));
+    return annonce("Ce lien ne marche plus", majuscule(x.message), "Aller à Tomarr");
   }
-  const nom = v.pour ? null : nomDe(), mdp = motDePasse(v.pour ? "Nouveau mot de passe" : "Choisis un mot de passe", true);
+  const nom = v.pour ? null : nomDe(), adresse = v.pour ? null : adresseDe(), mdp = motDePasse(v.pour ? "Nouveau mot de passe" : "Choisis un mot de passe", true);
   porte({ titre: v.pour ? `Bonjour ${v.pour}` : "Bienvenue", dit: v.pour ? "Choisis un nouveau mot de passe pour ton compte." : `${v.par || "Quelqu'un"} t'invite sur Tomarr : des livres, des BD, des mangas et des livres audio, à lire ou à demander.`,
-    champs: [nom, mdp].filter(Boolean), bouton: v.pour ? "Enregistrer et entrer" : "Créer mon compte", envoyer: () => api("invitation/accepter", "POST", { jeton, nom: nom?.[0].value || "", mdp: mdp[0].value }) });
+    champs: [nom, adresse, mdp].filter(Boolean), bouton: v.pour ? "Enregistrer et entrer" : "Créer mon compte", envoyer: () => api("invitation/accepter", "POST", { jeton, nom: nom?.[0].value || "", adresse: adresse?.[0].value || "", mdp: mdp[0].value }).then(() => null) });
 }
 
 /* ---------- démarrage ---------- */
@@ -84,9 +103,12 @@ async function demarrer() {
   if (S.etat.connecte && !invite) { masquer(S.etat.masquer); teinte(S.etat.theme); horsLigne(hors); verifierHors(); suivre(); return S.etat.accueillir ? aller({ vue: "premiers-pas" }, true) : afficher(history.state || selonAdresse()); }
   S.taire?.(); oublierAccueil();
   if (invite) return parInvitation(invite[1]);
+  if (S.etat.initialise && location.hash === "#/inscription" && S.etat.inscription) return sInscrire();
+  if (S.etat.initialise && location.hash === "#/oubli") return oublie();
   const neuf = !S.etat.initialise, nom = S.etat.seul && !neuf ? null : nomDe(), mdp = motDePasse(neuf ? "Choisis un mot de passe" : "Mot de passe", neuf);
   porte({ titre: "Tomarr", dit: neuf ? "Ce premier compte sera celui de l'admin." : null, champs: [nom, mdp].filter(Boolean), bouton: neuf ? "Créer et entrer" : "Entrer",
-    envoyer: () => api(neuf ? "initialiser" : "connexion", "POST", { nom: nom?.[0].value || "", mdp: mdp[0].value, ...(neuf ? { langue: LANGUE } : {}) }) });
+    apres: neuf ? [] : [S.etat.inscription && versPorte("Créer un compte", "#/inscription", "bouton doux"), versPorte("Mot de passe oublié ?", "#/oubli")],
+    envoyer: () => api(neuf ? "initialiser" : "connexion", "POST", { nom: nom?.[0].value || "", mdp: mdp[0].value, ...(neuf ? { langue: LANGUE } : {}) }).then(() => null) });
 }
 S.demarrer = demarrer;
 S.relireEtat = async () => { S.etat = await api("etat"); };
