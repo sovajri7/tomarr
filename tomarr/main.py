@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import accueil as chez_toi
-from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, relais, releve, reponses, ronde, souhaits, sources, suivi
+from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, communaute, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, relais, releve, reponses, ronde, souhaits, sources, suivi
 from . import VERSION
 from .comptes import connecte
 from .texte import FORMATS, GENRES, PARLEES, numero_fichier, est_chapitre
@@ -249,7 +249,7 @@ app.add_middleware(Compresser)
 app.add_middleware(Peser)
 
 
-for r in (personnes.routes, inscription.routes, chez_toi.routes, souhaits.routes, livres.routes, identite.routes, grimoire.routes, liseuses.routes, opds.routes, liens.routes, apports.routes, installation.routes):
+for r in (personnes.routes, inscription.routes, chez_toi.routes, souhaits.routes, livres.routes, communaute.routes, identite.routes, grimoire.routes, liseuses.routes, opds.routes, liens.routes, apports.routes, installation.routes):
     app.include_router(r)
 
 
