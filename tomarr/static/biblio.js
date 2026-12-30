@@ -161,7 +161,7 @@ async function vueCollection(e) {
   if (!TRIS.some(t => t[0] === tri)) tri = "recent";
   const enHaut = () => { if (scrollY > 200) scrollTo({ top: 0 }); };
   const choixTri = h("select", { class: "champ mince", "aria-label": "Trier", onchange: () => { tri = choixTri.value; localStorage.setItem("tomarr-tri-biblio", tri); peindre(); } }, TRIS.map(([v, n]) => h("option", { value: v, selected: v === tri }, n)));
-  const vue = h("button", { type: "button", class: "rond", onclick: () => { tranche = !tranche; localStorage.setItem("tomarr-etagere", tranche ? "tranches" : ""); peindre(); } }, icone("etagere"));
+  const vue = h("button", { type: "button", class: "rond", hidden: true, title: "Voir les tranches", onclick: () => { tranche = !tranche; localStorage.setItem("tomarr-etagere", tranche ? "tranches" : ""); peindre(); } }, icone("etagere"));
   const filtrer = h("button", { type: "button", class: "choix-genre filtrer", hidden: true, onclick: () => { ouvert = !ouvert; peindre(); } });
   outils.append(filtrer, choixTri, vue);
   const relire = async () => { await lireBiblio(true); if (j === S.jeton) peindre(); };
