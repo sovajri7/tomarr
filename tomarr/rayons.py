@@ -8,7 +8,7 @@ import re
 import time
 from pathlib import Path
 
-from . import adultes, avoir, base, bibliotheque, comptes, connus, demandes, departements, fonds, gouts, indexeurs, libres, palmares, regles, sources, tirage
+from . import adultes, avoir, base, bibliotheque, comptes, connus, demandes, departements, fonds, gouts, homonymie, indexeurs, libres, palmares, regles, sources, tirage
 from .sources import JOUR, _CHAMPS, _json, _anilist, _series, apple, audible, digne, doucement, fiche, norm, oeuvre, un_genre
 from .texte import cle_serie, couverture, mots, nom_probable
 
@@ -252,6 +252,8 @@ def _la_bonne(nom, auteur, medias):
         note = max(couverture(nom, x) * couverture(x, nom) for x in [o["serie"], *o["alias"], (m["title"].get("romaji") or "")])
         debut = any(norm(x).startswith(norm(nom) + " ") for x in [o["serie"], *o["alias"]])  # « Demon Slayer: Kimetsu no Yaiba » porte bien ce nom
         sien = bool(auteur) and _meme(auteur, o["auteurs"])
+        if not sien and homonymie.autres({"genre": "manga", "auteurs": [auteur] if auteur else []}, o, [nom]):
+            continue
         # un nom approchant ne suffit pas quand l'auteur dit autre chose
         if note >= 0.99 or debut and note >= 0.6 or note >= 0.3 and sien or not auteur and (note >= 0.6 or debut and note >= 0.3):
             l.append(((sien, round(note, 1) >= 1 or debut, m.get("popularity") or 0), m, o))
@@ -284,7 +286,7 @@ async def _identifier(noms, fond=False):
 
 
 def _deja(o):
-    return bool(bibliotheque.tomes_possedes([n for n in [o["serie"], *o["alias"]] if n], o["genre"]))
+    return bool(avoir.eus(o))
 
 
 def _graines():
@@ -369,7 +371,7 @@ def _completer(genres=None):
             if not v or not v["tomes"] or v["oeuvre"]["id"] and v["oeuvre"]["id"] in vus or genres and v["oeuvre"]["genre"] not in genres:
                 continue
             o = {**v["oeuvre"], "alias": [nom, *v["oeuvre"]["alias"]]}
-            a = bibliotheque.tomes_possedes(avoir.noms_de(o), "manga" if famille == "dessin" else "livre")
+            a = avoir.eus(o, "manga" if famille == "dessin" else "livre")
             manque = avoir.manquants(o, a | demandes.deposes(o), v["tomes"])
             vus.add(v["oeuvre"]["id"])  # « Dragon Ball Z » et « Dragon Ball » : une seule fois
             if manque and a and len(manque) <= max(12, len(a) * 2):
