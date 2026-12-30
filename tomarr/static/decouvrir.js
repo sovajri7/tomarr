@@ -1,4 +1,4 @@
-import { S, GENRES, modere, h, api, annoncer, majuscule, icone, couleur, cadre, aller, cacher, retour, visage } from "./outils.js";
+import { S, GENRES, lue, modere, h, api, annoncer, majuscule, icone, couleur, cadre, aller, cacher, retour, visage } from "./outils.js";
 import { allees, choixGenre } from "./etal.js";
 import { suivreEnvies } from "./envies.js";
 import { livre, mur, attente, voulue } from "./cartes.js";
@@ -77,11 +77,11 @@ async function feuilleter(e, { onglets, colonne, choix, place, genre }) {
 }
 
 /* ---------- découvrir : une catégorie à la fois, la dernière que tu as regardée ---------- */
-const vueDecouvrir = () => { const g = localStorage.getItem("tomarr-decouvrir"), k = GENRES.some(x => x[0] === g && g !== "tout") ? g : S.etat.ordre?.[0] || "livre"; history.replaceState({ ...history.state, vue: "categorie", genre: k }, "", "#/" + k); vueCategorie({ genre: k }); };
+const vueDecouvrir = () => { const g = localStorage.getItem("tomarr-decouvrir"), k = GENRES.some(x => x[0] === g && g !== "tout" && lue(g)) ? g : S.etat.ordre?.[0] || "livre"; history.replaceState({ ...history.state, vue: "categorie", genre: k }, "", "#/" + k); vueCategorie({ genre: k }); };
 function vueCategorie(e) {
   const g = GENRES.find(x => x[0] === e.genre && x[0] !== "tout"); if (!g) return S.vues.accueil({});
   S.genre = g[0]; try { localStorage.setItem("tomarr-decouvrir", g[0]); } catch { /* navigation privée */ }
-  const portes = h("div", { class: "sortes grandes", role: "group", "aria-label": "Catégorie" }, GENRES.slice(1).map(([id, nom]) => h("button", { type: "button", "data-g": id, "data-id": id, "aria-pressed": String(id === g[0]), onclick: () => id !== g[0] && aller({ vue: "categorie", genre: id }) }, icone(id), nom)));
+  const portes = h("div", { class: "sortes grandes", role: "group", "aria-label": "Catégorie" }, GENRES.slice(1).filter(([id]) => lue(id) || id === e.genre).map(([id, nom]) => h("button", { type: "button", "data-g": id, "data-id": id, "aria-pressed": String(id === g[0]), onclick: () => id !== g[0] && aller({ vue: "categorie", genre: id }) }, icone(id), nom)));
   const colonne = h("nav", { class: "allees", "aria-label": "Genres" }), choix = h("div", { class: "choix" }), onglets = h("div", { class: "onglets", role: "group", "aria-label": "Que montrer ?" }), place = h("div", {}, mur(attente(), g[0] === "audio"));
   cadre("categorie", h("div", { class: "enseigne" }, h("div", { class: "titre" }, h("h1", {}, "Découvrir"), cacher()), portes), h("div", { class: "page rayonnages" }, colonne, h("div", { class: "contenu-rayon" }, choix, onglets, place))); couleur(g[0]);
   portes.querySelector("[aria-pressed=true]").scrollIntoView({ block: "nearest", inline: "center" });
