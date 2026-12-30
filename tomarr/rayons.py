@@ -445,7 +445,7 @@ async def rayon(ident, page=1):
     cle = _cle(ident, page)
     v = base.cache_lire(cle)
     if not v:
-        return await _garder(cle, ident, page)
+        return await asyncio.shield(_une_fois(cle, ident, page))
     if v["quand"] < _perime(ident) and cle not in _refaits:
         async def refaire():
             try:
@@ -460,7 +460,15 @@ async def rayon(ident, page=1):
     return v
 
 
-_taches = set()
+_taches, _chantiers = set(), {}
+
+
+def _une_fois(cle, ident, page):
+    """La même page voulue deux fois en même temps ne se prépare qu'une."""
+    if not (t := _chantiers.get(cle)) or t.done():
+        t = _chantiers[cle] = asyncio.create_task(_garder(cle, ident, page))
+        t.add_done_callback(lambda t: t.cancelled() or t.exception())
+    return t
 
 
 async def _garder(cle, ident, page):
