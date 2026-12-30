@@ -1,4 +1,4 @@
-import { S, GENRES, h, api, annoncer, majuscule, jours, pluriel, fenetre, logo, icone } from "./outils.js";
+import { S, GENRES, PARLEES, h, api, annoncer, majuscule, jours, pluriel, fenetre, logo, icone } from "./outils.js";
 
 /* ---------- sources : une partie des réglages ---------- */
 /* ce que chaque type est, ce qu'il lui faut, et des adresses toutes prêtes */
@@ -102,7 +102,7 @@ export function sources(place, vivant, apres) {
     const T = TYPES[s.type], d = fenetre(T.nom), dit = h("p", { class: "dit", role: "status" });
     const [nom, lNom] = champ("Nom", s.nom || "", { placeholder: T.nom }), [url, lUrl] = champ("Adresse", s.url || T.defaut || "", { inputmode: "url", placeholder: T.exemple }), [cle, lCle] = champ("Clé API", s.cle, { type: "password", autocomplete: "new-password" }), [admin, lAdmin] = champ("Mot de passe de Jackett", s.admin, { type: "password", autocomplete: "new-password" });
     const [qui, lQui] = champ("Utilisateur", s.utilisateur, { placeholder: "Vide si l'accès est libre" }), [mdp, lMdp] = champ("Mot de passe", s.mdp, { type: "password", autocomplete: "new-password" });
-    const langue_ = h("select", { class: "champ" }, [["", "Indiquée par la source"], ["fr", "Tout est en français"], ["en", "Tout est en anglais"]].map(([v, n]) => h("option", { value: v, selected: (s.langue || "") === v }, n)));
+    const langue_ = h("select", { class: "champ" }, [["", "Indiquée par la source"], ...PARLEES.map(([c, n]) => [c, `Tout est en ${n.toLowerCase()}`])].map(([v, n]) => h("option", { value: v, selected: (s.langue || "") === v }, n)));
     const [essai, lEssai] = champ("Un titre que tu sais y trouver", s.essai, { placeholder: "Pour l'essayer" });
     const genres = GENRES.slice(1).map(([g, n]) => [g, h("input", { type: "checkbox", checked: !s.genres?.length || s.genres.includes(g) }), n]);
     lAdmin.append(h("small", {}, "Pour ajouter et régler des sites d'ici."));
