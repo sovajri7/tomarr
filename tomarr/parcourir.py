@@ -108,14 +108,21 @@ def sans_ecartes(oeuvres):
     return [o for o in oeuvres if cle_ecart("idee", o["genre"], o.get("serie") or o["titre"]) not in l] if l else oeuvres
 
 
+_habitudes = {"v": None, "n": {}}
+
+
 def habitudes():
     """Les catégories, la plus fournie de ta bibliothèque d'abord : c'est l'ordre des rangées de l'accueil."""
-    n = dict.fromkeys(("livre", "bd", "comic", "manga", "webtoon", "audio"), 0)
-    for f in bibliotheque.index().get("fiches") or []:
-        g = rangement(f)
-        if g in n:
-            n[g] += 1
-    sans = comptes.sans()
+    i, w = bibliotheque.index(), soin.webtoons()
+    v = (i.get("quand"), i.get("retouche"), w, base.version("reglages"))
+    if not v[0] or _habitudes["v"] != v:
+        n = dict.fromkeys(("livre", "bd", "comic", "manga", "webtoon", "audio"), 0)
+        for f in i.get("fiches") or []:
+            g = rangement(f)
+            if g in n:
+                n[g] += 1
+        _habitudes.update(v=v, n=n)
+    n, sans = _habitudes["n"], comptes.sans()
     return sorted((g for g in n if g not in sans), key=lambda g: -n[g])
 
 
