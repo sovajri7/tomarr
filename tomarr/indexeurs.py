@@ -13,7 +13,7 @@ import httpx
 from defusedxml import ElementTree
 
 from . import adultes, autrenom, base, enligne, flux, fonds, libres, palmares, regles, torrent
-from .texte import RE_AILLEURS, RE_NUMEROTE, couverture, mots, norm, noms_surs, noter, ordonner, titre_court
+from .texte import PARLEES, RE_AILLEURS, RE_NUMEROTE, couverture, dans, mots, norm, noms_surs, noter, ordonner, titre_court
 
 CATEGORIES = {"livre": [7000, 7020], "bd": [7000, 7030, 7020], "comic": [7000, 7030, 7020], "manga": [7000, 7030, 7020], "webtoon": [7000, 7030, 7020], "audio": [3030]}
 VERSIONS = {}  # id -> version trouvée : le navigateur n'envoie jamais d'adresse, seulement cet id
@@ -352,7 +352,7 @@ async def _relais(o):
 
 def _assez(vus, src, o):
     """A-t-on déjà une bonne version, dans la bonne langue, que quelqu'un partage encore ?"""
-    return any(v["correspond"] and v["sources"] != 0 and v["tome"] != "autre" and (src["type"] == "nyaa" or o.get("langue") == "en" or v["langue"] in ("fr", "multi") or v["langue"] is None and v.get("fr")) for v in vus)
+    return any(v["correspond"] and v["sources"] != 0 and v["tome"] != "autre" and (src["type"] == "nyaa" or o.get("langue") == "en" or dans(v, o.get("langue") if o.get("langue") in PARLEES else "fr")) for v in vus)
 
 
 async def chercher(o, numero, texte, tout, sous_titre="", **plus):
@@ -423,7 +423,7 @@ async def chercher(o, numero, texte, tout, sous_titre="", **plus):
                 continue
             v, vid = dict(v), secrets.token_urlsafe(9)
             site = v.pop("langue_site", None)
-            v.update(max((noter(v["titre"], v["sources"], v["taille"], w, site, gouts) for w in [voulu, *({**voulu, "serie": n, "titre": n} for n in (tous if v.get("en_ligne") and src["type"] == "ligne" and len(tous) > 1 else noms))]), key=lambda x: (x["correspond"], x["note"])), id=vid, indexeur=idx["nom"], logo=f"{src['id']}/{idx['id']}", fr=(idx.get("langue") or "").startswith("fr"))
+            v.update(max((noter(v["titre"], v["sources"], v["taille"], w, site, gouts) for w in [voulu, *({**voulu, "serie": n, "titre": n} for n in (tous if v.get("en_ligne") and src["type"] == "ligne" and len(tous) > 1 else noms))]), key=lambda x: (x["correspond"], x["note"])), id=vid, indexeur=idx["nom"], logo=f"{src['id']}/{idx['id']}", fr=(idx.get("langue") or "").startswith("fr"), chez=(idx.get("langue") or "")[:2])
             if v.get("direct"):
                 v["note"], v["rang"] = min(100, v["note"] + 6), v["rang"] + 6  # toujours disponible, sans attendre de source
             v["rang"] += {"haute": 12, "basse": -12}.get((src.get("priorites") or {}).get(idx["id"]), 0)
