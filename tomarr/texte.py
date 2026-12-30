@@ -267,7 +267,18 @@ def _autre_oeuvre(ref, titre, connus, auteurs):
 # Ces mots changent le découpage d'une série : dix-huit tomes au lieu de trente-sept. Pour un livre seul, c'est le même livre.
 RE_SIGNE = re.compile(r"\s[-–]\s([A-ZÀ-Ý][\w'’.-]+(?:\s[A-ZÀ-Ý][\w'’.-]+){1,3})\s*(?:[\[(].*)?$")  # « … - Prénom Nom [epub] »
 EDITIONS = {"perfect": "Perfect Edition", "deluxe": "Deluxe", "luxe": "Édition de luxe", "kanzenban": "Kanzenban", "ultimate": "Ultimate", "prestige": "Prestige", "double": "Édition double", "omnibus": "Omnibus",
-            "star": "Star Edition", "collector": "Édition collector", "colossale": "Édition colossale", "originale": "Édition originale", "master": "Master Edition", "triple": "Édition triple", "integral": "Intégrale"}
+            "star": "Star Edition", "collector": "Édition collector", "colossale": "Édition colossale", "master": "Master Edition", "triple": "Édition triple", "integral": "Intégrale"}
+_COUPE = "perfect|deluxe|ultimate|double|star|colossale|master|triple"
+RE_COUPE_DITE = re.compile(rf"\b(?:({_COUPE}) edition|edition (?:de )?({_COUPE}|luxe)|(kanzenban|omnibus))\b")
+
+
+def edition_dite(titre, noms=()):
+    """« Hellsing T04 Perfect Edition » : une édition au découpage différent, annoncée n'importe où dans le nom, et que l'on n'a pas demandée."""
+    m = RE_COUPE_DITE.search(norm(titre))
+    e = m and next(x for x in m.groups() if x)
+    return e if e and not any(e in norm(n).split() for n in noms if n) else None
+
+
 HABILLAGE = set("collector deluxe luxe prestige illustree illustre annotee augmentee revue corrigee speciale limitee anniversaire grand format broche relie enrichie definitive texte inedit".split()) | set(EDITIONS)
 DEBUTS = set("comment pourquoi ou essai enquete manuel guide recit memoires histoire quand".split())  # par quoi commence un sous-titre
 ELIDES = {"l", "d", "j", "c", "s", "n", "m", "t", "qu"}
@@ -468,6 +479,22 @@ def sans_auteur(l):
     return not any(norm(a) not in ("anonyme", "anonymous", "collectif", "inconnu", "divers", "") for a in l or [])
 
 
+RE_PERSONNE = re.compile(r"^(?:anonymes?|anonymous|collectifs?|divers|various(?: artists| authors)?|inconnu|unknown|auteurs? divers|)$")
+
+
+@functools.lru_cache(20000)
+def _plume(a):
+    """Un nom, à la façon dont tous les catalogues finissent par l'écrire : « Ryouji » et « Ryoji », « Chu-Gong » et « Chugong »."""
+    a = norm(a)
+    return frozenset() if RE_PERSONNE.match(a) else frozenset(re.sub(r"(.)\1", r"\1", re.sub(r"ou|oh(?![aeiou])", "o", m)) for m in (*a.split(), a.replace(" ", "")) if len(m) > 2)
+
+
+def memes_plumes(a, b):
+    """Quelqu'un signe-t-il des deux côtés ? Vrai aussi quand on ne sait pas : sans auteur connu, le nom de la série décide seul."""
+    x, y = set().union(*map(_plume, a or ())), set().union(*map(_plume, b or ()))
+    return not x or not y or bool(x & y)
+
+
 SUITES = {"de", "du", "des", "d", "et", "en", "au", "aux", "a", "dans", "pour", "sur", "sous", "par", "chez", "avec", "sans", "of", "and", "for", "in", "to"}
 
 
@@ -625,7 +652,7 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
     note = 45 * taux
     ok = taux >= 0.75
 
-    connus = set(mots(ref, True)) | set(mots(voulu.get("titre") or "", True)) | TECHNIQUES | VIDES
+    connus = set(mots(ref, True)) | set(mots(voulu.get("titre") or "", True)) | TECHNIQUES | VIDES | {"originale"}  # « One Piece Édition originale » : c'est l'édition courante
     for a in [*(voulu.get("auteurs") or []), *(voulu.get("alias") or [] if genre == "webtoon" else [])]:
         connus |= set(mots(a, True))
     if voulu.get("serie_livre"):
@@ -659,6 +686,9 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
             ok, note = False, note - 30  # « Secrets et mensonges - Charlotte Byrd » quand on cherche celui de Georg Simmel
     if auteur_vu:
         note += 10
+    coupe = edition_dite(brut, [ref, voulu.get("titre"), *(voulu.get("alias") or [])]) if ok and serie and genre in DESSINES else None
+    if coupe:
+        ok, note = False, note - 30
 
     plage = v["tomes"] or (v["chapitres"] if genre == "webtoon" else None)
     tome = "inconnu"
@@ -715,7 +745,7 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
     if g.get("lots") and serie:
         rang += (12 if tome == "pack" else -6) if g["lots"] == "entiers" else (-15 if tome == "pack" else 6)
     v["unite"] = "tome" if v["tomes"] else ("chapitre" if genre == "webtoon" else "extrait") if v["chapitres"] else None
-    doute = None if ok or v["langue"] not in (None, "multi", "fr", "en", mienne) else _a_verifier(voulu, titre, v, auteur_vu, brut)
+    doute = None if ok or v["langue"] not in (None, "multi", "fr", "en", mienne) else {"sorte": "edition", "dit": EDITIONS[coupe]} if coupe else _a_verifier(voulu, titre, v, auteur_vu, brut)
     return {**v, "doute": doute, "note": max(0, min(100, round(note))), "rang": round(rang, 1), "correspond": ok, "tome": tome, "ecarte": ecarte, "aimes": aimes, "evites": evites}
 
 
