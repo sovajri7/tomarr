@@ -580,7 +580,7 @@ def _a_verifier(voulu, titre, v, auteur_vu, brut=""):
         return None
     if not auteur_vu:  # le même titre, mot pour mot, sous un autre nom : « La psychologie de l'argent » de Simmel, ou de Housel ?
         ou = _ou_est([ref, *([titre_court(ref)] if len(parlants(titre_court(ref))) > 2 else [])], brut or titre) if f and voulu.get("genre") == "livre" else None
-        if not ou or len(ou[0]) == 1 or len(ou[0]) > 3 or ou[1] and norm(ou[1][0]) in SUITES or not _nets(ou[1]) and not ou[0]:
+        if not ou or len(ou[0]) == 1 or len(ou[0]) > 3 or any(re.search(r"\d", m) for m in ou[0]) or ou[1] and norm(ou[1][0]) in SUITES or not _nets(ou[1]) and not ou[0]:
             return None  # un mot devant, ou « … du participe passé » derrière : ce n'est pas le même titre
         return {"sorte": "titre", "dit": "autre auteur"}
     propres = {m for a in voulu.get("auteurs") or [] for m in mots(a, True)}
