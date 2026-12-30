@@ -64,7 +64,7 @@ async function vueFiche(e) {
     const lecture = ou && h("button", { type: "button", class: "bouton", onclick: () => lire(ou, o.genre) }, icone(o.genre === "audio" ? "ecouter" : "lecture"), !serie ? (o.genre === "audio" ? "Écouter" : "Lire") : numero !== null ? `Lire le tome ${num(numero)}` : `${entame ? "Reprendre" : "Lire"} le tome ${num(aLire.numero)}`);
     if (lecture) principal?.classList.add("doux", "plein");
     /* les sites officiels : en vue tant que l'œuvre n'est pas là, rangés ensuite */
-    const sites = ailleurs.filter((x, i) => ailleurs.findIndex(y => y.site === x.site) === i).slice(0, 2).map(x => ({ signe: "lecture", nom: `${x.gratuit ? "Lire gratuitement" : "Lire"} sur ${x.site}${x.langue === "en" ? ", en anglais" : ""}`, detail: x.site === "MANGA Plus" ? "Les premiers et les derniers chapitres, par l'éditeur" : "Le site officiel", href: x.url })), chez = lecture || o.complet || tenu ? [] : sites;
+    const sites = ailleurs.filter((x, i) => ailleurs.findIndex(y => y.site === x.site) === i).slice(0, 2).map(x => ({ signe: "lecture", nom: `${x.gratuit ? "Lire gratuitement" : "Lire"} sur ${x.site}${x.langue === "en" && S.etat.livres !== "en" ? ", en anglais" : ""}`, detail: x.site === "MANGA Plus" ? "Les premiers et les derniers chapitres, par l'éditeur" : "Le site officiel", href: x.url })), chez = lecture || o.complet || tenu ? [] : sites;
     actions.replaceChildren(...[lecture, principal, ...chez.map((x, i) => h("a", { class: "bouton" + (i || o.source !== "MangaDex" ? " doux plein" : ""), href: x.href, target: "_blank", rel: "noopener noreferrer", title: x.detail }, icone("lecture"), x.nom)), duo({ o }, () => j === S.jeton && peindreActions()),
       serie && !(o.complet && o.etat === "Terminée") && (modere() || !demande?.suivre) && geste(demande?.suivre ? "coche" : "cloche", demande?.suivre ? "Suivie" : "Suivre", async ev => { const b = ev.currentTarget; b.disabled = true; try { await suivre(); } catch (x) { annoncer(majuscule(x.message), true); } b.disabled = false; }, { actif: !!demande?.suivre, titre: demande?.suivre ? "Ne plus suivre la série" : "Chaque nouveau tome sera demandé" }),
       boutonPlus(serie ? o.serie || o.titre : o.titre, () => [
@@ -144,7 +144,7 @@ async function versions(bloc, contexte, j, texte = "", tout = false, force = fal
     v.neufs = connus.length ? dedans.filter(n => !eus.has(n)).length : e.size;
     v.quoi = v.complete ? "integrale" : e.size > 1 || v.integrale ? "pack" : "seul";
   }
-  const TRIS = { choix: ["Meilleur choix", (a, b) => b.correspond - a.correspond || b.note - a.note], sources: ["Plus de sources", (a, b) => (b.direct ? 1e6 : b.sources ?? -1) - (a.direct ? 1e6 : a.sources ?? -1)], tomes: ["Plus de tomes", (a, b) => b.nombre - a.nombre || b.note - a.note],
+  const TRIS = { choix: ["Meilleur choix", (a, b) => b.correspond - a.correspond || b.note - a.note], sources: ["Plus de seeds", (a, b) => (b.direct ? 1e6 : b.sources ?? -1) - (a.direct ? 1e6 : a.sources ?? -1)], tomes: ["Plus de tomes", (a, b) => b.nombre - a.nombre || b.note - a.note],
     recent: ["Plus récent", (a, b) => (b.date || 0) - (a.date || 0)], petit: ["Plus léger", (a, b) => (a.taille || 1e15) - (b.taille || 1e15)], gros: ["Plus gros", (a, b) => (b.taille || 0) - (a.taille || 0)] };
   if (!TRIS[f.tri] || !serie && f.tri === "tomes") f.tri = "choix";
   const barre = h("div", { class: "filtres", role: "group", "aria-label": "Trier et filtrer", hidden: true });
@@ -165,7 +165,7 @@ async function versions(bloc, contexte, j, texte = "", tout = false, force = fal
       choixDe("Langue", "langue", [["", "Toutes les langues"], ...compter(v => [v.langue || "?"]).map(([k, n]) => [k, `${FORMATS[k]} (${n})`])]),
       choixDe("Format", "format", [["", "Tous les formats"], ...compter(v => v.formats).map(([k, n]) => [k, `${k.toUpperCase()} (${n})`])]),
       choixDe("Site", "site", [["", "Tous les sites"], ...compter(v => [v.indexeur]).map(([k, n]) => [k, `${k} (${n})`])]),
-      choixDe("Sources", "mini", [["", "Toutes sources"], ["1", "Au moins 1 source"], ["5", "Au moins 5"], ["20", "Au moins 20"], ["50", "Au moins 50"]]),
+      choixDe("Seeds", "mini", [["", "Peu importe"], ["1", "Au moins 1 seed"], ["5", "Au moins 5"], ["20", "Au moins 20"], ["50", "Au moins 50"]]),
       ...(actif ? [h("button", { type: "button", class: "lien", onclick: () => { for (const c of Object.keys(garde)) f[c] = ""; peindre(); } }, "Effacer les filtres")] : [])] : []));
   }
   function peindre() {
@@ -201,7 +201,7 @@ function ligne(v, o, tomes, numero) {
   else if (t) p.push([t[0] === t[1] ? mot + num(t[0]) : `${mot}${num(t[0])} à ${num(t[1])}`, v.tome === "autre" ? "non" : numero !== null || t[0] !== t[1] ? "bon" : ""]);
   else if (v.integrale) p.push(["Intégrale", "bon"]);
   if (v.doute && !v.correspond) p.push([majuscule(v.doute.dit), "langue"]);
-  if (v.langue) p.push([{ fr: "Français", multi: "Multi" }[v.langue] || LANGUES[v.langue], ["en", "autre"].includes(v.langue) ? "langue" : v.langue === "fr" ? "bon" : ""]);
+  if (v.langue) p.push([v.langue === "multi" ? "Multi" : LANGUES[v.langue], v.langue === "multi" ? "" : v.langue === (S.etat.livres || "fr") ? "bon" : "langue"]);
   if (v.direct) p.push(["Téléchargement direct", "bon"]);
   for (const f of v.formats.slice(0, 3)) p.push([f.toUpperCase(), ""]);
   const pack = v.tome === "pack" && (!v.direct || v.en_ligne);
@@ -214,7 +214,7 @@ function ligne(v, o, tomes, numero) {
   };
   const principal = pack ? h("button", { type: "button", class: "bouton", onclick: e => contenu(v, o, numero, prendre, e.currentTarget) }, "Choisir") : h("button", { type: "button", class: "bouton", onclick: e => prendre(e.currentTarget) }, "Télécharger");
   return h("li", { class: "version" + (v.correspond ? "" : " loin") }, h("div", { class: "titre" }, v.page ? h("a", { href: v.page, target: "_blank", rel: "noreferrer noopener" }, v.titre) : v.titre),
-    h("div", { class: "detail" }, p.map(([a, c]) => h("span", { class: "puce " + c }, a)), v.tomes && !v.complete && v.quoi === "pack" && o.est_serie && tomes.length > 1 && h("span", {}, v.connus < v.nombre ? `${v.nombre} tomes` : `${v.nombre} tomes sur ${tomes.length}`), (!v.direct || v.taille) && h("span", {}, taille(v.taille) + (v.nombre > 1 && v.taille ? `, ${taille(v.taille / v.nombre)} par tome` : "")), v.sources !== null && h("span", { class: "sources-" + Math.min(1, v.sources) }, v.sources ? `${v.sources} source${v.sources > 1 ? "s" : ""}` : "aucune source"), h("span", { class: "site-nom" }, logo(v.logo, v.indexeur), v.indexeur), v.date && h("span", {}, jours(v.date))),
+    h("div", { class: "detail" }, p.map(([a, c]) => h("span", { class: "puce " + c }, a)), v.tomes && !v.complete && v.quoi === "pack" && o.est_serie && tomes.length > 1 && h("span", {}, v.connus < v.nombre ? `${v.nombre} tomes` : `${v.nombre} tomes sur ${tomes.length}`), (!v.direct || v.taille) && h("span", {}, taille(v.taille) + (v.nombre > 1 && v.taille ? `, ${taille(v.taille / v.nombre)} par tome` : "")), v.sources !== null && h("span", { class: "sources-" + Math.min(1, v.sources) }, v.sources ? `${v.sources} seed${v.sources > 1 ? "s" : ""}` : "aucun seed"), h("span", { class: "site-nom" }, logo(v.logo, v.indexeur), v.indexeur), v.date && h("span", {}, jours(v.date))),
     h("div", { class: "actions" }, !pack && !v.direct && h("button", { type: "button", class: "bouton doux", onclick: e => contenu(v, o, numero, prendre, e.currentTarget) }, "Contenu"), principal));
 }
 async function contenu(v, o, numero, prendre, bouton) {
