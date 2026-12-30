@@ -62,7 +62,8 @@ def _reprendre(u):
 
 
 def _neufs(u):
-    return parcourir.neufs({x["id"] for x in lectures.reprendre(u)}, 90)
+    sans = comptes.sans()
+    return [x for x in parcourir.neufs({x["id"] for x in lectures.reprendre(u)}, 90) if x["genre"] not in sans]
 
 
 def _liste(u):
@@ -89,7 +90,8 @@ async def _dates(u):
 
 
 def _manque(u):
-    l = sorted((s for s in parcourir.collection()["series"] if s["manque"] and s["oeuvre"] and not (s["demande"] or {}).get("attend")), key=lambda s: len(s["manque"]))
+    sans = comptes.sans()
+    l = sorted((s for s in parcourir.collection()["series"] if s["manque"] and s["genre"] not in sans and s["oeuvre"] and not (s["demande"] or {}).get("attend")), key=lambda s: len(s["manque"]))
     return {"series": [{k: s[k] for k in CHAMPS_SERIE} for s in l[:60]], "total": len(l)}
 
 
