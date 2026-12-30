@@ -1,8 +1,8 @@
-import { S, GENRES, NOMS, h, api, annoncer, majuscule, image, icone, num, pluriel, taille, tirages, fenetre, modere, delai } from "./outils.js";
+import { S, GENRES, NOMS, PARLEES, h, api, annoncer, majuscule, image, icone, num, pluriel, taille, tirages, fenetre, modere, delai } from "./outils.js";
 import { suivre } from "./telechargements.js";
 
 /* ---------- déposer ses propres livres ---------- */
-const PRISES = /\.(epub|pdf|mobi|azw3?|fb2|cbz|cbr|cb7|zip|rar|7z|m4b|m4a|mp3|flac|ogg|opus|aac|wma|wav)$/i, LANGUES_LIVRE = [["fr", "Français"], ["en", "Anglais"], ["autre", "Autre langue"]];
+const PRISES = /\.(epub|pdf|mobi|azw3?|fb2|cbz|cbr|cb7|zip|rar|7z|m4b|m4a|mp3|flac|ogg|opus|aac|wma|wav)$/i, LANGUES_LIVRE = [...PARLEES, ["autre", "Autre langue"]];
 const attendre = ms => new Promise(r => setTimeout(r, ms));
 /* une coupure ne fait pas perdre ce qui est déjà envoyé : on redemande */
 async function tenir(f) { for (let k = 0; ; k++) try { return await f(); } catch (x) { if (!x.reseau || k > 7) throw x; await attendre(Math.min(8000, 600 * 2 ** k)); } }
