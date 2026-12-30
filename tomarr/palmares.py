@@ -11,8 +11,8 @@ import re
 import time
 from pathlib import Path
 
-from . import base, fonds
-from .sources import JOUR, _apple, _json, _sru, apple, calme, client, isbn13, oeuvre
+from . import base, fonds, regles
+from .sources import JOUR, _apple, _json, _sru, apple, calme, client, ici, isbn13, oeuvre
 from .texte import cle_serie, couverture, mots, norm
 
 journal = logging.getLogger("tomarr")
@@ -66,14 +66,14 @@ def du_genre(sien, voulu):
 
 async def ventes(genre=None):
     """Les cent meilleures ventes numériques d'un genre, passées au tamis."""
-    j = await _json("https://itunes.apple.com/fr/rss/topebooks/limit=100" + (f"/genre={genre}" if genre else "") + "/json", JOUR / 2)
+    j = await _json(f"https://itunes.apple.com/{ici()['country']}/rss/topebooks/limit=100" + (f"/genre={genre}" if genre else "") + "/json", JOUR / 2)
     e = j["feed"].get("entry") or []
     e = {x["id"]["attributes"]["im:id"]: x for x in (e if isinstance(e, list) else [e])}
     if not e:
         return []
-    d = await _json("https://itunes.apple.com/lookup", params={"id": ",".join(e), "country": "fr", "lang": "fr_fr"})
+    d = await _json("https://itunes.apple.com/lookup", params={"id": ",".join(e), **ici()})
     par = {str(r.get("trackId")): r for r in d["results"]}
-    l = [(x["category"]["attributes"]["im:id"], o) for i, x in e.items() if i in par and serieux(x, par[i]) and (o := _apple(par[i]))["langue"] == "fr" and not o["adulte"] and o["image"]]
+    l = [(x["category"]["attributes"]["im:id"], o) for i, x in e.items() if i in par and serieux(x, par[i]) and (o := _apple(par[i]))["langue"] == regles.maison() and not o["adulte"] and o["image"]]
     fonds.retenir([o for _, o in l])
     return [o for g, o in l if not genre or du_genre(g, genre)]
 
@@ -193,7 +193,7 @@ async def _de_la_bnf(isbn):
 
 async def _retrouver(x):
     q = f"{x['serie']} tome {x['numero']}" if x.get("serie") else " ".join([re.split(r"\s*[:(]\s*", x["titre"])[0], *(mots(x["auteurs"][0])[-1:] if x["auteurs"] else [])])
-    l = [(c, o["genre"] != "livre" if "BD" in x["rayon"] or "dessin" in x["rayon"] else o["genre"] == "livre", o) for o in await apple(q[:120], limite=40) if o["langue"] == "fr" and not o["adulte"] and (c := _convient(x, o))]
+    l = [(c, o["genre"] != "livre" if "BD" in x["rayon"] or "dessin" in x["rayon"] else o["genre"] == "livre", o) for o in await apple(q[:120], limite=40) if o["langue"] == regles.maison() and not o["adulte"] and (c := _convient(x, o))]
     if l:
         o = max(l, key=lambda y: y[:2] + (bool(y[2]["image"]),))[2]
         return {**o, "image": o["image"] or x.get("image"), "isbn13": o["isbn13"] or x.get("isbn13")} if o["image"] or x.get("image") else {}
