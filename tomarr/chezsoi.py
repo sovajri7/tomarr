@@ -13,7 +13,10 @@ _memo, _parts = {}, {}
 # une envie du moment -> les genres qui y répondent
 HUMEURS = {"frisson": ("Frissonner", "crane", ("policier", "horreur", "surnaturel")), "evasion": ("M'évader", "planete", ("fantasy", "sf", "aventure", "voyages")), "rire": ("Rire", "sourire", ("humour",)),
            "emotion": ("Être touché", "coeur", ("romance", "drame", "quotidien", "poesie")), "action": ("Vibrer", "eclair", ("action", "guerre", "sport")), "savoir": ("Apprendre", "tete", ("histoire", "biographie", "societe", "politique", "philosophie", "psychologie", "sciences", "technologie", "economie", "arts", "mieux", "sante", "spirituel")),
-           "classique": ("Un classique", "colonne", ("classiques", "historique"))}
+           "classique": ("Un classique", "colonne", ("classiques",))}
+# ce qui gâcherait l'envie, et ce qui dit à qui l'on parle plutôt que de quoi
+CONTRE = {"frisson": ("humour", "quotidien"), "rire": ("horreur", "drame", "guerre"), "emotion": ("action", "horreur", "policier", "guerre"), "savoir": ("action", "horreur", "fantasy", "policier")}
+VAGUES = {classement.IDS[g] for g in ("shonen", "seinen", "shojo", "josei", "romans") if g in classement.IDS}
 DUREES = {"court": "Une soirée", "moyen": "Quelques jours", "long": "Un long voyage"}
 
 
@@ -217,11 +220,25 @@ def rangee(u, ident):
 
 
 # ---------- « que lire ? » : trois questions, une réponse ----------
-def que_lire(u, genre="", humeur="", temps="", sauf=()):
-    """Trois livres qui répondent à l'envie du moment, le meilleur d'abord. Quand rien ne répond à tout, on relâche la durée, puis l'envie, et on le dit."""
-    voulus = {classement.IDS[g] for g in HUMEURS[humeur][2]} if humeur in HUMEURS else None
+def _part(x, voulus):
+    """À quel point ce livre est de ce côté-là : tout entier, ou un peu parmi d'autres choses."""
+    g = x["genres"] - VAGUES
+    return len(g & voulus) / len(g) if g else 0
+
+
+def _de_cette_envie(l, humeur):
+    """Les livres d'une envie. Une comédie d'action n'est pas là pour toucher : elle n'y vient que s'il n'y a rien d'autre."""
+    oui, non = ({classement.IDS[g] for g in t} for t in (HUMEURS[humeur][2], CONTRE.get(humeur, ())))
+    r = [x for x in l if x["genres"] & oui]
+    return [x for x in r if not x["genres"] & non] or r, oui
+
+
+def que_lire(u, genre="", humeur="", temps="", sauf=(), tete=()):
+    """Trois livres qui répondent à l'envie du moment, le meilleur d'abord ; `tete` : ceux que l'on vient de voir dans le bac touché. Quand rien ne répond à tout, on relâche la durée, puis l'envie, et on le dit."""
     l, large = [x for x in candidats(u) if (not genre or x["genre"] == genre) and x["f"]["id"] not in set(sauf)], ""
-    ok = lambda x, h, t: (not h or not voulus or x["genres"] & voulus) and (not t or not temps or duree(x["lot"]) == temps)
+    envie, voulus = _de_cette_envie(l, humeur) if humeur in HUMEURS else (l, None)
+    dedans = {x["cle"] for x in envie}
+    ok = lambda x, h, t: (not h or x["cle"] in dedans) and (not t or not temps or duree(x["lot"]) == temps)
     r = [x for x in l if ok(x, True, True)]
     if not r and temps and (r := [x for x in l if ok(x, True, False)]):
         large = "temps"
@@ -229,9 +246,22 @@ def que_lire(u, genre="", humeur="", temps="", sauf=()):
         large = "humeur"
     if not r:
         return {"livres": [], "large": "", "reste": 0}
-    force = lambda x: x["points"] + (.25 * len(x["genres"] & voulus) / max(1, len(x["genres"])) if voulus else 0) + random.random() * .35
-    r.sort(key=lambda x: -force(x))
+    force = lambda x: x["points"] + (.6 * _part(x, voulus) if voulus else 0) + random.random() * .35
+    r.sort(key=lambda x: (not any(y["id"] in tete for y in x["lot"]), -force(x)))
     return {"livres": [carte(x["lot"], x["raison"], False) for x in r[:3]], "large": large, "reste": max(0, len(r) - 3)}
+
+
+def bacs(u):
+    """« Que lire ? » sur l'accueil : pour chaque envie, trois couvertures d'ici qui y répondent. Elles changent chaque jour, et aucune ne sert deux fois."""
+    l, pris, r = [x for x in candidats(u) if x["genre"] != "audio" and x["lot"][0].get("couv")], set(), []
+    for k, (nom, *_) in HUMEURS.items():
+        envie, voulus = _de_cette_envie(l, k)
+        envie.sort(key=lambda x: -x["points"] - .6 * _part(x, voulus))
+        bons = [x for x in _melanger(envie[:60], k, 24) if x["cle"] not in pris][:3]
+        if len(bons) > 1:
+            pris |= {x["cle"] for x in bons}
+            r.append({"id": k, "nom": nom, "livres": [{c: y[c] for c in ("id", "titre", "image")} for y in (carte(x["lot"]) for x in bons)]})
+    return r if len(r) > 2 else []
 
 
 # ---------- dire ses goûts en quelques touches ----------
