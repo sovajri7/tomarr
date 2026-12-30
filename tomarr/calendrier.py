@@ -149,6 +149,8 @@ def _calculer(u):
             mois.append(g); r.append({"mot": classement.NOMS[g] if g is not None else "", **x, "sorte": "gout"})
         else:
             r.append({**x, "sorte": "autre", "mot": ""})
+    sans = comptes.sans()
+    r = [x for x in r if x["oeuvre"]["genre"] not in sans]
     r.sort(key=lambda x: (x["date"], ("serie", "auteur", "gout", "autre").index(x["sorte"]), norm(x["titre"])))
     return r
 
@@ -157,7 +159,7 @@ _memo = {}
 
 
 async def pour(u):
-    v = (base.version("envies", "lectures", "demandes", "complet"), bibliotheque.index()["quand"], _date(0), hash(repr(sorted(comptes.pref("ecartes")))), len(base.cache_lire("parutions relevés") or {}), int(time.time() // 900))
+    v = (base.version("envies", "lectures", "demandes", "complet"), bibliotheque.index()["quand"], _date(0), hash(repr((sorted(comptes.pref("ecartes")), sorted(comptes.sans())))), len(base.cache_lire("parutions relevés") or {}), int(time.time() // 900))
     if _memo.get(u["id"], (None,))[0] != v:
         _memo[u["id"]] = (v, await asyncio.to_thread(_calculer, u))
     l = [{**x, "oeuvre": {**x["oeuvre"]}} for x in _memo[u["id"]][1]]
