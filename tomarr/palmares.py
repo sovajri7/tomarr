@@ -12,11 +12,11 @@ import time
 from pathlib import Path
 
 from . import base, fonds, regles
-from .sources import JOUR, _apple, _json, _sru, apple, calme, client, ici, isbn13, oeuvre
+from .sources import JOUR, _apple, _json, _sru, apple, calme, client, ici, images_isbn, isbn13, oeuvre
 from .texte import cle_serie, couverture, mots, norm
 
 journal = logging.getLogger("tomarr")
-SITES = {"edistat": "https://www.edistat.com/palmares.php", "bdgest": "https://www.bdgest.com/top/ventes",
+SITES = {"edistat": "https://www.edistat.com/palmares.php", "bdgest": "https://www.bdgest.com/top/ventes", "canalbd": "https://www.canalbd.net/",
          "webtoon": "https://www.webtoons.com/fr/ranking/trending", "webtoon-aimes": "https://www.webtoons.com/fr/ranking/popular", "webtoon-titres": "https://www.webtoons.com/fr/originals"}
 TOUS_LES = {"webtoon-titres": 7 * JOUR}
 _repos = 2.2  # secondes entre deux livres à retrouver
@@ -124,6 +124,55 @@ def lire_webtoon(t):
     return r
 
 
+RAYONS_CANAL = {"bd": "BD", "manga": "Manga", "comics": "Comics"}
+RE_TIRAGE = re.compile(r"\s*\((?:[ÉE]dition|Coffret|100 ?%|\d{4}\))[^)]*\)?", re.I)  # « (Édition Collector) », « (2024) (100% Marvel) » : le même livre
+
+
+def lire_canalbd(t):
+    """Une page « Top ventes » des libraires de Canal BD : trois BD, trois mangas et trois comics."""
+    r = []
+    for bloc in re.split(r'<h2 class="block-title">', t)[1:]:
+        m = re.search(r"Les meilleures ventes (\w+)", _texte(bloc[:bloc.find("</h2>")]))
+        if not m or not (rayon := RAYONS_CANAL.get(m[1].lower())):
+            continue
+        for a in re.findall(r'<article class="card-book".*?</article>', bloc, re.S):
+            titre, sous = (RE_TIRAGE.sub("", _texte((re.search(rf'<span class="{c}">(.*?)</span>', a, re.S) or ("", ""))[1])) for c in ("title", "subtitle"))
+            n, jour = re.match(r"Tome\s+(\d+)\s*(?:[-–:]\s*(.*))?$", sous), re.search(r"Paru le\s*<strong>(\d\d)/(\d\d)/(\d\d)<", a)
+            if titre:
+                r.append({"serie": titre if n else None, "numero": int(n[1]) if n else None, "titre": n and n[2] or titre, "nom": titre, "auteurs": [_texte(x) for x in re.findall(r'/personnes/[^"]*">(.*?)</a>', a, re.S)][:3],
+                          "rayon": rayon, "date": f"20{jour[3]}-{jour[2]}-{jour[1]}" if jour else None, "lien": (re.search(r'href="(/articles/[a-z0-9-]+/)"', a) or ("", ""))[1],
+                          "image": (re.search(r'src="(https://canalbd\.b-cdn\.net/[^"]+)"', a) or ("", ""))[1]})
+    return r
+
+
+async def _article(x):
+    """La page du livre chez le libraire, lue une seule fois : elle dit son ISBN, son éditeur et de quoi il parle."""
+    rep = await client().get("https://www.canalbd.net" + x["lien"])
+    t = rep.text if rep.status_code == 200 else ""
+    dit = lambda m: _texte((re.search(m, t, re.S) or ("", ""))[1])
+    if not (i := isbn13(dit(r"EAN13\s*:\s*<span>(.*?)</span>"))):
+        return x
+    return {**x, "isbn13": i, "editeur": dit(r"[ÉE]diteur\s*:\s*<span>(.*?)</span>"), "resume": html.unescape(dit(r'"description"\s*:\s*"((?:[^"\\]|\\.)*)"')).replace('\\"', '"').replace("**", "")[:4000], "image": await asyncio.to_thread(_la_plus_nette, i, x["image"])}
+
+
+def _la_plus_nette(i, secours):
+    """La couverture de cette édition en grand, sinon la petite du libraire."""
+    from . import couvertures as c
+    return next((u for u in images_isbn(i) if c.nette(c.prendre(u))), secours)
+
+
+async def _pages_canalbd(accueil, pages):
+    """Une page par semaine, liée depuis l'accueil. Chacune n'est lue qu'une fois, et un an reste en mémoire : la plus récente d'abord."""
+    neuves = {}
+    for u in dict.fromkeys(re.findall(r"/pages/[a-z0-9-]*top-ventes[a-z0-9-]*/", accueil)):
+        if u not in pages:
+            await asyncio.sleep(1)
+            rep = await client().get("https://www.canalbd.net" + u)
+            if rep.status_code == 200 and (l := lire_canalbd(rep.text)):
+                neuves[u] = l
+    return dict([*neuves.items(), *pages.items()][:60])
+
+
 LIRE = {"edistat": lire_edistat, "bdgest": lire_bdgest, "webtoon": lire_webtoon, "webtoon-aimes": lire_webtoon, "webtoon-titres": lire_webtoon}
 
 
@@ -139,9 +188,10 @@ async def relever(site):
     v["quand"] = time.time() - TOUS_LES.get(site, JOUR / 2) + 7200  # en cas d'échec, on retente dans deux heures
     try:
         rep = await client().get(SITES[site])
-        l = LIRE[site](rep.text) if rep.status_code == 200 else []
+        pages = await _pages_canalbd(rep.text, v.get("pages") or {}) if site == "canalbd" and rep.status_code == 200 else {}
+        l = [x for p in pages.values() for x in p] if site == "canalbd" else LIRE[site](rep.text) if rep.status_code == 200 else []
         if len(l) >= 5:
-            v = {"quand": time.time(), "liste": l}
+            v = {"quand": time.time(), "liste": l, **({"pages": pages} if pages else {})}
         else:
             journal.warning("palmarès %s : %s, %d titres", site, rep.status_code, len(l))
     except Exception as e:
@@ -191,16 +241,24 @@ async def _de_la_bnf(isbn):
         return ""  # pas encore déposé, ou catalogue fermé : le titre reste tel quel
 
 
+RE_DESSIN = re.compile(r"BD|Manga|Comics|dessin")
+
+
 async def _retrouver(x):
     q = f"{x['serie']} tome {x['numero']}" if x.get("serie") else " ".join([re.split(r"\s*[:(]\s*", x["titre"])[0], *(mots(x["auteurs"][0])[-1:] if x["auteurs"] else [])])
-    l = [(c, o["genre"] != "livre" if "BD" in x["rayon"] or "dessin" in x["rayon"] else o["genre"] == "livre", o) for o in await apple(q[:120], limite=40) if o["langue"] == regles.maison() and not o["adulte"] and (c := _convient(x, o))]
+    l = [(c, (o["genre"] != "livre") == bool(RE_DESSIN.search(x["rayon"])), o) for o in await apple(q[:120], limite=40) if o["langue"] == regles.maison() and not o["adulte"] and (c := _convient(x, o))]
     if l:
         o = max(l, key=lambda y: y[:2] + (bool(y[2]["image"]),))[2]
         return {**o, "image": o["image"] or x.get("image"), "isbn13": o["isbn13"] or x.get("isbn13")} if o["image"] or x.get("image") else {}
+    if not x.get("isbn13") and x.get("lien"):
+        x = await _article(x)
     if not x.get("isbn13"):
         return {}
     # Pas de version numérique : la librairie en sait assez pour le montrer.
-    dessin = "dessin" in x["rayon"]
+    if x.get("lien"):
+        return oeuvre(id="isbn:" + x["isbn13"], source="Librairie", genre={"Comics": "comic", "Manga": "manga"}.get(x["rayon"], "bd"), titre=x["titre"], serie=x["serie"], numero=x["numero"], auteurs=x["auteurs"], editeur=x["editeur"],
+                      resume=x["resume"], date=x["date"], annee=int(x["date"][:4]) if x["date"] else None, isbn13=x["isbn13"], image=x["image"] or None)
+    dessin = bool(RE_DESSIN.search(x["rayon"]))
     titre = _accents(x["titre"], await _de_la_bnf(x["isbn13"]))
     n = RE_FIN_TITRE.search(titre)
     serie = _majuscule(titre[:n.start()].strip(" -–:;,")) if n and n.start() > 1 else None
@@ -210,11 +268,13 @@ async def _retrouver(x):
 
 async def retrouver(limite=40):
     """Met une fiche sur les titres des palmarès, quelques-uns à la fois. Rend combien il en restait à faire."""
-    a_faire = [x for site in ("edistat", "bdgest") for x in lu(site) if base.cache_lire(_cle(x)) is None]
+    a_faire = [x for site in ("canalbd", "edistat", "bdgest") for x in lu(site) if base.cache_lire(_cle(x)) is None]
     for x in a_faire[:limite]:
         try:
             await calme()
             o = await _retrouver(x)
+            if o and x["rayon"] == "Comics":
+                o = {**o, "genre": "comic"}  # le libraire sait mieux que le catalogue dans quel rayon il range ce livre
         except Exception as e:
             journal.info("palmarès, %s : %s", x["titre"], type(e).__name__)
             break  # Apple demande qu'on patiente
@@ -223,10 +283,24 @@ async def retrouver(limite=40):
     return len(a_faire)
 
 
+VENDEURS = {"livre": ("edistat",), "manga": ("edistat", "canalbd"), "bd": ("bdgest", "canalbd", "edistat"), "comic": ("canalbd", "bdgest", "edistat")}
+
+
 def vendus(genre):
     """Les plus vendus de la semaine en France pour une catégorie, le premier d'abord."""
-    listes = [[o for x in lu(site) if (o := base.cache_lire(_cle(x))) and (o["genre"] == genre or genre == "livre" and o["genre"] == "livre")] for site in (("edistat",) if genre in ("livre", "manga") else ("bdgest", "edistat"))]
+    listes = [[o for x in lu(site) if (o := base.cache_lire(_cle(x))) and o["genre"] == genre] for site in VENDEURS.get(genre, ("bdgest", "edistat"))]
     return meler(listes)
+
+
+def tomes(noms):
+    """{numéro: tome} de ce que les libraires de BD ont vendu d'une série. Le tome 3 en rayon veut dire que le 1 et le 2 existent."""
+    cles, r = {cle_serie(n) for n in noms}, {}
+    for x in lu("canalbd"):
+        if x["serie"] and x["numero"] and cle_serie(x["serie"]) in cles:
+            o = base.cache_lire(_cle(x)) or {}
+            r.setdefault(x["numero"], {"titre": x["titre"] if cle_serie(x["titre"]) not in cles else "", "isbn13": o.get("isbn13"), "editeur": o.get("editeur"), "date": x["date"], "annee": int(x["date"][:4]) if x["date"] else None,
+                                       "resume": o.get("resume") or "", "image": o.get("image") or x["image"]})
+    return {n: r.get(n) or {} for n in range(1, max(r, default=0) + 1)} if max(r, default=0) <= 60 else r
 
 
 def du_rayon(genre):
