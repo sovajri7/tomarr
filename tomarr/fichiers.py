@@ -635,11 +635,12 @@ def deposer(temp, nom, e):
     return cible.name
 
 
-def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depose=lambda d: None, juge=None):
+def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depose=lambda d: None, juge=None, exigeant=0):
     """Prépare tous les fichiers d'un téléchargement et les dépose. Rend (déposés, problèmes).
 
     `deja` : ce qu'un essai précédent a déposé, à ne pas refaire. `depose` est prévenu à chaque fichier déposé.
-    `juge` reçoit ce qui cloche dans un fichier : s'il répond vrai, le fichier n'est pas rangé."""
+    `juge` reçoit ce qui cloche dans un fichier : s'il répond vrai, le fichier n'est pas rangé.
+    `exigeant` : 0 pour une version que tu as choisie, 1 pour une que Tomarr a choisie, 2 quand son nom ne prouve rien. Là, il faut qu'un de ses volumes se fasse reconnaître, sinon ils attendent ta réponse."""
     deja = {d["source"]: d for d in deja}
     chemins = [Path(p) for p in chemins]
     with tempfile.TemporaryDirectory(dir=dossier_temp()) as t:
@@ -650,6 +651,7 @@ def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depos
         if not lots:
             raise Erreur("aucun livre reconnu dans ce téléchargement")
         faits, soucis = [], []
+        sur = exigeant < 2 or any(controle.preuve(src, e, o, tomes, infos_pour(o, tomes, numero if len(lots) == 1 and n is None else n, chap, src[0].name), chap)[0] == "oui" for n, chap, e, src in lots[:8])
         for k, (n, chap, e, src) in enumerate(lots):
             avance(k / len(lots), src[0].name)
             origine = os.path.join(src[0].parent.name, src[0].name)
@@ -666,7 +668,12 @@ def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depos
                 m = {"titre_fiche": re.sub(r"\s+", " ", re.sub(r"[_.]+", " ", src[0].stem)).strip(), "nom": nom_sur(src[0].stem), "auteurs": [], "langue": "fr", "neutre": True}
             else:
                 m = infos_pour(o, tomes, n, chap, src[0].name)
-            if juge and not m.get("neutre") and (tort := controle.refus(src, e, o, tomes, m, chap)):
+            tort, doute = juge and not m.get("neutre") and controle.refus(src, e, o, tomes, m, chap), ""
+            if juge and not tort and not m.get("neutre") and o["genre"] in DESSINES:
+                dit, pourquoi = controle.preuve(src, e, o, tomes, m, chap)
+                tort = pourquoi if dit == "non" else None
+                doute = "" if not exigeant else pourquoi if dit == "doute" else "" if sur or dit == "oui" else "rien dans ce fichier ne prouve que c'est la bonne série"
+            if tort:
                 if juge(tort):
                     soucis.append(f"{src[0].name} n'a pas été rangé : {tort}")
                     continue
@@ -697,7 +704,7 @@ def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depos
                     f = e
                     shutil.copyfile(src[0], tmp)
                 faits.append(deposer(tmp, m["nom"], f))
-                depose({"nom": faits[-1], "source": origine, "numero": m.get("numero"), "chapitre": bool(chap), **({"neutre": True} if m.get("neutre") else {})})
+                depose({"nom": faits[-1], "source": origine, "numero": m.get("numero"), "chapitre": bool(chap), **({"neutre": True} if m.get("neutre") else {}), **({"doute": doute} if doute else {})})
             except (Erreur, subprocess.TimeoutExpired) as err:
                 soucis.append(f"{src[0].name} : {err if isinstance(err, Erreur) else 'trop long'}")
             except OSError as err:  # disque plein, droits : inutile d'insister sur les suivants
