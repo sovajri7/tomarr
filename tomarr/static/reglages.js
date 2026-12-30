@@ -1,8 +1,9 @@
-import { S, GENRES, NOMS, h, api, fil, annoncer, majuscule, cadre, couleur, icone, logo, aller, pluriel, taille, admin, image, parlee, laLangue, oublierEcrans, LANGUES } from "./outils.js";
+import { S, GENRES, NOMS, h, api, fil, annoncer, majuscule, cadre, couleur, icone, logo, aller, pluriel, taille, admin, moi, pastille, image, parlee, laLangue, sansAccent, LANGUES } from "./outils.js";
+import { tr } from "./langue.js";
 import { sources } from "./sources.js";
-import { champ, dire, formulaire, segments, bascule, porteVers, groupe, choixLangues } from "./compte.js";
-import { rangement } from "./organiser.js";
-import { reglerCourriel } from "./liseuses.js";
+import { champ, dire, formulaire, segments, bascule, porteVers, groupe, choixLangues, pageMoi, pagePersonnes } from "./compte.js";
+import { pageAllure, pageAccueil, pageGouts, pageLecture } from "./personnel.js";
+import { reglerCourriel, pageLiseuses } from "./liseuses.js";
 
 /* chaque choix s'enregistre dès qu'on y touche */
 async function garder(r, cle, valeur) {
@@ -17,7 +18,7 @@ export const DEPARTS = [["equilibre", "Équilibré", "Le bon compromis"], ["beau
 const TAILLES = [[0, "Pas de limite"], [50, "50 Mo"], [100, "100 Mo"], [200, "200 Mo"], [500, "500 Mo"], [1000, "1 Go"], [2000, "2 Go"]], MINIS = [[0, "Pas de minimum"], [1, "1 Mo"], [5, "5 Mo"], [10, "10 Mo"], [30, "30 Mo"], [60, "60 Mo"]];
 const EFFETS = [["exiger", "Obligatoire"], ["preferer", "Préféré"], ["eviter", "À éviter"], ["refuser", "Interdit"]], FORMATS = { dessin: ["cbz", "cbr", "epub", "pdf"], livre: ["epub", "azw3", "mobi", "pdf"], audio: ["m4b", "mp3"] };
 const groupeDe = g => g === "audio" ? "audio" : g === "livre" ? "livre" : "dessin";
-function pagePrendre(r, zone) {
+function pagePrendre(zone, r) {
   let g = sessionStorage.getItem("tomarr-regle") || ""; const departs = h("div", { class: "departs", role: "radiogroup", "aria-label": "Départs tout prêts" }), portes = h("div", { class: "sortes", role: "group", "aria-label": "Règle pour" }), regles = h("div", { class: "bloc-reglages" }), motsZone = h("div", { class: "bloc-reglages" }), essai = simulateur();
   const plus = h("div", { class: "bloc-reglages" }), repli = h("details", { class: "repli", open: sessionStorage.getItem("tomarr-plus-regles") === "1", ontoggle: () => sessionStorage.setItem("tomarr-plus-regles", repli.open ? "1" : "") }, h("summary", {}, "Plus de règles"), plus, motsZone);
   zone.append(departs, portes, h("div", { class: "deux-colonnes" }, h("div", {}, regles, repli), essai.noeud));
@@ -35,7 +36,7 @@ function pagePrendre(r, zone) {
     portes.replaceChildren(...[["", "Pour tout"], ...GENRES.slice(1)].map(([id, n]) => h("button", { type: "button", "data-g": id, "data-id": id, "aria-pressed": String(id === g), onclick: () => { g = id; sessionStorage.setItem("tomarr-regle", g); peindre(); } }, id && icone(id), n, id && Object.keys(c.par[id] || {}).length > 0 && h("i", { class: "point", title: "A ses propres règles" }))));
     const fam = g && groupeDe(g), l = [
       ligne("Quand une version convient", null, segments("Quand une version convient", [[true, "La prendre"], [false, "Me demander"]], v("auto"), y => poser({ auto: y })), rendre("auto")),
-      ligne("Langue des livres", v("langue").includes("-") ? `${majuscule(laLangue(v("langue").split("-")[1]))}, seulement après ton accord.` : null, choixLangues(v("langue"), y => poser({ langue: y })), rendre("langue")),
+      ligne("Langue recherchée", v("langue").includes("-") ? `${majuscule(laLangue(v("langue").split("-")[1]))}, seulement après ton accord.` : null, choixLangues(v("langue"), y => poser({ langue: y })), rendre("langue")),
       g !== "livre" && ligne("Qualité", null, segments("Qualité", [["leger", "Légère"], ["", "Normale"], ["beau", "Belle"]], v("poids"), y => poser({ poids: y })), rendre("poids")),
       ligne("Taille d'un tome", "Maximum, puis minimum.", h("span", { class: "paire" }, choix("Taille au plus", avec(TAILLES, v("taille_max"), y => `${y} Mo`), v("taille_max"), y => poser({ taille_max: +y })), choix("Taille au moins", avec(MINIS, v("taille_min"), y => `${y} Mo`), v("taille_min"), y => poser({ taille_min: +y }))), rendre("taille_max") || rendre("taille_min") ? () => poser({ taille_max: null, taille_min: null }) : null),
       ligne("Seeds au minimum", "En dessous, Tomarr n'y touche pas.", choix("Seeds au minimum", avec([[1, "1 seed"], [2, "2 seeds"], [3, "3 seeds"], [5, "5 seeds"], [10, "10 seeds"], [20, "20 seeds"]], v("sources_min"), y => `${y} seeds`), v("sources_min"), y => poser({ sources_min: +y })), rendre("sources_min")),
@@ -83,19 +84,17 @@ function simulateur() {
 const TOUS = [[1, "Toutes les heures"], [3, "Toutes les 3 heures"], [6, "Toutes les 6 heures"], [12, "Deux fois par jour"], [24, "Tous les jours"], [48, "Tous les 2 jours"], [72, "Tous les 3 jours"], [168, "Toutes les semaines"], [336, "Toutes les 2 semaines"], [720, "Tous les mois"], [2160, "Tous les 3 mois"]];
 const DUREES = [[1, "1 heure"], [3, "3 heures"], [6, "6 heures"], [12, "12 heures"], [24, "1 jour"], [48, "2 jours"], [72, "3 jours"], [168, "1 semaine"], [336, "2 semaines"], [720, "1 mois"]];
 const delai = (r, cle, nom, detail, l) => ligne(nom, detail, choix(nom, avec(l, r.rythme[cle], v => `${v} heures`), r.rythme[cle], v => garder(r, "rythme", { [cle]: +v })));
-function pageMieux(r, zone) {
+function pageRythme(zone, r) {
   const c = r.ameliorer, g = k => v => garder(r, "ameliorer", { [k]: v });
-  zone.append(groupe("Remplacer un livre déjà rangé par une version", bascule("Dans la bonne langue", r.choix.langue === "toutes" ? null : majuscule(parlee(r.choix.langue.split("-")[0])), c.langue, g("langue")), bascule("Dans un format préféré", null, c.format, g("format")), bascule("Avec un mot préféré", null, c.mots, g("mots"))),
-    groupe(null, ligne("Quand il trouve mieux", c.auto ? "Ta progression dans l'ancien exemplaire est perdue." : null, segments("Quand il trouve mieux", [[false, "Me demander"], [true, "Remplacer"]], c.auto, v => garder(r, "ameliorer", { auto: v }))), delai(r, "mieux", "Il regarde", null, TOUS)));
-}
-function pageRythme(r, zone) {
   zone.append(groupe("Ce qui est introuvable", delai(r, "absent", "Il cherche à nouveau", null, TOUS), delai(r, "vieux", "Après un mois sans succès", null, TOUS)),
     groupe("Ce que tu suis", delai(r, "serie", "Les séries", null, TOUS), delai(r, "auteur", "Les auteurs", null, TOUS)),
-    groupe("Ce qui coince", delai(r, "muet", "Un torrent sans seed", "Remplacé par un autre après ce temps.", DUREES), delai(r, "panne", "Un site en panne", "Mis de côté pendant ce temps.", DUREES)));
+    groupe("Ce qui coince", delai(r, "muet", "Un torrent sans seed", "Remplacé par un autre après ce temps.", DUREES), delai(r, "panne", "Un site en panne", "Mis de côté pendant ce temps.", DUREES)),
+    groupe("Remplacer un livre déjà rangé par une version", bascule("Dans la bonne langue", r.choix.langue === "toutes" ? null : majuscule(parlee(r.choix.langue.split("-")[0])), c.langue, g("langue")), bascule("Dans un format préféré", null, c.format, g("format")), bascule("Avec un mot préféré", null, c.mots, g("mots")),
+      ligne("Quand il trouve mieux", "Remplacer efface ta progression dans l'ancien.", segments("Quand il trouve mieux", [[false, "Me demander"], [true, "Remplacer"]], c.auto, v => garder(r, "ameliorer", { auto: v }))), delai(r, "mieux", "Il regarde", null, TOUS)));
 }
-function pageRanger(r, zone, bibs) {
+function pageRanger(zone, r, { sonder }) {
   const g = r.grimmory, lieux = h("div", { class: "bloc-reglages" });
-  bibs.then(l => { lieux.replaceChildren(...(l?.length > 1 ? GENRES.slice(1).map(([k, nom]) => ligne(h("span", { class: "nom-genre", "data-g": k }, icone(k), nom), null, choix(nom, [["", "Selon le nom"], ...l.map(b => [b.id, b.nom])], g.ranger[k] ?? "", v => garder(r, "grimmory", { ...r.grimmory, ranger: { ...r.grimmory.ranger, [k]: v } })))) : [h("p", { class: "dit" }, "Relie Grimmory pour choisir où va chaque genre.")])); });
+  sonder.grimmory().then(l => { lieux.replaceChildren(...(l?.length > 1 ? GENRES.slice(1).map(([k, nom]) => ligne(h("span", { class: "nom-genre", "data-g": k }, icone(k), nom), null, choix(nom, [["", "Selon le nom"], ...l.map(b => [b.id, b.nom])], g.ranger[k] ?? "", v => garder(r, "grimmory", { ...r.grimmory, ranger: { ...r.grimmory.ranger, [k]: v } })))) : [h("p", { class: "dit" }, "Relie Grimmory pour choisir où va chaque genre.")])); });
   zone.append(h("div", { class: "bloc-reglages" }, bascule("Ranger tout seul", "Sinon, les livres attendent dans Grimmory.", g.auto, v => garder(r, "grimmory", { ...r.grimmory, auto: v })), bascule("Alléger les volumes trop lourds", "Au-delà de 1 Mo par page. Aucune page ne se perd.", r.confort.alleger, v => garder(r, "confort", { ...r.confort, alleger: v })), bascule("Soigner les couvertures", "Remplace les images floues et accorde les tomes d'une série.", r.confort.couvertures, v => garder(r, "confort", { ...r.confort, couvertures: v }))), h("h2", { class: "sous" }, "Chaque genre dans sa bibliothèque"), lieux);
 }
 
@@ -126,7 +125,7 @@ const embleme = (id, nom, relie) => { const v = h("i", { class: "voyant" }), e =
 
 /* ---------- les réglages de Grimmory, sans quitter Tomarr ---------- */
 const k_ = s => s.secrets[0] === "cookie" ? "cookie" : "clé", CHAMPS = { apiKey: ["Clé d'accès", "Laisse vide pour garder celle en place."], cookie: ["Cookie", "Laisse vide pour garder celui en place."], domain: ["Pays", "fr, com, de, co.uk…"], language: ["Langue", "fr, en…"], country: ["Pays", "fr, us…"] };
-async function pageGrimmory(r, zone) {
+async function pageGrimmory(zone, r) {
   if (!r.grimmory.url) return zone.append(h("p", { class: "dit" }, "Relie d'abord Grimmory, dans Connexions."));
   const attente = h("p", { class: "dit" }, "Lecture des réglages de Grimmory…"); zone.append(attente);
   let g; try { g = await api("grimmory/reglages"); } catch (x) { return dire(attente, majuscule(x.message), "ko"); }
@@ -153,49 +152,93 @@ async function pageGrimmory(r, zone) {
       nombre("Taille maximum d'un ajout à la main", null, g.envoi_mo, [100, 200, 500, 1000, 2000], v => poser({ envoi_mo: v })), nombre("Place gardée pour ouvrir vite", null, g.cache_mo, [1000, 2000, 5000, 10000, 20000], v => poser({ cache_mo: v })))),
     r.grimmory.lecture ? h("p", { class: "dit apres" }, "Le reste se règle ", h("a", { class: "lien", href: r.grimmory.lecture.replace(/\/$/, "") + "/settings", target: "_blank", rel: "noopener" }, "dans Grimmory"), ".") : "");
 }
-/* ---------- son accueil : les sections, et le mot de la fin ---------- */
-function pageAccueil(r, zone) {
-  const x = rangement(() => scrollTo({ top: 0, behavior: "smooth" }));
-  zone.classList.add("serre"); zone.append(h("div", { class: "bloc-reglages ranger-ici" }, x.liste), x.ajout, h("p", { class: "dit apres" }, h("button", { type: "button", class: "lien", onclick: () => x.garder(null) }, "Remettre comme au début")),
-    groupe("Tout en bas", bascule("Le mot de soutien", "GitHub et Ko-fi, en petit.", S.etat.soutien !== false, async v => { await api("moi", "PATCH", { soutien: v }); S.etat.soutien = v; oublierEcrans(); })));
-  x.lire().catch(y => annoncer(majuscule(y.message), true));
+/* ---------- ce à quoi Tomarr est relié ---------- */
+function pageConnexions(zone, r, { sonder }) {
+  const montrer = (b, v, f) => async () => { const e = await f(); if (v) v.voyant.className = "voyant " + e.c; b.dire(e.t, e.c === "ko" ? "ko" : ""); };
+  const eq = embleme("qbit", "qBittorrent", r.qbit.url), eg = embleme("grimmory", "Grimmory", r.grimmory.url);
+  const qb = porteVers(eq, "qBittorrent", "Vérification…", () => reglerQbit(r, () => { sonder.oublier("qbit"); voirQ(); })), gr = porteVers(eg, "Grimmory", "Vérification…", () => reglerGrimmory(r, () => { sonder.oublier("grimmory"); voirG(); })), po = porteVers("courriel", "E-mails", "Vérification…", () => reglerCourriel(() => { sonder.oublier("poste"); voirP(); }));
+  const voirQ = montrer(qb, eq, () => sonder.etat("qbit")), voirG = montrer(gr, eg, () => sonder.etat("grimmory")), voirP = montrer(po, null, () => sonder.etat("poste"));
+  const adresse = h("form", { class: "ligne-reglage", onsubmit: async e => { e.preventDefault(); try { const x = await api("reglages", "PUT", { adresse: adresse.elements[0].value }); r.adresse = adresse.elements[0].value = x.adresse; await S.relireEtat(); annoncer("Enregistré"); } catch (y) { annoncer(majuscule(y.message), true); } } },
+    h("span", {}, h("b", {}, "Adresse de Tomarr"), h("small", {}, "En https, chacun peut lire sans réseau."), h("input", { class: "champ", value: r.adresse || "", placeholder: location.origin, "aria-label": "Adresse publique de Tomarr", inputmode: "url", autocomplete: "off" })), h("button", { class: "bouton doux" }, "Enregistrer"));
+  zone.append(groupe(null, qb, gr, po), h("div", { class: "bloc-reglages adresse" }, adresse), groupe(null, porteVers("porte", "Premiers pas", "Revoir l'installation", () => aller({ vue: "premiers-pas" }))));
+  voirQ(); voirG(); voirP();
 }
-/* ---------- ce qui touche aux liseuses de tout le monde ---------- */
-async function pageLiseuses(r, zone) {
-  const envoi = porteVers("bulle", "Envoi par e-mail", "Vérification…", () => reglerCourriel(voir)), voir = () => api("courriel").then(c => envoi.dire(c.hote ? `Depuis ${c.de}` : "À régler, pour les Kindle", c.hote ? "" : "ko")).catch(x => envoi.dire(majuscule(x.message), "ko"));
-  const base = (r.adresse || location.origin).replace(/\/$/, "");
-  zone.append(groupe(null, envoi, porteVers("liseuse", "Mes liseuses", "Ajouter la tienne", () => aller({ vue: "liseuses" }))),
-    groupe("Adresses à connaître", h("div", { class: "ligne-reglage" }, h("span", {}, h("b", {}, "Pour le navigateur d'une liseuse"), h("small", {}, base + "/liseuse"))), h("div", { class: "ligne-reglage" }, h("span", {}, h("b", {}, "Pour une application (catalogue OPDS)"), h("small", {}, base + "/opds")))));
-  voir();
+/* l'état de chaque branchement, demandé une seule fois : la page qui le montre et le point dans le menu s'en servent */
+function sondes(r) {
+  const faits = {}, SIMPLES = ["nyaa", "torznab", "opds", "rss"], ko = x => ({ c: "ko", t: majuscule(x.message) });
+  const F = {
+    qbit: async () => { if (!r.qbit.url) return { c: "", t: "À relier" }; const t = await api("tester/qbit", "POST", r.qbit); return t.visible === false ? { c: "ko", t: "Dossier introuvable" } : { c: "ok", t: "Connecté" }; },
+    grimmory: async () => { if (!r.grimmory.url || !r.grimmory.mdp) return { c: "", t: "À relier" }; const t = await api("tester/grimmory", "POST", { ...r.grimmory, doux: true }); return { ...(t.manque.length ? { c: "ko", t: "Droits insuffisants" } : { c: "ok", t: `Relié, ${pluriel(r.bibliotheque, "livre")}` }), l: t.bibliotheques }; },
+    poste: async () => { const c = await api("courriel"); return { c: "", t: c.hote ? `Depuis ${c.de}` : "Mots de passe oubliés, Kindle" }; },
+    sources: async () => { const l = await api("sources"), sites = l.flatMap(s => s.sites.filter(i => SIMPLES.includes(s.type) ? !s.coupee : i.actif)); return { c: l.some(s => s.erreur) || !sites.length ? "ko" : "" }; },
+  };
+  const etat = k => faits[k] ||= F[k]().catch(ko);
+  return { etat, oublier: k => { delete faits[k]; }, grimmory: async () => (await etat("grimmory")).l || [] };
 }
 
-/* ---------- la page : les parties à gauche, celle qu'on règle à droite ; sur un téléphone, l'une puis l'autre ---------- */
-const PARTIES = [["prendre", "Ce que Tomarr prend", "filtre", pagePrendre], ["mieux", "Meilleures versions", "monter", pageMieux], ["rythme", "Rythme de recherche", "horloge", pageRythme], ["rangement", "Rangement", "ranger", pageRanger], ["sources", "Sources", "sources", null], ["grimmory", "Dans Grimmory", "etagere", pageGrimmory], ["liseuses", "Liseuses", "liseuse", pageLiseuses], ["accueil", "Mon accueil", "maison", pageAccueil]];
-const SIMPLES = ["nyaa", "torznab", "opds", "rss"];
+/* ---------- la page : tout au même endroit, ce qui est à soi puis ce qui est à la maison. Sur un téléphone, la liste puis la partie choisie ---------- */
+const TOI = [["moi", "Mon compte", null, pageMoi], ["allure", "Apparence", "palette", pageAllure], ["accueil", "Accueil et menu", "maison", pageAccueil], ["gouts", "Mes goûts", "coeur", pageGouts], ["lecture", "Lecture", "livre", pageLecture], ["liseuses", "Liseuses", "liseuse", (zone, r, o) => pageLiseuses(zone, o.vivant)]];
+const MAISON = [["prendre", "Ce que Tomarr prend", "filtre", pagePrendre], ["rythme", "Recherche automatique", "horloge", pageRythme], ["sources", "Sources", "sources", (zone, r, o) => sources(zone, o.vivant)], ["rangement", "Rangement", "ranger", pageRanger], ["grimmory", "Grimmory", "etagere", pageGrimmory], ["connexions", "Connexions", "prise", pageConnexions], ["personnes", "Personnes", "personnes", (zone, r, o) => pagePersonnes(zone, o.vivant, x => o.compter("personnes", x.attente.length + x.oublis.length))]];
+/* ce que l'on peut chercher : le nom affiché, sa partie, et d'autres façons de le dire */
+const INDEX = [["Nom", "moi", "pseudo prenom"], ["Adresse e-mail", "moi", "mail courriel"], ["Mot de passe", "moi", "password securite"], ["Mes lectures", "moi", "progression grimmory"], ["Livres sur cet appareil", "moi", "hors ligne telechargement offline"], ["Se déconnecter", "moi", "sortir quitter logout"],
+  ["Couleur", "allure", "fond teinte theme"], ["Taille des couvertures", "allure", "grande petite affiches"], ["Sous les couvertures", "allure", "titre auteur texte"], ["Langue de Tomarr", "allure", "anglais francais english interface"],
+  ["Tomarr s'ouvre sur", "accueil", "page demarrage depart"], ["Dans le menu", "accueil", "cacher onglet barre"], ["Les sections de l'accueil", "accueil", "ordre rangee masquer ajouter"], ["Soutenir Tomarr", "accueil", "ko-fi github don"],
+  ["Ce que je lis", "gouts", "categories manga bd comics webtoon audio cacher"], ["Dire ce que j'aime", "gouts", "conseils recommandations suggestions"], ["Ce que j'ai écarté", "gouts", "refuse non propose"], ["Langue de recherche", "gouts", "francais anglais espagnol edition vf vo"], ["Cacher ce que j'ai", "gouts", "masquer decouvrir deja"], ["Contenu pour adultes", "gouts", "x adulte nsfw"],
+  ["Taille du texte", "lecture", "police lettres gros"], ["Fond", "lecture", "papier sepia nuit"], ["Police", "lecture", "ecriture lettres"], ["Lignes", "lecture", "interligne aere"], ["Les images", "lecture", "pages double sens droite gauche defiler zoom planches"],
+  ["Adresses à connaître", "liseuses", "opds koreader kobo kindle"]];
+const INDEX_MAISON = [["Quand une version convient", "prendre", "automatique accord grab"], ["Langue recherchée", "prendre", "francais anglais vf"], ["Qualité", "prendre", "scan poids leger"], ["Taille d'un tome", "prendre", "maximum minimum mo"], ["Seeds au minimum", "prendre", "sources torrent stalled"], ["Pour une série", "prendre", "lots integrale tome"], ["Formats", "prendre", "cbz epub pdf mobi m4b"], ["Mots dans le nom d'une version", "prendre", "equipe team interdit prefere"],
+  ["Ce qui est introuvable", "rythme", "chercher frequence heures"], ["Ce que tu suis", "rythme", "series auteurs nouveautes"], ["Un torrent sans seed", "rythme", "bloque stalled"], ["Un site en panne", "rythme", "erreur"], ["Quand il trouve mieux", "rythme", "upgrade remplacer ameliorer"],
+  ["Sources", "sources", "jackett prowlarr nyaa torznab site indexeur opds rss flaresolverr"], ["Ranger tout seul", "rangement", "automatique deplacer"], ["Alléger les volumes trop lourds", "rangement", "compresser poids"], ["Soigner les couvertures", "rangement", "image floue"], ["Chaque genre dans sa bibliothèque", "rangement", "dossier"],
+  ["Où il cherche les fiches", "grimmory", "metadonnees amazon google"], ["Nouveaux livres", "grimmory", "bookdrop fiche"], ["Kobo", "grimmory", "kepub liseuse"], ["Les bibliothèques", "grimmory", "relire dossiers scan"],
+  ["qBittorrent", "connexions", "torrent telechargement client"], ["Grimmory", "connexions", "bibliotheque livres"], ["E-mails", "connexions", "smtp mail gmail kindle"], ["Adresse de Tomarr", "connexions", "https domaine url hors ligne"], ["Premiers pas", "connexions", "installation"],
+  ["Inscription", "personnes", "compte inviter ouvert ferme"], ["Personnes", "personnes", "utilisateurs amis roles moderateur admin inviter"]];
 const large = () => matchMedia("(min-width:1101px)").matches;
-async function vueReglages(e) {
-  if (!admin()) return S.vues.compte({});
-  let partie = PARTIES.some(p => p[0] === e.partie) ? e.partie : large() ? "prendre" : "";
-  const menu = h("nav", { class: "reglages-menu", "aria-label": "Réglages" }), zone = h("div", { class: "reglages-zone" }), gauche = h("div", {}, h("h1", {}, "Réglages"), menu), j = cadre("reglages", h("div", { class: "page reglages-page" + (partie && e.partie ? " dedans" : "") }, gauche, zone)); couleur(null);
+let ouverte = null;
+function vueReglages(e) {
+  if (ouverte?.la()) return ouverte.ouvrir(e);
+  const parties = [...TOI, ...(admin() ? MAISON : [])], index = [...INDEX, ...(admin() ? INDEX_MAISON : [])], portes = new Map();
+  const q = h("input", { type: "search", placeholder: "Chercher un réglage", "aria-label": "Chercher un réglage", autocomplete: "off", spellcheck: "false" }), menu = h("nav", { class: "reglages-menu", "aria-label": "Réglages" }), trouves = h("div", { class: "reglages-menu", hidden: true }), zone = h("div", { class: "reglages-zone" });
+  const gauche = h("div", {}, h("h1", {}, "Réglages"), h("label", { class: "chercher-reglage" }, icone("loupe"), q), menu, trouves), page = h("div", { class: "page reglages-page" }, gauche, zone), j = cadre("reglages", page); couleur(null);
   new ResizeObserver(() => gauche.style.setProperty("--h", gauche.offsetHeight + "px")).observe(gauche);  // plus haut que l'écran, le menu suit la page jusqu'à son bout
-  let r; try { r = await api("reglages"); } catch (x) { if (j === S.jeton) zone.replaceChildren(h("p", { class: "dit ko" }, majuscule(x.message))); return; }
-  if (j !== S.jeton) return;
-  const resume = { prendre: () => `${DEPARTS.find(d => d[0] === r.depart)?.[1] || "À ta façon"}, ${parlee(r.choix.langue.split("-")[0]) || "toutes langues"}`, mieux: () => r.ameliorer.auto ? "Remplacées toutes seules" : "Proposées, jamais imposées", rythme: () => `Introuvable : ${(TOUS.find(t => t[0] === r.rythme.absent)?.[1] || `toutes les ${r.rythme.absent} heures`).toLowerCase()}`, rangement: () => r.grimmory.auto ? "Automatique dans Grimmory" : "À la main dans Grimmory", sources: () => "Vérification…", grimmory: () => "Fiches, couvertures, Kobo", liseuses: () => "Kindle, OPDS, KOReader", accueil: () => "Ses sections et leur ordre" };
-  const portes = Object.fromEntries(PARTIES.map(([id, nom, signe]) => { const b = porteVers(signe, nom, resume[id](), () => aller({ vue: "reglages", partie: id }, large() && !!e.partie)); if (id === partie) b.setAttribute("aria-current", "page"); return [id, b]; }));
-  const eq = embleme("qbit", "qBittorrent", r.qbit.url), eg = embleme("grimmory", "Grimmory", r.grimmory.url), qb = porteVers(eq, "qBittorrent", "Vérification…", () => reglerQbit(r, voirQbit)), gr = porteVers(eg, "Grimmory", "Vérification…", () => reglerGrimmory(r, voirGrimmory));
-  const etat = (b, v, c, t) => { v.voyant.className = "voyant " + c; b.dire(t, c === "ko" ? "ko" : ""); };
-  const voirQbit = () => r.qbit.url ? api("tester/qbit", "POST", r.qbit).then(t => etat(qb, eq, t.visible === false ? "ko" : "ok", t.visible === false ? "Dossier introuvable" : "Connecté")).catch(x => etat(qb, eq, "ko", majuscule(x.message))) : etat(qb, eq, "", "À relier");
-  const voirGrimmory = () => r.grimmory.url && r.grimmory.mdp ? api("tester/grimmory", "POST", { ...r.grimmory, doux: true }).then(t => { etat(gr, eg, t.manque.length ? "ko" : "ok", t.manque.length ? "Droits insuffisants" : `Relié, ${pluriel(r.bibliotheque, "livre")}`); return t.bibliotheques; }).catch(x => { etat(gr, eg, "ko", majuscule(x.message)); return []; }) : (etat(gr, eg, "", "À relier"), Promise.resolve([]));
-  const poste = porteVers("courriel", "E-mails", "Vérification…", () => reglerCourriel(voirPoste)), voirPoste = () => api("courriel").then(c => poste.dire(c.hote ? `Depuis ${c.de}` : "Mots de passe oubliés, Kindle")).catch(x => poste.dire(majuscule(x.message), "ko"));
-  menu.replaceChildren(groupe(null, PARTIES.filter(p => p[0] !== "accueil").map(p => portes[p[0]])), groupe("Connexions", qb, gr, poste), groupe("La maison", portes.accueil, porteVers("personnes", "Personnes", "Inscriptions, invitations, rôles", () => aller({ vue: "personnes" })), porteVers("porte", "Premiers pas", "Revoir l'installation", () => aller({ vue: "premiers-pas" }))));
-  const bibs = voirGrimmory(); voirQbit(); voirPoste();
-  api("sources").then(l => {
-    const sites = l.flatMap(s => s.sites.filter(i => SIMPLES.includes(s.type) ? !s.coupee : i.actif)), ko = sites.filter(i => i.sante && !i.sante.ok), panne = l.find(s => s.erreur);
-    portes.sources.dire(panne ? `${panne.nom} ne répond pas` : !sites.length ? "Aucun site : ajoutes-en un" : ko.length ? `${pluriel(sites.length, "site")}, ${ko.length} en panne` : `${pluriel(sites.length, "site")}, tout répond`, !sites.length || panne ? "ko" : "");
-  }).catch(x => portes.sources.dire(majuscule(x.message), "ko"));
-  if (!partie) return;
-  const p = PARTIES.find(x => x[0] === partie), dedans = h("div", { class: "contenu" });
-  zone.replaceChildren(h("button", { type: "button", class: "retour", onclick: () => aller({ vue: "reglages" }) }, icone("gauche"), "Réglages"), ...(p[3] ? [h("h2", { class: "partie-nom" }, p[1])] : []), dedans);
-  p[3] ? p[3](r, dedans, bibs) : sources(dedans, () => j === S.jeton);
+  let tour = 0, r = null, sonder = null, cible = "";
+  const vers = (id, vise = "") => { cible = vise; aller({ vue: "reglages", partie: id }, large()); };
+  const porte = ([id, nom, signe]) => { const b = h("button", { type: "button", class: "porte-reglage", onclick: () => vers(id) }, signe ? icone(signe) : pastille(moi().nom), h("span", {}, nom), h("i", { hidden: true })); portes.set(id, b); return b; };
+  menu.append(...(admin() ? [h("h2", {}, "Toi")] : []), ...TOI.map(porte), ...(admin() ? [h("h2", {}, "La maison"), ...MAISON.map(porte)] : []));
+  const compter = (id, n) => { const i = portes.get(id)?.lastChild; if (i) { i.hidden = !n; i.className = typeof n === "number" ? "" : "point"; i.textContent = typeof n === "number" ? n : ""; } };
+  /* chercher : le nom, sa traduction, et ses autres noms */
+  q.addEventListener("input", () => {
+    const mots = sansAccent(q.value).split(/\s+/).filter(Boolean); menu.hidden = !!mots.length; trouves.hidden = !mots.length; if (!mots.length) return;
+    const l = index.map(([nom, id, autres]) => { const p = parties.find(x => x[0] === id), n = sansAccent(nom + " " + tr(nom)), t = `${n} ${autres} ${sansAccent(p[1] + " " + tr(p[1]))}`; return mots.every(m => t.includes(m)) ? { nom, id, p, rang: mots.every(m => n.includes(m)) ? 0 : 1 } : null; }).filter(Boolean).sort((a, b) => a.rang - b.rang).slice(0, 10);
+    trouves.replaceChildren(...(l.length ? l.map(x => h("button", { type: "button", class: "porte-reglage", onclick: () => vers(x.id, x.nom) }, x.p[2] ? icone(x.p[2]) : pastille(moi().nom), h("span", {}, x.nom, h("small", {}, x.p[1])))) : [h("p", { class: "dit" }, "Aucun réglage de ce nom.")]));
+  });
+  q.addEventListener("keydown", v => { if (v.key === "Enter") trouves.querySelector("button")?.click(); if (v.key === "Escape") { q.value = ""; q.dispatchEvent(new Event("input")); } });
+  /* celui que l'on cherchait se montre : on y va, et il s'allume un instant */
+  function montrer(dedans, nom, vivant, essais = 0) {
+    const mots = [nom, tr(nom)].map(sansAccent), e = [...dedans.querySelectorAll(".bascule>span,.reglage>span,.vers b,.ligne-reglage b,.groupe-reglages>h2,h2.sous,.mots-tete b,.partie-tete h2")].find(x => mots.some(m => sansAccent(x.textContent).startsWith(m)));
+    if (!e) { if (essais < 25 && vivant()) setTimeout(() => montrer(dedans, nom, vivant, essais + 1), 160); return; }
+    const repli = e.closest("details"); if (repli) repli.open = true;
+    const l = e.closest(".bascule,.reglage,.vers,.ligne-reglage,.groupe-reglages") || e; l.scrollIntoView({ block: "center" }); l.classList.add("vise"); setTimeout(() => l.classList.remove("vise"), 2200);
+  }
+  async function ouvrir(e) {
+    const p = parties.find(x => x[0] === e.partie) || (large() ? parties[0] : null), n = ++tour, vivant = () => n === tour && j === S.jeton, vise = cible; cible = "";
+    S.ecran.relire = S.ecran.revenir = null; page.classList.toggle("dedans", !!p); for (const [id, b] of portes) id === p?.[0] ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
+    if (!p) return zone.replaceChildren();
+    const dedans = h("div", { class: "contenu partie-" + p[0] }), nom = h("div", { class: "partie-titre" }, h("h2", { class: "partie-nom" }, p[1])), sienne = ["moi", "sources"].includes(p[0]);
+    const poser = () => zone.replaceChildren(h("button", { type: "button", class: "retour", onclick: () => aller({ vue: "reglages" }) }, icone("gauche"), "Réglages"), ...(sienne ? [] : [nom]), dedans);
+    const relire = () => vueReglages({ partie: p[0] }); let d;
+    try { if (!["liseuses", "sources", "personnes"].includes(p[0])) d = TOI.includes(p) ? await api("moi") : r ||= await api("reglages"); } catch (x) { if (vivant()) { poser(); dedans.append(h("p", { class: "dit ko" }, majuscule(x.message)), h("button", { type: "button", class: "bouton doux", onclick: relire }, "Réessayer")); } return; }
+    if (!vivant()) return; poser();
+    const outil = TOI.includes(p) && p[0] !== "liseuses" ? p[3](dedans, d, relire) : p[3](dedans, d, { vivant, compter, get sonder() { return sonder ||= sondes(r); } });
+    if (outil instanceof Node) nom.append(outil); if (vise) montrer(dedans, vise, vivant);
+  }
+  ouverte = { la: () => j === S.jeton && page.isConnected, ouvrir };
+  ouvrir(e);
+  if (admin()) (async () => {  // un point rouge là où quelque chose ne va pas
+    try { r ||= await api("reglages"); } catch { return; } sonder ||= sondes(r);
+    api("personnes").then(x => compter("personnes", x.attente.length + x.oublis.length)).catch(() => {});
+    sonder.etat("sources").then(x => compter("sources", x.c === "ko")); Promise.all(["qbit", "grimmory"].map(k => sonder.etat(k))).then(l => compter("connexions", l.some(x => x.c === "ko")));
+  })();
 }
-S.vues.reglages = vueReglages;
+/* les anciennes adresses mènent au bon endroit */
+const vers = partie => () => vueReglages({ partie });
+Object.assign(S.vues, { reglages: vueReglages, compte: vers("moi"), personnes: vers("personnes"), liseuses: vers("liseuses") });
