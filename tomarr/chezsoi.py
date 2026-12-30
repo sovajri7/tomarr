@@ -88,7 +88,8 @@ def candidats(u):
         else:
             raison = _depuis(f) or "Arrivé il y a peu"
         r.append({"cle": c, "f": f, "lot": lot, "points": points, "raison": raison, "estime": estime, "votes": votes, "attrait": a, "accord": s, "genres": p["genres"], "genre": genre})
-    r.sort(key=lambda x: (-x["points"], -x["f"]["id"]))
+    sans = comptes.sans()
+    r = sorted((x for x in r if x["genre"] not in sans), key=lambda x: (-x["points"], -x["f"]["id"]))
     _parts[u["id"]] = (v, r)
     return r
 
