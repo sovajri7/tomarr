@@ -134,6 +134,7 @@ export function pageMoi(zone, r, relire) {
   const sortir = () => partir(async () => { await rendre().catch(() => {}); try { await api("deconnexion", "POST"); } catch { /* la session était déjà fermée */ } await toutOublier(); history.replaceState(null, "", "/"); oublierRayons(); oublierBiblio(); S.demarrer(); });
   zone.append(h("div", { class: "titre moi" }, cadreur, choix, h("div", {}, h("h2", { class: "partie-nom", translate: "no" }, r.nom), role)),
     groupe(null, porteVers("personne", "Nom", r.nom, nom), porteVers("courriel", "Adresse e-mail", r.courriel || "Si tu perds ton mot de passe", adresse), porteVers("cle", "Mot de passe", r.appareils > 1 ? `Connecté sur ${r.appareils} appareils` : "Le changer", passe),
-      porteVers("livre", "Mes lectures", r.relie ? `Gardées aussi dans Grimmory, compte ${r.grimmory}` : "Gardées dans Tomarr", relier)),
+      porteVers("livre", "Mes lectures", r.relie ? `Gardées aussi dans Grimmory, compte ${r.grimmory}` : "Gardées dans Tomarr", relier),
+      !r.seul && bascule("Lectures publiques", "Ce que tu lis, tes notes et tes coups de cœur, dans Communauté.", r.public, async v => { await api("moi", "PATCH", { public: v }); if (S.etat.moi) S.etat.moi.public = v; oublierEcrans(); })),
     groupe(null, porteVers("telecharger", "Livres sur cet appareil", gardes().length ? pluriel(gardes().length, "livre") : "À lire même sans réseau", () => aller({ vue: "hors" })), porteVers("sortir", "Se déconnecter", "Sur cet appareil", sortir)));
 }
