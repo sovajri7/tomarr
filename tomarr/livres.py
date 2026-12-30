@@ -9,7 +9,7 @@ import time
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
-from . import affinites, avoir, base, bibliotheque, calendrier, classement, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, ronde, souhaits, sources
+from . import affinites, avoir, base, bibliotheque, calendrier, classement, communaute, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, ronde, souhaits, sources
 from .comptes import connecte
 from .reponses import repondre
 from .texte import GENRES, cle_serie
@@ -94,7 +94,7 @@ def fiche(i: int):
     return {"id": i, "titre": f["titre"], "serie": f["nom_serie"] if f["numero"] is not None else "", "cle": f["serie"], "numero": f["numero"], "auteurs": f["auteurs"], "genre": parcourir.categorie(f), "dessin": envies.CODES[f["sorte"]], "avis": f["avis"][0],
             "image": parcourir.image(f), "resume": re.sub(r"<[^>]+>", " ", m.get("description") or "").strip(), "editeur": m.get("publisher") or "", "date": m.get("publishedDate") or "", "pages": m.get("pageCount"), "isbn": m.get("isbn13") or "",
             "langue": m.get("language") or f["langue"], "genres": m.get("categories") or [], "voix": m.get("narrator") or "", "format": (f.get("chemin") or "").rsplit(".", 1)[-1].lower()[:5], "poids": f.get("ko"), "lit": g, "statut": etat[0], "part": etat[1], "note": etat[2],
-            "discret": affinites.cle_de(f) in u["prefs"]["discrets"], "etageres": [t["id"] for t in e["etageres"] if i in t["livres"]], "recu": u["niveau"] > comptes.MODERER and bool(_origine(f))}
+            "ici": communaute.autour(f), "discret": communaute.cachee(u, f), "etageres": [t["id"] for t in e["etageres"] if i in t["livres"]], "recu": u["niveau"] > comptes.MODERER and bool(_origine(f))}
 
 
 def _origine(f):
