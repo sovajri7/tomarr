@@ -1,13 +1,12 @@
-import { S, h, api, annoncer, majuscule, icone, fenetre } from "./outils.js";
+import { S, h, api, annoncer, majuscule, icone, fenetre, oublierEcrans } from "./outils.js";
 
 /* ---------- ranger son accueil : l'ordre, ce que l'on cache, ce que l'on ajoute. Chaque geste est enregistré aussitôt, et la page suit derrière ---------- */
-export async function organiser() {
-  const d = fenetre("Organiser l'accueil", { class: "etroite haute organiser" }), liste = h("ol", { class: "a-ranger" }), ajout = h("div", { class: "a-ajouter" });
-  d.append(h("header", {}, h("h2", {}, "Organiser l'accueil")), h("div", { class: "corps" }, liste, ajout), h("footer", {}, h("button", { type: "button", class: "bouton", onclick: () => d.close() }, "Terminé"), h("button", { type: "button", class: "lien", onclick: () => garder(null) }, "Remettre comme au début")));
+export function rangement(enHaut) {
+  const liste = h("ol", { class: "a-ranger" }), ajout = h("div", { class: "a-ajouter" });
   let l = [], autres = [], envoi = Promise.resolve();
   const recevoir = r => { l = r.plan; autres = r.autres; peindre(); };
   /* les gestes partent dans l'ordre où ils sont faits */
-  const garder = neuf => { envoi = envoi.then(async () => { try { recevoir(await api("accueil/plan", "PUT", { sections: neuf })); S.vues.accueil.rafraichir(); } catch (x) { annoncer(majuscule(x.message), true); recevoir(await api("accueil/plan")); } }).catch(() => {}); };
+  const garder = neuf => { envoi = envoi.then(async () => { try { recevoir(await api("accueil/plan", "PUT", { sections: neuf })); oublierEcrans(); S.vues.accueil.rafraichir(); } catch (x) { annoncer(majuscule(x.message), true); recevoir(await api("accueil/plan")); } }).catch(() => {}); };
   const noter = () => garder(l.map(x => ({ id: x.id, vu: x.vu, nom: x.nom })));
   const deplacer = (x, k) => { const i = l.indexOf(x); if (k < 0 || k >= l.length || k === i) return false; l.splice(i, 1); l.splice(k, 0, x); return true; };
   const bouton = (signe, nom, f, plus = {}) => h("button", { type: "button", class: "rond", title: nom, "aria-label": nom, onclick: f, ...plus }, icone(signe));
@@ -27,7 +26,12 @@ export async function organiser() {
   function peindre() {
     liste.replaceChildren(...l.map(ligne));
     const lots = new Map(); for (const x of autres) lots.has(x.groupe) ? lots.get(x.groupe).push(x) : lots.set(x.groupe, [x]);
-    ajout.replaceChildren(...(lots.size ? [h("h3", { class: "grand-titre" }, "Ajouter")] : []), ...[...lots].map(([g, m]) => h("div", {}, h("h4", {}, g), h("div", { class: "puces" }, m.map(x => h("button", { type: "button", onclick: () => { l.unshift({ ...x, vu: true }); autres = autres.filter(y => y !== x); peindre(); noter(); d.querySelector(".corps").scrollTo({ top: 0, behavior: "smooth" }); annoncer(`${x.nom} est en haut de ton accueil`); } }, icone(x.icone), x.nom))))));
+    ajout.replaceChildren(...(lots.size ? [h("h3", { class: "grand-titre" }, "Ajouter")] : []), ...[...lots].map(([g, m]) => h("div", {}, h("h4", {}, g), h("div", { class: "puces" }, m.map(x => h("button", { type: "button", onclick: () => { l.unshift({ ...x, vu: true }); autres = autres.filter(y => y !== x); peindre(); noter(); enHaut(); annoncer(`${x.nom} est en haut de ton accueil`); } }, icone(x.icone), x.nom))))));
   }
-  try { recevoir(await api("accueil/plan")); d.showModal(); } catch (x) { d.remove(); annoncer(majuscule(x.message), true); }
+  return { liste, ajout, garder, lire: async () => recevoir(await api("accueil/plan")) };
+}
+export async function organiser() {
+  const d = fenetre("Mon accueil", { class: "etroite haute organiser" }), x = rangement(() => corps.scrollTo({ top: 0, behavior: "smooth" })), corps = h("div", { class: "corps" }, x.liste, x.ajout);
+  d.append(h("header", {}, h("h2", {}, "Mon accueil")), corps, h("footer", {}, h("button", { type: "button", class: "bouton", onclick: () => d.close() }, "Terminé"), h("button", { type: "button", class: "lien", onclick: () => x.garder(null) }, "Remettre comme au début")));
+  try { await x.lire(); d.showModal(); } catch (y) { d.remove(); annoncer(majuscule(y.message), true); }
 }
