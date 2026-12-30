@@ -334,7 +334,18 @@ async def recevoir(l):
 
 
 JAMAIS, SURSIS = 3 * 3600, 1200  # pas un octet en trois heures : il n'y a personne au bout. Et vingt minutes sous nos yeux au moins, au cas où c'est internet qui revient
-_silences = {}
+DOUTE, REGARD = 1200, 180  # après vingt minutes sans un octet, dont trois sous nos yeux, on regarde si mieux existe ailleurs
+_silences, _regardes, _mieux = {}, set(), set()
+
+
+async def _regarder(l):
+    """Les mêmes tomes, bien partagés, chez un autre : inutile d'attendre trois heures."""
+    from . import demandes
+    try:
+        if await demandes.ailleurs(l["demande"], json.loads(l["attendus"]), l["signature"]):
+            _mieux.add(l["id"])
+    except Exception as e:
+        journal.info("regarder ailleurs : %s", type(e).__name__)
 
 
 async def _abandonner(q, l, choix):
@@ -400,12 +411,21 @@ async def tour():
                        "stoppedDL": "En pause dans qBittorrent", "pausedDL": "En pause dans qBittorrent", "moving": "Déplacement"}.get(t["state"], "")
             vit, ici = t.get("dlspeed") or 0, time.time()
             avance = p > l["progres"] + 5e-5 or t["state"] not in ("stalledDL", "metaDL", "downloading", "forcedDL", "forcedMetaDL")  # en file ou en pause, ce n'est pas la faute des sources
-            depuis = ici - (l["bouge"] or l["cree"])
+            depuis, vierge = ici - (l["bouge"] or l["cree"]), l["progres"] <= 5e-4 and bool(l["signature"])
             if avance:
                 _silences.pop(l["id"], None)
-            elif not l["muet"] and depuis > (patience if l["progres"] > 5e-4 or not l["signature"] else min(patience, JAMAIS)) and _silences.setdefault(l["id"], time.monotonic()) + SURSIS <= time.monotonic():
-                await _abandonner(q, l, avec)
-                continue
+                _mieux.discard(l["id"])
+            elif not l["muet"]:
+                debut = _silences.setdefault(l["id"], time.monotonic())
+                observe = time.monotonic() - debut
+                if l["id"] in _mieux or depuis > (min(patience, JAMAIS) if vierge else patience) and observe >= SURSIS:
+                    _mieux.discard(l["id"])
+                    await _abandonner(q, l, avec)
+                    continue
+                if vierge and l["demande"] and l["remplace"] == "{}" and depuis > DOUTE and observe >= REGARD and l["id"] not in _regardes:
+                    _regardes.add(l["id"])
+                    _taches.add(t2 := asyncio.create_task(_regarder(l)))
+                    t2.add_done_callback(_taches.discard)
             if l["muet"] and not avance:
                 attente = f"Aucun seed depuis {demandes.duree_txt(depuis)}"
             maj(l["id"], progres=round(min(p, 0.999), 4), message=attente or (f"{vit / 1e6:.1f} Mo/s" if vit > 5e4 else ""), **({"bouge": ici, "muet": 0} if avance else {}))
