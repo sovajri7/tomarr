@@ -12,7 +12,7 @@ from urllib.parse import urljoin
 import httpx
 from defusedxml import ElementTree
 
-from . import adultes, autrenom, base, enligne, flux, fonds, libres, palmares, regles, torrent
+from . import adultes, autrenom, base, enligne, flux, fonds, homonymie, libres, palmares, regles, torrent
 from .texte import PARLEES, RE_AILLEURS, RE_NUMEROTE, couverture, dans, mots, norm, noms_surs, noter, ordonner, titre_court
 
 CATEGORIES = {"livre": [7000, 7020], "bd": [7000, 7030, 7020], "comic": [7000, 7030, 7020], "manga": [7000, 7030, 7020], "webtoon": [7000, 7030, 7020], "audio": [3030]}
@@ -420,6 +420,8 @@ async def chercher(o, numero, texte, tout, sous_titre="", **plus):
         vus = []
         for v in l:
             if not v["lien"] or not adultes.version_visible(v["titre"], voulu, x):
+                continue
+            if v.get("fiche") and homonymie.autres(voulu, v["fiche"], tous):  # le site a une autre œuvre du même nom
                 continue
             v, vid = dict(v), secrets.token_urlsafe(9)
             site = v.pop("langue_site", None)
