@@ -1,0 +1,21 @@
+# Prowlarr, déjà relié à Tomarr : ses sites s'ajoutent depuis Tomarr, dans Réglages puis Sources. S'ajoute à compose.yml.
+services:
+  tomarr:
+    environment:
+      TOMARR_PROWLARR: http://prowlarr:9696
+      TOMARR_PROWLARR_CLE: ${PROWLARR_CLE:?Lance ./installer.sh, il choisit cette clé}
+
+  prowlarr:
+    image: lscr.io/linuxserver/prowlarr:latest
+    container_name: tomarr-prowlarr
+    restart: unless-stopped
+    ports:
+      - "${PROWLARR_PORT:-9696}:9696"
+    environment:
+      PUID: ${PUID:-1000}
+      PGID: ${PGID:-1000}
+      TZ: ${TZ:-Europe/Paris}
+      PROWLARR__AUTH__APIKEY: ${PROWLARR_CLE:?Lance ./installer.sh, il choisit cette clé}
+      PROWLARR__LOG__ANALYTICSENABLED: "false"
+    volumes:
+      - ./donnees/prowlarr:/config
