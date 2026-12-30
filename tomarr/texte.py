@@ -69,7 +69,25 @@ RE_MULTI = re.compile(r"(?<![a-z])multi(?![a-z])", re.I)
 # « Anglais » ne compte qu'entre crochets ou en étiquette : « Le Patient anglais » est un livre français
 # « L'Avenir en commun », « Le tour du monde EN 80 jours » : « en » n'est une langue qu'entre crochets, ou en capitales devant un format ou à la fin
 RE_EN = re.compile(r"(?<![a-z])(?:english|eng)(?![a-z])|[\[(](?:[^\])]*[ /,+|-])?en[\])]|[-–|/]\s*en\s*$|(?-i:(?<![A-Za-z])EN)(?=\s*$|\s*[\[\](){}|/+]|[\s._-]+(?:epub|pdf|cb[zr7]|azw3?|mobi|mp3|m4[ab]|ebook|digital|scan)|-[A-Za-z0-9]+$)|[\[(][^\])]*(?<![a-z])anglais(?![a-z])[^\])]*[\])]|(?<![a-z])(?:version|vo)[ ._-]anglaise?(?![a-z])|[.]anglais(?![a-z])", re.I)
-RE_AUTRE = re.compile(r"(?<![a-z])(pt-?br|brazilian|portugu[eê]s|german|deutsch|spanish|espa[nñ]ol|castellano|italian|ita|portuguese|polish|rus|russian)(?![a-z])", re.I)
+RE_AILLEURS_PARLEES = {k: re.compile(rf"(?<![a-z])(?:{m})(?![a-z])|[\[(](?:{c})[\])]", re.I) for k, m, c in (
+    ("es", "spanish|espa[nñ]ol|castellano", "es|esp|spa"), ("de", "german|deutsch", "de|ger|deu"), ("it", "italian|italiano|ita", "it"), ("pt", "pt-?br|brazilian|portugu[eê]s|portuguese", "pt|por"))}
+RE_AUTRE = re.compile(r"(?<![a-z])(polish|rus|russian)(?![a-z])", re.I)
+PARLEES = {"fr": "français", "en": "anglais", "es": "espagnol", "de": "allemand", "it": "italien", "pt": "portugais"}  # les langues que l'on peut choisir pour ses livres
+CODES = {m: k for k, l in {"fr": "français french fr fre fra", "en": "anglais english en eng", "es": "espagnol spanish español es spa esp", "de": "allemand german deutsch de ger deu", "it": "italien italian italiano it ita",
+                           "pt": "portugais portuguese português pt por pt-br"}.items() for m in l.split()}  # comme les écrivent les fiches
+
+
+def code_langue(nom):
+    """« French », « fre » ou « français » : fr. Rien quand cette langue n'est pas de celles que l'on choisit."""
+    return CODES.get((nom or "").strip().lower()) or CODES.get((nom or "").strip().lower()[:2] if "-" in (nom or "") else "")
+
+
+def dans(v, langue, repli=False):
+    """Cette version est-elle dans cette langue ? Quand son nom n'en dit rien, c'est le site qui le dit."""
+    if v["langue"] is None:
+        return bool(v.get("fr")) if langue == "fr" else not v.get("fr") and not repli if langue == "en" else v.get("chez") == langue
+    return v["langue"] == langue or langue == "fr" and v["langue"] == "multi"
+
 RE_FORMAT = re.compile(r"(?<![a-z0-9])(epub|azw3|azw|mobi|fb2|pdf|cbz|cbr|cb7|m4b|m4a|mp3|flac|opus)(?![a-z0-9])", re.I)
 
 
@@ -150,6 +168,8 @@ def lire_version(titre):
         r["langue"] = "fr"
     elif RE_MULTI.search(s):
         r["langue"] = "multi"
+    elif k := next((k for k, m in RE_AILLEURS_PARLEES.items() if m.search(s) or m.search(titre or "")), None):
+        r["langue"] = k
     elif RE_AUTRE.search(s):
         r["langue"] = "autre"
     elif RE_EN.search(s) or RE_EN.search(titre or ""):
@@ -661,10 +681,8 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
     else:
         note += 15
 
-    if voulu.get("langue") == "en":  # une fiche anglaise appelle la version anglaise
-        note += {"en": 14, "multi": 8, None: 6, "fr": 0, "autre": -40}[v["langue"]]
-    else:
-        note += {"fr": 14, "multi": 8, None: 0, "en": -20, "autre": -40}[v["langue"]]
+    mienne = voulu.get("langue") if voulu.get("langue") in PARLEES else "fr"  # une fiche anglaise appelle la version anglaise
+    note += 14 if v["langue"] == mienne else {"multi": 8, None: 6 if mienne == "en" else 0, "fr": 0 if mienne == "en" else -20, "en": -20}.get(v["langue"], -20 if v["langue"] in (voulu.get("aussi") or ()) else -40)
     f = set(v["formats"])
     if genre == "audio":
         ok = ok and not (f and not f & set(EXT_AUDIO))
@@ -696,7 +714,7 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
     if g.get("lots") and serie:
         rang += (12 if tome == "pack" else -6) if g["lots"] == "entiers" else (-15 if tome == "pack" else 6)
     v["unite"] = "tome" if v["tomes"] else ("chapitre" if genre == "webtoon" else "extrait") if v["chapitres"] else None
-    doute = None if ok or v["langue"] == "autre" else _a_verifier(voulu, titre, v, auteur_vu, brut)
+    doute = None if ok or v["langue"] not in (None, "multi", "fr", "en", mienne) else _a_verifier(voulu, titre, v, auteur_vu, brut)
     return {**v, "doute": doute, "note": max(0, min(100, round(note))), "rang": round(rang, 1), "correspond": ok, "tome": tome, "ecarte": ecarte, "aimes": aimes, "evites": evites}
 
 
