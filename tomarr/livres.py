@@ -9,7 +9,7 @@ import time
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
-from . import avoir, base, bibliotheque, calendrier, classement, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, sources
+from . import avoir, base, bibliotheque, calendrier, classement, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, ronde, sources
 from .comptes import connecte
 from .reponses import repondre
 from .texte import GENRES, cle_serie
@@ -332,6 +332,32 @@ def mauvais(i: int):
     supprimer(i)
     base.executer("DELETE FROM depots WHERE nom=?", t["nom"])  # il n'est plus acquis
     return {"cherche": demandes.reprendre(t["oeuvre"], f["numero"], t["demande"], t["signature"])}
+
+
+@routes.post("/api/ronde/{i}/garder")
+def garder(i: int):
+    """La ronde l'a trouvé étrange, mais il est bon. Réservé à l'admin."""
+    if not ronde.garder(i):
+        raise HTTPException(404, "Ce livre n'attend pas de réponse.")
+    return {"ok": True}
+
+
+@routes.post("/api/ronde/{i}/remplacer")
+def remplacer(i: int):
+    """Un faux s'en va et le vrai est cherché. Un livre abîmé, lui, reste lisible jusqu'à l'arrivée d'un exemplaire sain. Réservé à l'admin."""
+    f = _ouvrir(lecture.fiche, i)
+    t, suivie = _origine(f) or {}, ronde.suivie(f)
+    o, abime = t.get("oeuvre") or suivie and suivie["oeuvre"] or envies.de_la_bibliotheque(i), ronde.etat(i) in ("pages", "ferme")
+    n, demande = f["numero"] if f["serie"] else None, t.get("demande") or suivie and suivie["id"]
+    if abime:
+        base.ecrire("abimes", sorted({*base.lire("abimes", []), i}))
+        demandes.assainir(o, n, demande, t.get("signature") or "")
+        ronde.garder(i)
+        return {"cherche": True, "reste": True}
+    supprimer(i)
+    if t:
+        base.executer("DELETE FROM depots WHERE nom=?", t["nom"])
+    return {"cherche": demandes.reprendre(o, n, demande, t.get("signature") or ""), "reste": False}
 
 
 @routes.post("/api/serie/mauvaise")
