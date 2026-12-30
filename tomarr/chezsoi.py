@@ -165,15 +165,10 @@ def idees(u, autre=0, seul=""):
 # ---------- les autres rangées de l'accueil ----------
 def comme(u, autre=False):
     """Une œuvre qu'elle aime, et ce qui s'en rapproche dans la bibliothèque. L'œuvre change d'une visite à l'autre."""
-    l, bons = candidats(u), []
-    voisines = gouts.voisines(u)
-    for poids, nom, mot, p, k in gouts.empreintes(u, 24):
-        if poids <= 0 or mot not in ("aimes", "lis", "as lu"):
-            continue
-        s = sorted(((max(affinites.pareil(p, affinites.portrait(x["cle"])), .7 if x["f"]["sorte"] == "dessin" and voisines.get(cle_serie(x["f"]["nom_serie"] or x["f"]["titre"])) == nom else 0) + .08 * max(0, x["estime"] - 3.8), x) for x in l if x["cle"] != k), key=lambda y: -y[0])
-        s = [x for n, x in s if n >= .2][:24]
-        if len(s) >= 7:
-            bons.append((nom, mot, s))
+    v = _version(u)
+    if _bons.get(u["id"], (None,))[0] != v:
+        _bons[u["id"]] = (v, _rapprocher(u))
+    bons = _bons[u["id"]][1]
     if not bons:
         return None
     c, t = f"comme {u['id']}", time.time()
@@ -183,6 +178,23 @@ def comme(u, autre=False):
     base.cache_ecrire(c, {**e, "vu": t}, 90 * JOUR)
     nom, mot, s = bons[e["n"] % len(bons)]
     return {"titre": f"Parce que tu {mot} {nom}", "cartes": [carte(x["lot"]) for x in s], "tour": len(bons) > 1}
+
+
+_bons = {}
+
+
+def _rapprocher(u):
+    """[(une œuvre qu'elle aime, comment on le sait, ce qui lui ressemble)]. Gardé tant que ses lectures et la bibliothèque ne bougent pas."""
+    l, bons = candidats(u), []
+    voisines = gouts.voisines(u)
+    for poids, nom, mot, p, k in gouts.empreintes(u, 24):
+        if poids <= 0 or mot not in ("aimes", "lis", "as lu"):
+            continue
+        s = sorted(((max(affinites.pareil(p, affinites.portrait(x["cle"])), .7 if x["f"]["sorte"] == "dessin" and voisines.get(cle_serie(x["f"]["nom_serie"] or x["f"]["titre"])) == nom else 0) + .08 * max(0, x["estime"] - 3.8), x) for x in l if x["cle"] != k), key=lambda y: -y[0])
+        s = [x for n, x in s if n >= .2][:24]
+        if len(s) >= 7:
+            bons.append((nom, mot, s))
+    return bons
 
 
 def _melanger(l, cle, large=30):
