@@ -206,7 +206,7 @@ def collection():
 
 def _faire_collection():
     """Tes séries : les tomes que tu as, ceux qui sont sortis, ceux qui te manquent. None quand Tomarr ne connaît pas encore la série."""
-    i, en_cours, jour = bibliotheque.index(), demandes.index(), time.strftime("%Y-%m-%d")
+    i, jour = bibliotheque.index(), time.strftime("%Y-%m-%d")
     r, vus, premiers, rangs, montres = [], set(), {}, {}, set()
     for f in sorted(i.get("fiches") or [], key=lambda f: (f["numero"] is not None, -(f["numero"] or 0))):
         premiers[f["sorte"], f["serie"]] = f  # le premier tome de chaque série prête sa couverture
@@ -223,8 +223,8 @@ def _faire_collection():
             s = {"cle": cle_serie(nom), "dessin": envies.CODES[famille], "nom": nom, "auteur": auteur, "genre": o["genre"] if o else {"dessin": "manga", "texte": "livre"}.get(famille, "audio"), "eus": sorted(eus), "manque": None, "etat": None, "image": None, "oeuvre": None, "demande": None, "prochain": None}
             if o:
                 o = {**o, "alias": list(dict.fromkeys([nom, *o["alias"]]))}
-                a = bibliotheque.tomes_possedes(avoir.noms_de(o), "manga" if famille == "dessin" else "livre") | demandes.deposes(o) | eus
-                d = next((en_cours[c] for c in demandes.cles(o) if c in en_cours), None)
+                a = avoir.eus(o, "manga" if famille == "dessin" else "livre") | demandes.deposes(o) | eus
+                d = demandes.trouver(o)
                 venir = [x for x in (d["tomes"] if d else v.get("dates") or []) if (x.get("date") or "") > jour and x["numero"] not in a]
                 s.update(eus=sorted(a), manque=avoir.manquants(o, a, v["tomes"]), etat=o["etat"], image=o["image"], oeuvre={k: x for k, x in o.items() if k != "resume"} | {"resume": ""},
                          demande={"id": d["id"], "suivre": bool(d["suivre"]), "attend": bool(d["voulus"]), "priorite": d["priorite"]} if d else None, prochain={"numero": venir[0]["numero"], "date": venir[0]["date"]} if venir else None)
