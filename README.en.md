@@ -49,7 +49,7 @@ To come back to it later: **Settings > Connections > First steps**.
 
 ## Contents
 
-* [Using it](#using-it): search, request, read, e-readers, invite
+* [Using it](#using-it): search, request, read, e-readers, invite, community
 * [Settings](#settings)
 * [Other ways to install](#other-ways-to-install): Portainer, NAS, Windows, Mac, by hand
 * [Update and back up](#update-and-back-up)
@@ -99,6 +99,7 @@ Open a book and press **Read**. Your page follows you from one device to another
 * **What to read?**, on the home page, suggests a book for your mood and the time you have.
 * **Download** keeps a book inside Tomarr, to read offline. Find it again in **Downloads**.
 * **Save the file** copies it to your documents.
+* Manga moves from right to left. For the other way: the settings button, at the top of the reader.
 
 ### On your phone
 
@@ -140,6 +141,14 @@ KOReader, Moon+ Reader, Librera, Panels and other OPDS apps open your whole libr
 
 In the same place, you decide whether people can sign up without an invitation, and how many requests each one can make.
 
+### The community
+
+The **Community** page shows what is being read on your server: current reading, most read, top rated, favourites.
+
+* Nobody is named without choosing it: **Settings > My account > Public reading**, off to begin with.
+* A book read by a single private person does not appear. From two people on, it counts in a total, without names.
+* To hide a book: the cross on your page, or **More** on its own page.
+
 ## Settings
 
 Everything is in **Settings** and is saved as soon as you touch it. A search field takes you to the right setting. Nothing is mandatory.
@@ -150,7 +159,7 @@ Everything is in **Settings** and is saved as soon as you touch it. A search fie
 
 | Section | What you set there |
 | --- | --- |
-| **My account** | name, photo, password |
+| **My account** | name, photo, password, public reading |
 | **Appearance** | theme, colour, cover size, English or French |
 | **Home and menu** | the order and entries of the menu, your own links, the sections of the home page |
 | **My tastes** | what you read, what you dismissed, the language of the books you look for |
