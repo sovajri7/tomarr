@@ -82,7 +82,7 @@ Depuis **Bibliothèque**, elle cherche dans tes livres. Partout ailleurs, dans l
 2. Pour une série, choisis les tomes : tous, quelques-uns, ou aussi ceux à venir.
 3. Suis l'avancement dans **Demandes**.
 
-Tomarr cherche jusqu'à trouver, vérifie le fichier et le range avec sa fiche et sa couverture. Si deux séries portent le même nom et que rien ne prouve que c'est la bonne, il te montre les deux couvertures et te demande. S'il n'existe rien d'exact, il te propose une autre édition. Si tu refuses, il ne la propose plus.
+Tomarr cherche jusqu'à trouver, vérifie le fichier et le range avec sa fiche et sa couverture. Il ouvre aussi, un par un, les livres déjà rangés : page abîmée, mauvais tome, chapitre en double, il te le montre et tu décides. Si deux séries portent le même nom et que rien ne prouve que c'est la bonne, il te montre les deux couvertures et te demande. S'il n'existe rien d'exact, il te propose une autre édition. Si tu refuses, il ne la propose plus.
 
 ![La fiche d'un livre](images/fiche.jpg)
 
