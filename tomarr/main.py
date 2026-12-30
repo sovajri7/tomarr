@@ -274,7 +274,7 @@ async def etat(req: Request):
     if u:
         comptes.courant.set(u)
         r.update(moi=personnes.carte(u), photos=personnes.photos(u), ordre=parcourir.habitudes(), masquer=u["prefs"]["masquer"], theme=u["prefs"]["theme"], langue=u["prefs"]["langue"], livres=u["prefs"]["livres"] or regles.maison(), soutien=u["prefs"]["soutien"], ecran=comptes.ecran(u), indexeurs=bool(base.lire("indexeurs")), qbit=bool(base.lire("qbit").get("url")),
-                 grimmory=grimmory.actif() and base.lire("grimmory")["auto"], lecture=_lecture(req) if u["niveau"] >= 3 else "", accueillir=u["niveau"] >= 3 and bool(base.lire("accueillir", False)),
+                 grimmory=grimmory.actif() and base.lire("grimmory")["auto"], lecture=_lecture(req) if u["niveau"] >= 3 else "", accueillir=u["niveau"] >= 3 and bool(base.lire("accueillir", False)), choisir=len(l) > 1 and not comptes.a_choisi(u),
                  version=VERSION, sure=a if (a := base.lire("adresse", "") or "").startswith("https://") else "")
     return r
 
