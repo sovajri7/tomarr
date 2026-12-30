@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 
-from . import base, bibliotheque, fichiers, grimmory, indexeurs, libres, planches, qbit, soin
+from . import base, bibliotheque, controle, fichiers, grimmory, indexeurs, libres, planches, qbit, soin
 from .texte import PARLEES
 
 journal = logging.getLogger("tomarr")
@@ -102,6 +102,13 @@ def _juge(l, v, torts):
     return juge
 
 
+def _exigeant(l, v, o):
+    """Ce qu'il faut prouver avant de ranger : rien pour ce que tu as choisi, davantage quand le nom de la version peut désigner une autre œuvre."""
+    if not l["demande"] or not l["signature"] or v.get("sur") or v.get("depot"):
+        return 0
+    return 1 if v.get("en_ligne") or not controle.ambigu(o, v.get("titre") or "") else 2
+
+
 def _oublier_faux(l, v, torts):
     """Cette version ne reviendra pas. Une série lue en ligne garde sa chance : c'est toujours la même version, qui grandit."""
     from . import demandes
@@ -141,7 +148,7 @@ async def ranger(l, torrent, liste_fichiers):
         def avance(f, nom):
             boucle.call_soon_threadsafe(lambda: maj(i, progres=round(f, 3), message=nom))
         async with _places:
-            faits, soucis = await asyncio.to_thread(fichiers.preparer, chemins, o["oeuvre"], o["tomes"], o["numero"], avance, list(detail), depose, _juge(l, v, torts))
+            faits, soucis = await asyncio.to_thread(fichiers.preparer, chemins, o["oeuvre"], o["tomes"], o["numero"], avance, list(detail), depose, _juge(l, v, torts), _exigeant(l, v, o["oeuvre"]))
         await asyncio.sleep(0)
         attendus = json.loads(l["attendus"])
         reussi = not attendus or set(attendus) <= {d["numero"] for d in detail} or attendus == [None]
@@ -190,7 +197,7 @@ async def recevoir_colis(l):
 
     async def ranger_lot(lot):
         async with _places:
-            faits, maux = await asyncio.to_thread(fichiers.preparer, [dossier / c["nom"] for c in lot], o["oeuvre"], o["tomes"], o["numero"] if len(tout) == 1 else None, lambda f, t: None, list(detail), lambda d: boucle.call_soon_threadsafe(depose, d), _juge(l, v, torts))
+            faits, maux = await asyncio.to_thread(fichiers.preparer, [dossier / c["nom"] for c in lot], o["oeuvre"], o["tomes"], o["numero"] if len(tout) == 1 else None, lambda f, t: None, list(detail), lambda d: boucle.call_soon_threadsafe(depose, d), _juge(l, v, torts), _exigeant(l, v, o["oeuvre"]))
         await asyncio.sleep(0)
         sortie.extend(faits)
         soucis.extend(maux)
