@@ -2,12 +2,12 @@
 import asyncio
 import base64
 import re
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 import httpx
 
 from . import base, flux, indexeurs
-from .sources import IMAGES, JOUR
+from .sources import JOUR
 
 NAVIGATEUR = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36", "Accept-Language": "fr,en;q=0.7"}
 MAXI = 300_000
@@ -60,23 +60,6 @@ async def _suivre(c, source, url):
 async def _rien():
     return
     yield
-
-
-CATALOGUES = IMAGES
-
-
-async def relayer(u):
-    """(type, contenu) d'une couverture de catalogue, ou None. Deux essais : ce sont des pannes d'un instant."""
-    p = urlsplit(u if len(u) < 600 else "")
-    if p.scheme != "https" or p.port or p.username or not ("." + (p.hostname or "")).endswith(CATALOGUES):
-        return None
-    async with httpx.AsyncClient(timeout=12, headers={"User-Agent": "Tomarr/1.0", "Referer": "https://www.webtoons.com/"} if ("." + p.hostname).endswith(".pstatic.net") else {"User-Agent": "Tomarr/1.0"} if ("." + p.hostname).endswith((".mangadex.org", ".peppercarrot.com", ".framabook.org")) else NAVIGATEUR) as c:
-        for k in range(2):
-            b = await _lire(c, u, 4_000_000)
-            if t := nature(b):
-                return t, b
-            await asyncio.sleep(0.6)
-    return None
 
 
 async def logo(source, site):
