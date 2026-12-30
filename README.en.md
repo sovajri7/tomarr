@@ -145,8 +145,9 @@ In the same place, you decide whether people can sign up without an invitation, 
 
 The **Community** page shows what is being read on your server: current reading, most read, top rated, favourites.
 
-* Nobody is named without choosing it: **Settings > My account > Public reading**, off to begin with.
-* A book read by a single private person does not appear. From two people on, it counts in a total, without names.
+* On their first visit, everyone chooses: share what they read, or keep it private. Nothing is ticked beforehand, and it can be changed in **Settings > My account > Public reading**.
+* A book's page says who has read it here, someone's page shows what you have in common, and the home page suggests what others are reading.
+* A book read by a single private person does not appear. From two people on, it counts in a total, without names. Their rating counts nowhere.
 * To hide a book: the cross on your page, or **More** on its own page.
 
 ## Settings
