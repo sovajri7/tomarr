@@ -6,8 +6,8 @@ const INDEX = "tomarr-hors", AILLEURS = "tomarr-ici-", BOUT = 2 << 20, cache = i
 export const possible = () => isSecureContext && "caches" in window && !!navigator.serviceWorker;
 const sure = () => S.etat?.sure ? S.etat.sure.replace(/\/$/, "") + "/" + location.hash : "";
 const POURQUOI = "Un navigateur ne garde des livres que pour une adresse sécurisée, en https.";
-const versSure = () => sure() ? h("a", { class: "bouton", href: sure() }, "Ouvrir l'adresse sécurisée") : admin() && h("button", { type: "button", class: "bouton", onclick: () => { document.querySelector("dialog[open]")?.close(); aller({ vue: "reglages" }); } }, "Ouvrir les réglages");
-const suite = () => sure() ? "Tu devras peut-être t'y connecter une fois." : admin() ? "Donne à Tomarr une adresse en https, puis indique-la dans les réglages." : "Demande-la à la personne qui t'a invité.";
+const versSure = () => sure() ? h("a", { class: "bouton", href: sure() }, "Ouvrir l'adresse sécurisée") : admin() && h("button", { type: "button", class: "bouton", onclick: () => { document.querySelector("dialog[open]")?.close(); aller({ vue: "reglages", partie: "connexions" }); } }, "Ouvrir les réglages");
+const suite = () => sure() ? "Tu devras peut-être t'y connecter une fois." : admin() ? "Donne à Tomarr une adresse en https, puis indique-la dans les réglages, partie Connexions." : "Demande-la à la personne qui t'a invité.";
 function expliquer() {
   const d = fenetre("Télécharger dans Tomarr", { class: "etroite" });
   d.append(h("header", {}, h("h2", {}, "Il faut l'adresse sécurisée")), h("div", { class: "corps" }, h("p", {}, POURQUOI), h("p", { class: "dit" }, suite())), h("footer", {}, versSure() || null, h("button", { type: "button", class: "bouton doux", onclick: () => d.close() }, "Fermer")));
