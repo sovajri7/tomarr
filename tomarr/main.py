@@ -20,9 +20,9 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import accueil as chez_toi
-from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, reponses, souhaits, sources, suivi
+from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, reponses, souhaits, sources, suivi
 from .comptes import connecte
-from .texte import FORMATS, GENRES, numero_fichier, est_chapitre
+from .texte import FORMATS, GENRES, PARLEES, numero_fichier, est_chapitre
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # ses lignes contiendraient les clés API
@@ -190,7 +190,7 @@ async def entetes(req: Request, suite):
 
 class Peser:
     """Refuse les envois trop lourds avant de les garder en mémoire, même quand ils n'annoncent pas leur poids."""
-    PORTE = ("/api/connexion", "/api/initialiser", "/api/invitation", "/opds", "/liseuse")
+    PORTE = ("/api/connexion", "/api/initialiser", "/api/invitation", "/api/inscription", "/api/oubli", "/opds", "/liseuse")
 
     def __init__(self, app):
         self.app = app
@@ -248,7 +248,7 @@ app.add_middleware(Compresser)
 app.add_middleware(Peser)
 
 
-for r in (personnes.routes, chez_toi.routes, souhaits.routes, livres.routes, identite.routes, grimoire.routes, liseuses.routes, opds.routes, liens.routes, apports.routes, installation.routes):
+for r in (personnes.routes, inscription.routes, chez_toi.routes, souhaits.routes, livres.routes, identite.routes, grimoire.routes, liseuses.routes, opds.routes, liens.routes, apports.routes, installation.routes):
     app.include_router(r)
 
 
@@ -267,10 +267,12 @@ def _lecture(req):
 async def etat(req: Request):
     u = await asyncio.to_thread(comptes.reconnaitre, req)
     l = await asyncio.to_thread(comptes.toutes)
-    r = {"initialise": bool(l), "connecte": bool(u), "seul": len(l) < 2}
+    r = {"initialise": bool(l), "connecte": bool(u), "seul": len(l) < 2 and not base.sql("SELECT 1 FROM inscriptions LIMIT 1")}
+    if not u and l:
+        r.update(inscription=inscription.mode() != "ferme", courriel=inscription.par_courriel())
     if u:
         comptes.courant.set(u)
-        r.update(moi=personnes.carte(u), photos=personnes.photos(u), ordre=parcourir.habitudes(), masquer=u["prefs"]["masquer"], theme=u["prefs"]["theme"], langue=u["prefs"]["langue"], indexeurs=bool(base.lire("indexeurs")), qbit=bool(base.lire("qbit").get("url")),
+        r.update(moi=personnes.carte(u), photos=personnes.photos(u), ordre=parcourir.habitudes(), masquer=u["prefs"]["masquer"], theme=u["prefs"]["theme"], langue=u["prefs"]["langue"], livres=u["prefs"]["livres"] or regles.maison(), soutien=u["prefs"]["soutien"], indexeurs=bool(base.lire("indexeurs")), qbit=bool(base.lire("qbit").get("url")),
                  grimmory=grimmory.actif() and base.lire("grimmory")["auto"], lecture=_lecture(req) if u["niveau"] >= 3 else "", accueillir=u["niveau"] >= 3 and bool(base.lire("accueillir", False)),
                  sure=a if (a := base.lire("adresse", "") or "").startswith("https://") else "")
     return r
@@ -608,6 +610,12 @@ def _etat_demandes():
     return (*base.version("veilles", "demandes", "telechargements", "depots", "souhaits", "auteurs", "reglages", "utilisateurs", "complet"), parcourir.etat_collection(), frozenset(demandes._occupes), tuple(demandes.en_file()), int(time.time() / 60))
 
 
+def _langues(d):
+    """Celle où on la veut, celle de secours que l'on propose, et si cette dernière vient des réglages de la maison."""
+    veut, repli, maison = demandes._langue(d), demandes.en_repli(d), regles.langues(regles.pour(d["oeuvre"]["genre"])["langue"])
+    return {"veut": veut, "anglais": repli, "jamais": bool(repli) and maison == [veut, repli]}
+
+
 def _demandes(a_trancher=False):
     """`a_trancher` : seulement celles qui attendent une réponse, pour l'accueil."""
     t, r, qui, file = time.strftime("%Y-%m-%d"), [], souhaits.demandeurs(), {i: k for k, i in enumerate(demandes.en_file(), 1)}
@@ -623,7 +631,7 @@ def _demandes(a_trancher=False):
                   "suivre": bool(d["suivre"]), "pret": bool(d["pret"]), "message": d["message"], "prochain": d["prochain"], "cherche": d["id"] in demandes._occupes, "file": file.get(d["id"]), "telechargements": actifs.get(d["id"], []),
                   "propose": [p for p in d["propose"] if not p.get("ok")], "cree": d["cree"], "essais": d["essais"],
                   "avenir": [{"numero": x["numero"], "date": x["date"]} for x in d["tomes"] if (x.get("date") or "") > t][:3],
-                  "officiel": next(iter(sources.liens_connus(o["id"])), None), "priorite": d["priorite"], "langue": d["langue"], "anglais": demandes.en_repli(d), "etape": demandes.etape(d, actifs.get(d["id"])), "qui": qui.get(d["id"], [])})
+                  "officiel": next(iter(sources.liens_connus(o["id"])), None), "priorite": d["priorite"], "langue": d["langue"], **_langues(d), "etape": demandes.etape(d, actifs.get(d["id"])), "qui": qui.get(d["id"], [])})
     return {"demandes": r, "auteurs": demandes.auteurs(), "veilles": liens.veilles(), "auto": base.lire("choix")["auto"]}
 
 
@@ -668,7 +676,7 @@ async def modifier(i: int, suivre: bool | None = Body(None), priorite: int | Non
     if suivre is not None:
         demandes.maj(i, suivre=suivre, **({"prochain": 0} if suivre else {}))
         demandes._reveil.set()
-    if langue in ("", "fr"):  # « en français seulement », ou comme dans les réglages
+    if langue == "" or langue in PARLEES:  # « en français seulement », ou comme dans les réglages
         demandes.maj(i, langue=langue, prochain=0, message="")
         demandes._reveil.set()
     if priorite in (0, 1, 2):
@@ -838,7 +846,7 @@ def _source_directe(s, sid):
             raise HTTPException(400, "L'adresse a changé : retape le mot de passe.")
         mdp = v.get("mdp") or ""
     return {"id": sid, "type": s["type"], "nom": ((s.get("nom") or "").strip() or {"opds": "Catalogue", "rss": "Flux RSS"}.get(s["type"]) or (urlsplit(url).hostname or "Site").removeprefix("www."))[:60], "url": url, "cle": "", "admin": "", "utilisateur": (s.get("utilisateur") or "").strip()[:200], "mdp": mdp[:300],
-            "langue": s.get("langue") if s.get("langue") in ("fr", "en") else "", "essai": (s.get("essai") or "").strip()[:120], "genres": [g for g in s.get("genres") or [] if g in GENRES], "ignores": [], "coupee": bool(s.get("coupee"))}
+            "langue": s.get("langue") if s.get("langue") in PARLEES else "", "essai": (s.get("essai") or "").strip()[:120], "genres": [g for g in s.get("genres") or [] if g in GENRES], "ignores": [], "coupee": bool(s.get("coupee"))}
 
 
 def _qbit(q):
@@ -865,6 +873,13 @@ def reglages():
     return _reglages()
 
 
+def changer_de_langue():
+    """La maison lit dans une autre langue : les listes et les parutions préparées dans l'ancienne se refont."""
+    base.executer("DELETE FROM cache WHERE cle LIKE 'rayon%' OR cle LIKE 'frais %' OR cle LIKE 'parutions%' OR cle LIKE 'papier %' OR cle LIKE 'conseils %'")
+    calendrier._memo.clear()
+    conseils._memo.clear()
+
+
 @app.put("/api/reglages", dependencies=[Depends(connecte)])
 def enregistrer(corps: dict = Body()):
     if "indexeurs" in corps:
@@ -872,8 +887,11 @@ def enregistrer(corps: dict = Body()):
         indexeurs.oublier()
     if "choix" in corps:
         try:
+            avant = regles.maison()
             regles.garder(corps["choix"])
             demandes.sans_anglais()
+            if regles.maison() != avant:
+                changer_de_langue()
         except (AttributeError, KeyError, TypeError, ValueError):
             raise HTTPException(400, "réglage illisible")
     if "ameliorer" in corps:
@@ -888,6 +906,8 @@ def enregistrer(corps: dict = Body()):
         base.ecrire("confort", {"alleger": bool((corps["confort"] or {}).get("alleger")), "couvertures": bool((corps["confort"] or {}).get("couvertures", True))})
     if "adresse" in corps:
         base.ecrire("adresse", _url(corps["adresse"]))
+    if "inscription" in corps:
+        inscription.regler(corps["inscription"])
     if "qbit" in corps:
         base.ecrire("qbit", _qbit(corps["qbit"]))
     if "grimmory" in corps:
