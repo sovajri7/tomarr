@@ -9,7 +9,7 @@ import "./biblio.js";
 import "./liste.js";
 import "./livre.js";
 import "./calendrier.js";
-import "./communaute.js";
+import { demanderPublic } from "./communaute.js";
 import "./lire.js";
 import "./ecoute.js";
 import "./reglages.js";
@@ -41,7 +41,7 @@ const selonAdresse = () => {
   if (vue === "communaute") return { vue, qui: n || undefined };
   return S.vues[vue] && vue !== "recherche" ? { vue } : !a || vue || ["fiche", "auteur"].includes(a) ? { vue: "accueil" } : { vue: "recherche", q: a };
 };
-window.addEventListener("popstate", e => { document.querySelectorAll("dialog").forEach(d => d.close()); if (!S.etat.connecte) return demarrer(); quitter(); afficher(e.state || selonAdresse(), true); });
+window.addEventListener("popstate", e => { document.querySelectorAll("dialog").forEach(d => d.close()); if (!S.etat.connecte || document.querySelector(".question-public")) return demarrer(); quitter(); afficher(e.state || selonAdresse(), true); });
 window.addEventListener("keydown", e => {  /* « / » ou Ctrl K : chercher, d'où que l'on soit */
   if (document.querySelector(".liseuse")) return;
   if ((e.key === "/" && !e.target.closest("input,textarea,select")) || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))) { const q = document.getElementById("q"); if (q && !document.querySelector("dialog[open]")) { e.preventDefault(); q.focus(); q.select(); } }
@@ -102,7 +102,7 @@ async function demarrer() {
   let hors = false; try { const tot = window.tomarrEtat; window.tomarrEtat = null; const r = await tot || await fetch("/api/etat"); S.etat = await r.json(); hors = r.headers.get("X-Hors") === "1"; } catch { return racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, h("h1", {}, "Tomarr"), h("p", {}, "Le serveur ne répond pas. Recharge la page dans un instant.")))); }
   const invite = /^#\/invitation\/([\w-]{20,})$/.exec(location.hash);
   if (S.etat.connecte && !invite && await accorder()) return;
-  if (S.etat.connecte && !invite) { masquer(S.etat.masquer); teinte(S.etat.theme); allure(); horsLigne(hors); verifierHors(); suivre(); return S.etat.accueillir ? aller({ vue: "premiers-pas" }, true) : afficher(history.state || (/^(#\/?)?$/.test(location.hash) ? { vue: S.etat.ecran?.depart || "accueil" } : selonAdresse())); }
+  if (S.etat.connecte && !invite) { masquer(S.etat.masquer); teinte(S.etat.theme); allure(); if (S.etat.choisir && !hors) return demanderPublic(demarrer); horsLigne(hors); verifierHors(); suivre(); return S.etat.accueillir ? aller({ vue: "premiers-pas" }, true) : afficher(history.state || (/^(#\/?)?$/.test(location.hash) ? { vue: S.etat.ecran?.depart || "accueil" } : selonAdresse())); }
   S.taire?.(); oublierAccueil();
   if (invite) return parInvitation(invite[1]);
   if (S.etat.initialise && location.hash === "#/inscription" && S.etat.inscription) return sInscrire();
