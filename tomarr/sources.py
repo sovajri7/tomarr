@@ -11,7 +11,7 @@ from urllib.parse import quote, urlsplit
 import httpx
 from defusedxml import ElementTree
 
-from . import adultes, base, comics, connus
+from . import adultes, base, comics, connus, regles
 from .texte import DESSINES, RE_AILLEURS, RE_ANNEE, RE_CHAP, RE_FACTICE, cle_serie, couverture, mots, nombre, norm, ordonner, sans_reclame
 
 JOUR = 86400
@@ -249,13 +249,22 @@ def couper_titre(titre):
     return None, None, RE_VARIANTE.sub("", t) or t
 
 
+# ---------- le pays des catalogues : celui de la langue où l'on lit ici ----------
+PAYS = {"fr": ("fr", "fr_fr", "fr"), "en": ("us", "en_us", "com"), "es": ("es", "es_es", "es"), "de": ("de", "de_de", "de"), "it": ("it", "it_it", "it"), "pt": ("br", "pt_br", "com.br")}
+
+
+def ici():
+    pays, langue, _ = PAYS[regles.maison()]
+    return {"country": pays, "lang": langue}
+
+
 # ---------- Apple Books ----------
 def _apple(r, audio=False):
     titre = sans_reclame(html.unescape(r.get("trackName") or r.get("collectionName") or ""))
-    genres = [g for g in r.get("genres") or [r.get("primaryGenreName")] if g and g not in ("Livres", "Livres audio")]
+    genres = [g for g in r.get("genres") or [r.get("primaryGenreName")] if g and g not in ("Livres", "Livres audio", "Books", "Audiobooks", "Libros", "Audiolibros", "Bücher", "Hörbücher", "Libri", "Audiolibri", "Livros", "Audiolivros")]
     g = " ".join(genres).lower()
     genre = "audio" if audio else "manga" if "manga :" in g.replace("\xa0", " ") or "Manga" in genres \
-        else "bd" if re.search(r"\bbd\b|bandes? dessin|comics|romans graphiques", g) else "livre"
+        else "bd" if re.search(r"\bbd\b|bandes? dessin|c[oó]mic|romans graphiques|graphic novel|novelas? gráfica|fumett|quadrinhos", g) else "livre"
     s, n, t = couper_titre(titre)
     if genre == "bd" and comics.est_comic(titre, re.split(r"\s*(?:,|&| et )\s*", r.get("artistName") or ""), propre(r.get("description"))):
         genre = "comic"
@@ -276,7 +285,7 @@ def _du_pays(isbn, langue):
 
 
 async def apple(q, media="ebook", limite=50):
-    j = await _json("https://itunes.apple.com/search", params={"country": "fr", "lang": "fr_fr", "media": media,
+    j = await _json("https://itunes.apple.com/search", params={**ici(), "media": media,
                                                               "limit": limite, "term": q})
     l = [_apple(r, media == "audiobook") for r in j["results"]]
     return l if media == "audiobook" else numeroter(l)
@@ -328,7 +337,7 @@ async def audible(q=None, limite=20, tri=None, categorie=None, page=1, auteur=No
         p["category_id"] = categorie
     if page > 1:
         p["page"] = page
-    j = await _json("https://api.audible.fr/1.0/catalog/products", params=p)
+    j = await _json(f"https://api.audible.{'fr' if categorie else PAYS[regles.maison()][2]}/1.0/catalog/products", params=p)
     return [_audible(x) for x in j.get("products") or []
             if x.get("title") and not RE_ROBOT.search(f"{x.get('publisher_name')} {[n.get('name') for n in x.get('narrators') or []]}") and "podcast" not in f"{x.get('content_type')} {x.get('content_delivery_type')}".lower() and x.get("language") in langues and (x.get("runtime_length_min") or 0) > 45]
 
@@ -622,7 +631,7 @@ async def resume_entier(o):
         return
     try:
         if m := re.fullmatch(r"(?:serie:)?apple:(\d+)", o["id"] or ""):
-            j = await _json("https://itunes.apple.com/lookup", 7 * JOUR, params={"id": m[1], "country": "fr", "lang": "fr_fr"})
+            j = await _json("https://itunes.apple.com/lookup", 7 * JOUR, params={"id": m[1], **ici()})
             t = propre(next((x.get("description") for x in j["results"]), ""))
         elif m := re.fullmatch(r"anilist:(\d+)", o["id"] or ""):
             j = await _json("https://graphql.anilist.co", 7 * JOUR, "POST", json={"query": "query($i:Int){Media(id:$i){description(asHtml:false)}}", "variables": {"i": int(m[1])}})
@@ -679,7 +688,7 @@ async def fiche(o, frais=False, patience=None):
 
     def ranger(l, langues=("fr",)):
         return _par_numero(l, cles, langues)
-    parnum = ranger(ap, ("en",) if anglais else ("fr",))
+    parnum = ranger(ap, ("en",) if anglais else (regles.maison(),))
     assez = parnum and len(parnum) >= (o["total"] or 0) * 0.6
     fini, _ = await asyncio.wait({long}, timeout=max(0, patience - time.time() + debut) if patience and assez else None)
     o["partiel"] = not fini
@@ -690,7 +699,7 @@ async def fiche(o, frais=False, patience=None):
         nom_fr = next((c for n in noms for c in (n, n.split(":")[0].strip()) if cle_serie(c) == cle_serie(nom_fr)), nom_fr)  # la BnF écrit « Demon slayer »
         if len(parnum) < len(bn):
             ap = (await asyncio.gather(apple(nom_fr, limite=200), return_exceptions=True))[0]
-            parnum = {**({} if isinstance(ap, Exception) else ranger(ap)), **parnum}
+            parnum = {**({} if isinstance(ap, Exception) else ranger(ap, (regles.maison(),))), **parnum}
         if o["est_serie"] and o["source"] == "AniList":
             if connus.connait(o):  # le nom vaut pour tout le monde : il ne s'apprend que d'une œuvre venue des catalogues
                 base.cache_ecrire("nom " + o["id"], nom_fr, 90 * JOUR)
@@ -746,7 +755,7 @@ def _regrouper(l, q, num):
             r.append(o)
     for tomes in series.values():
         un_genre(tomes)
-        tomes.sort(key=lambda t: (t["langue"] not in ("fr", None), t["numero"] != num, t["numero"]))
+        tomes.sort(key=lambda t: (t["langue"] not in (regles.maison(), None), t["numero"] != num, t["numero"]))
         t = tomes[0]
         aut = collections.Counter(a for x in tomes for a in x["auteurs"])
         r.append({**t, "est_serie": True, "adulte": sum(x["adulte"] for x in tomes) * 4 >= len(tomes), "titre": t["serie"], "auteurs": [a for a, _ in aut.most_common(3)], "isbn13": None, "avis": sum(x["avis"] for x in tomes),
@@ -797,6 +806,8 @@ RE_ENTIER = re.compile(r"\s*(?:[-–:,(]\s*(?:l['’])?(?:int[ée]grale|[ée]dit
 def _classer(l, q):
     """Le vrai livre avant ceux qui parlent de lui, une seule fiche par œuvre."""
     qm = mots(q)
+    lues = regles.langues(base.lire("choix")["langue"]) or ["fr"]
+    mienne = lues[0]
     fin = qm[-1] if qm and len(qm[-1]) > 1 else None  # le dernier mot est peut-être encore en train d'être tapé
 
     def vu(m, titre):
@@ -810,9 +821,9 @@ def _classer(l, q):
         exces = len([m for m in mots(o["serie"] if o["est_serie"] else o["titre"]) if m not in qm and not (fin and m.startswith(fin))]) if reste else 0
         couv = sum(vu(m, titre) or m in aut for m in qm) / max(1, len(qm))
         # Le titre exact d'abord : en français, puis en anglais. Ensuite seulement ceux qui contiennent les mots.
-        juste = o["langue"] in ("fr", "en", None) and norm(q) in (norm(o["titre"]), norm(o["serie"] if o["est_serie"] else ""))
+        juste = o["langue"] in (mienne, "en", None) and norm(q) in (norm(o["titre"]), norm(o["serie"] if o["est_serie"] else ""))
         lu = max(bisect.bisect((3, 30, 300), o["avis"]), bisect.bisect((500, 5000, 50000), o.get("_lu") or 0))  # le roman que tout le monde a lu passe devant les essais qui parlent de lui
-        return (bool(RE_ETUDE.search(o["titre"])) and not RE_ETUDE.search(q), not juste, -round(couv, 1), not aut_vu, exces > 0, 0 if o["langue"] in ("fr", None) else 1 if o["langue"] == "en" else 2, -lu, exces,
+        return (bool(RE_ETUDE.search(o["titre"])) and not RE_ETUDE.search(q), not juste, -round(couv, 1), not aut_vu, exces > 0, 0 if o["langue"] in (mienne, None) else 1 if o["langue"] == "en" else 2, -lu, exces,
                 o["genre"] in DESSINES and not o["est_serie"], norm(o["titre"]) != norm(q), not o["image"])
     r = []
     series = {cle_serie(o["serie"]) for o in l if o["est_serie"]}
@@ -821,8 +832,8 @@ def _classer(l, q):
             continue  # chapitres vendus un par un : la fiche de la série suffit
         nom = o["serie"] if o["est_serie"] else o["titre"]
         c, a = cle_serie(RE_ENTIER.sub("", nom) or nom if o["genre"] == "livre" else nom), set(norm(" ".join(o["auteurs"])).split())
-        fr = o["langue"] in ("fr", None)
-        double = next((x for x in r if x["_c"] == c and (x["langue"] in ("fr", None)) == fr and (not a or not x["_a"] or a & x["_a"])), None) if o["genre"] != "audio" else None
+        fr = o["langue"] in (mienne, None)
+        double = next((x for x in r if x["_c"] == c and (x["langue"] in (mienne, None)) == fr and (not a or not x["_a"] or a & x["_a"])), None) if o["genre"] != "audio" else None
         if double:
             double["image"] = double["image"] or o["image"]
             if not double["est_serie"] and not o["est_serie"]:
@@ -830,7 +841,7 @@ def _classer(l, q):
             continue
         r.append({**o, "_c": c, "_a": a})
     exact = lambda o: qm and all(vu(m, norm((o["serie"] or "") + " " + o["titre"]).split()) for m in qm) and not rang(o)[4]
-    r = [o for o in r if o["langue"] in ("fr", "en", None) or o["langue"] == "autre" and exact(o)]  # jamais d'espagnol, de portugais ni d'italien ; langue incertaine, seulement le titre exact
+    r = [o for o in r if o["langue"] in (*lues, "en", None) or o["langue"] == "autre" and exact(o)]  # rien dans une langue que personne ne lit ici ; langue incertaine, seulement le titre exact
     return rang(r[0])[:7] if r else None, [{k: v for k, v in o.items() if k[0] != "_"} for o in r]
 
 
@@ -931,7 +942,7 @@ def _famille(an, ap, q):
     Ses histoires dérivées restent, sous leur propre nom ; celles qui n'ont jamais fait un livre s'effacent. Retire de `ap` ce qui a trouvé sa place."""
     cles = lambda o: {cle_serie(n) for n in [o["serie"], *o["alias"]] if n}
     par = {o["id"]: o for o in an}
-    for a in sorted((a for a in ap if a["genre"] == "manga"), key=lambda a: (not a["est_serie"], a["langue"] not in ("fr", None))):
+    for a in sorted((a for a in ap if a["genre"] == "manga"), key=lambda a: (not a["est_serie"], a["langue"] not in (regles.maison(), None))):
         nom = cle_serie(a["serie"] if a["est_serie"] else a["titre"])
         if not nom:
             continue
@@ -944,7 +955,7 @@ def _famille(an, ap, q):
         if not m:
             continue
         ap.remove(a)
-        if a["langue"] in ("fr", None):
+        if a["langue"] in (regles.maison(), None):
             if a["est_serie"] and cle_serie(m["serie"]) != nom:
                 m["alias"] = [m["serie"], *m["alias"]]
                 m["serie"] = m["titre"] = a["serie"]
@@ -970,9 +981,11 @@ def _famille(an, ap, q):
 
 def _sans_traductions(l, q):
     """Quand une œuvre existe en français, sa traduction anglaise ne fait pas une fiche de plus : la série française la propose déjà parmi ses versions."""
+    if (mienne := regles.maison()) == "en":
+        return l
     par = collections.defaultdict(list)
     for o in l:
-        if o["langue"] in ("fr", None):
+        if o["langue"] in (mienne, None):
             for n in {o["serie"] if o["est_serie"] else o["titre"], *o["alias"]}:
                 par[cle_serie(n)].append(o)
     meme = lambda o, x: (o["genre"] in DESSINES) == (x["genre"] in DESSINES)
@@ -1049,7 +1062,7 @@ async def _isbn_bnf(i):
 
 
 async def _isbn_apple(i):
-    j = await _json("https://itunes.apple.com/lookup", params={"isbn": i, "country": "fr", "lang": "fr_fr"})
+    j = await _json("https://itunes.apple.com/lookup", params={"isbn": i, **ici()})
     return next((o for x in j["results"] if x.get("trackName") and adultes.visible(o := _apple(x))), None)
 
 
@@ -1095,7 +1108,7 @@ async def _chercher_numero(sorte, i):
             if sorte == "asin":
                 j = await _json(f"https://api.audible.fr/1.0/catalog/products/{i}", params={"response_groups": "contributors,media,product_attrs,product_desc,product_extended_attrs,series,rating", "image_sizes": "500"})
                 return _audible(j["product"]) if (j.get("product") or {}).get("title") else None
-            j = await _json("https://itunes.apple.com/lookup", params={"id": i, "country": "fr", "lang": "fr_fr"})
+            j = await _json("https://itunes.apple.com/lookup", params={"id": i, **ici()})
             return next((_apple(x) for x in j["results"] if x.get("trackName")), None)
         o, panne = await _sans_panne(lire())
         yield dire(o, 0, ["catalogue"] if panne else ())
