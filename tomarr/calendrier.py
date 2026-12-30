@@ -8,7 +8,7 @@ import logging
 import re
 import time
 
-from . import adultes, avoir, base, bibliotheque, classement, comptes, demandes, fonds, gouts, parcourir
+from . import adultes, avoir, base, bibliotheque, classement, comptes, demandes, fonds, gouts, parcourir, regles
 from .sources import JOUR, apple, calme, audible, digne
 from .texte import cle_serie, norm
 
@@ -33,7 +33,7 @@ def _garder(l):
     p = {o["id"]: o for o in (base.cache_lire("parutions") or []) if (o["date"] or "") >= _date(-AVANT)}
     neufs = 0
     for o in l:
-        if _date(-AVANT) <= (o["date"] or "") <= _date(APRES) and o["langue"] == "fr" and (o["image"] or o["serie"]) and not RE_NON.search(o["titre"]):
+        if _date(-AVANT) <= (o["date"] or "") <= _date(APRES) and o["langue"] == regles.maison() and (o["image"] or o["serie"]) and not RE_NON.search(o["titre"]):
             neufs += o["id"] not in p
             p[o["id"]] = {**o, "resume": o["resume"][:600]}
     if neufs or l:
