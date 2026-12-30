@@ -1,4 +1,4 @@
-import { S, NOMS, h, api, annoncer, majuscule, minuscule, image, visage, icone, jours, pluriel, taille, dateFr, tirages, cadre, aller, num, couleur, modere, admin, moi, lire as ouvrirLivre, pastille, fixe } from "./outils.js";
+import { S, NOMS, PARLEES, parlee, laLangue, deLangue, h, api, annoncer, majuscule, minuscule, image, visage, icone, jours, pluriel, taille, dateFr, tirages, cadre, aller, num, couleur, modere, admin, moi, lire as ouvrirLivre, pastille, fixe } from "./outils.js";
 import { suivre } from "./telechargements.js";
 import { prendreLien } from "./lien.js";
 import { deposer } from "./deposer.js";
@@ -15,15 +15,17 @@ const retouches = new Set();
 const retoucher = d => { const l = [...retouches].filter(r => d.lu < r.fin); if (!l.length) return d; const c = structuredClone(d); l.forEach(r => r.change(c)); return c; };
 const repeindre = () => { if (brut) S.ecran?.montrer?.(retoucher(brut)); };
 const relire = () => { clearTimeout(relecture); relecture = setTimeout(async () => { try { await S.vues[S.ecran?.vue]?.rafraichir?.(); } catch { /* le prochain passage relira */ } suivre(false); }, 500); };
+/* une coupure d'une seconde ne perd pas ta réponse : elle repart */
+async function insister(f) { for (let k = 0; ; k++) try { return await f(); } catch (x) { if (!x.reseau || k > 3) throw x; await new Promise(r => setTimeout(r, 1500 * 2 ** k)); } }
 function geste(change, envoyer, ...dit) {
   const r = { change, fin: Infinity }; retouches.add(r); repeindre(); if (dit.length) annoncer(...dit);
-  return envoyer().then(() => { r.fin = performance.now(); }, x => { retouches.delete(r); annoncer(majuscule(x.message), true); repeindre(); }).finally(relire);
+  return insister(envoyer).then(() => { r.fin = performance.now(); }, x => { retouches.delete(r); annoncer(majuscule(x.message), true); repeindre(); }).finally(relire);
 }
 const changer = (d, f) => x => { const y = x.demandes.find(z => z.id === d.id); if (y) f(y, x); };
 const retirerDemande = d => geste(x => { x.demandes = x.demandes.filter(z => z.id !== d.id); }, () => api("demandes/" + d.id, "DELETE"), `${d.oeuvre.titre} : demande retirée`);
 const retirerDl = (ids, envoyer) => geste(x => { x.dl = x.dl.filter(t => !ids.includes(t.id)); }, envoyer || (() => api("telechargements/" + ids[0], "DELETE")));
 /* ta réponse est donnée : la demande retourne là où elle va */
-const repondu = (d, plus = {}) => changer(d, y => Object.assign(y, { propose: [], anglais: false, etape: y.attend ? "cherche" : y.suivre ? "suivie" : "finie", ...plus }));
+const repondu = (d, plus = {}) => changer(d, y => Object.assign(y, { propose: [], anglais: "", etape: y.attend ? "cherche" : y.suivre ? "suivie" : "finie", ...plus }));
 const dans = t => { const m = Math.round((t - Date.now() / 1000) / 60); return m < 2 ? "dans un instant" : m < 60 ? `dans ${m} min` : m < 2880 ? `dans ${Math.round(m / 60)} h` : `dans ${Math.round(m / 1440)} jours`; };
 const pour = o => ({ resume: "", ...o });
 
@@ -72,31 +74,35 @@ const pasLui = (d, x) => () => geste(saufUne(d, x), () => api(`demandes/${d.id}/
 /* un livre qui ressemble à celui demandé : c'est lui, ce n'est pas lui mais il est le bienvenu, ou non */
 function candidat(d, x, seul) {
   const l = x.livre;
-  return h("div", { class: "candidat" }, h("p", { title: x.titre }, h("b", { translate: "no" }, l.titre), l.auteurs.length > 0 && `, ${l.auteurs.join(", ")}`, h("small", {}, [x.taille && taille(x.taille), x.direct ? "téléchargement direct" : pluriel(x.sources || 0, "source"), x.langue === "en" && "en anglais"].filter(Boolean).join(", "))),
+  return h("div", { class: "candidat" }, h("p", { title: x.titre }, h("b", { translate: "no" }, l.titre), l.auteurs.length > 0 && `, ${l.auteurs.join(", ")}`, h("small", {}, [x.taille && taille(x.taille), x.direct ? "téléchargement direct" : pluriel(x.sources || 0, "seed"), x.langue && x.langue !== d.veut && parlee(x.langue) && `en ${parlee(x.langue)}`].filter(Boolean).join(", "))),
     h("div", { class: "actions" }, !x.audio && vif("C'est lui", prendre(d, false, x.signature), seul ? "bouton" : "bouton doux"), vif(x.audio ? "Prendre l'audio" : "Pas lui, mais je le prends", aPart(d, x), x.audio ? "bouton" : "bouton doux"), vif(x.audio ? "Non, seulement le livre" : "Non", pasLui(d, x)), seul && h("button", { type: "button", class: "lien", onclick: fiche(d.oeuvre, d.voulus) }, "Choisir moi-même")));
 }
-async function plusJamaisAnglais() {
-  await api("reglages", "PUT", { choix: { langue: "fr" } });
-  annoncer("Tomarr ne proposera plus d'anglais", false, ["Annuler", async () => { await api("reglages", "PUT", { choix: { langue: "fr-en" } }); await S.vues[S.ecran?.vue]?.rafraichir?.(); }]);
+/* la deuxième langue des réglages s'en va, pour toutes les demandes */
+async function plusJamais(d) {
+  const { choix } = await api("reglages"); await api("reglages", "PUT", { choix: { langue: d.veut } });
+  annoncer(`Tomarr ne proposera plus ${deLangue(d.anglais)}`, false, ["Annuler", async () => { await api("reglages", "PUT", { choix: { langue: choix.langue } }); await S.vues[S.ecran?.vue]?.rafraichir?.(); }]);
 }
+const pasEncore = d => ({ langue: d.veut, message: `Pas encore trouvé en ${parlee(d.veut)}` });
 function propositions(d) {
   const o = d.oeuvre, p = d.propose, mieux = p.every(x => x.mieux), choisir = h("button", { type: "button", class: "lien", onclick: fiche(o, d.voulus) }, "Choisir moi-même");
+  /* la croix enlève la demande entière : ni cette version, ni une autre */
+  const croix = !mieux && h("div", { class: "actions-carte" }, petitVif("croix", "Retirer cette demande", () => retirerDemande(d)));
   const edition = p[0].edition, doute = p[0].doute, audio = p[0].audio;
   if (p[0].livre) {
     const question = audio ? "Introuvable en livre. Celui-ci existe en audio, sous un autre titre" : p.length > 1 ? "Introuvable. L'un de ceux-là te va ?" : doute === "autre auteur" ? "Même titre, mais un autre auteur" : "Rien sous ce titre exact, est-ce celui-ci ?";
     return h("li", { class: "carte", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", { class: "corps-carte" }, tete(o, o.auteurs?.length ? o.auteurs[0] : null), h("p", { class: "question" }, question), p.map(x => candidat(d, x, p.length === 1)),
-      p.length > 1 && h("div", { class: "actions" }, vif("Aucun", () => refuser(d, "Ceux-là ne reviendront pas", { message: "", prochain: 0 })), h("button", { type: "button", class: "lien", onclick: fiche(o, d.voulus) }, "Choisir moi-même"))));
+      p.length > 1 && h("div", { class: "actions" }, vif("Aucun", () => refuser(d, "Ceux-là ne reviendront pas", { message: "", prochain: 0 })), h("button", { type: "button", class: "lien", onclick: fiche(o, d.voulus) }, "Choisir moi-même"))), croix);
   }
-  const question = edition ? `Introuvable dans l'édition demandée, mais trouvé en ${edition}` : audio ? "Introuvable en livre, mais il existe en livre audio" : doute === "autre auteur" ? "Même titre, mais pas signé du même nom. Est-ce celui-ci ?" : doute ? "Rien sous ce titre exact, est-ce celui-ci ?" : mieux ? `Une meilleure version existe, ${p[0].raison}` : d.anglais ? "Trouvé en anglais, pas en français" : p.length > 1 ? `${p.length} versions trouvées` : "Une version trouvée";
+  const question = edition ? `Introuvable dans l'édition demandée, mais trouvé en ${edition}` : audio ? "Introuvable en livre, mais il existe en livre audio" : doute === "autre auteur" ? "Même titre, mais pas signé du même nom. Est-ce celui-ci ?" : doute ? "Rien sous ce titre exact, est-ce celui-ci ?" : mieux ? `Une meilleure version existe, ${p[0].raison}` : d.anglais ? `Trouvé en ${parlee(d.anglais)}, pas en ${parlee(d.veut)}` : p.length > 1 ? `${p.length} versions trouvées` : "Une version trouvée";
   const gestes = mieux ? [vif("Remplacer", prendre(d, true), "bouton"), vif("Garder le mien", () => refuser(d, "Tu gardes le tien, cette question ne reviendra pas"))]
     : edition ? [vif("Prendre cette édition", prendre(d), "bouton"), vif("Non, l'édition demandée", () => refuser(d, "Cette édition ne sera plus proposée", { message: "", prochain: 0 }))]
     : audio ? [vif("Prendre le livre audio", prendre(d), "bouton"), vif("Non, seulement le livre", () => refuser(d, "Tomarr ne cherche que le texte", { message: "", prochain: 0 }))]
     : doute ? [vif("Oui, c'est lui", prendre(d), "bouton"), vif("Non", () => refuser(d, "Celui-là ne reviendra pas", { message: "", prochain: 0 })), choisir]
-    : d.anglais ? [vif("Attendre le français", () => refuser(d, `${o.titre} : seulement en français désormais`, { langue: "fr", message: "Pas encore trouvé en français" }), "bouton"), vif("Prendre l'anglais", prendre(d)), admin() && bouton("Plus jamais d'anglais", plusJamaisAnglais, "lien")]
+    : d.anglais ? [vif(`Attendre ${laLangue(d.veut)}`, () => refuser(d, `${o.titre} : seulement en ${parlee(d.veut)} désormais`, pasEncore(d)), "bouton"), vif(`Prendre ${laLangue(d.anglais)}`, prendre(d)), d.jamais && admin() && bouton(`Plus jamais ${deLangue(d.anglais)}`, () => plusJamais(d), "lien")]
     : [vif("Télécharger", prendre(d), "bouton"), vif("Pas celle-là", () => refuser(d, "Celle-là ne reviendra pas, Tomarr en cherche une autre", { message: "", prochain: 0 })), choisir];
   return h("li", { class: "carte", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", { class: "corps-carte" }, tete(o, mieux ? null : d.voulus.length ? tirages(d.voulus) : null), h("p", { class: "question" }, question),
-    p.slice(0, d.anglais ? 1 : 3).map(x => h("p", { class: "quoi" }, h("span", {}, x.titre), h("small", {}, [x.taille && taille(x.taille), x.direct ? "téléchargement direct" : pluriel(x.sources || 0, "source"), x.indexeur].filter(Boolean).join(", ")))), p.length > 3 && !d.anglais && h("p", { class: "quoi" }, h("small", {}, `et ${p.length - 3} de plus`)),
-    h("div", { class: "actions" }, gestes)));
+    p.slice(0, d.anglais ? 1 : 3).map(x => h("p", { class: "quoi" }, h("span", {}, x.titre), h("small", {}, [x.taille && taille(x.taille), x.direct ? "téléchargement direct" : pluriel(x.sources || 0, "seed"), x.indexeur].filter(Boolean).join(", ")))), p.length > 3 && !d.anglais && h("p", { class: "quoi" }, h("small", {}, `et ${p.length - 3} de plus`)),
+    h("div", { class: "actions" }, gestes)), croix);
 }
 /* la demande d'un ami : oui, non, ou non avec un mot */
 function souhait(s) {
@@ -109,7 +115,7 @@ function souhait(s) {
 /* dire non à toutes les versions proposées d'un coup */
 export function toutRefuser(l) {
   const d = l.map(x => x[1]).filter(x => x.propose?.length); if (d.length < 2) return null;
-  const b = deuxFois("Tout refuser", `Refuser les ${d.length} ?`, () => geste(x => d.forEach(y => repondu(y, y.anglais ? { langue: "fr", message: "Pas encore trouvé en français" } : {})(x)), () => api("demandes/refuser", "POST", { ids: d.map(x => x.id) }), "Refusé, ces versions ne reviendront pas")); b.className = "lien"; return b;
+  const b = deuxFois("Tout refuser", `Refuser les ${d.length} ?`, () => geste(x => d.forEach(y => repondu(y, y.anglais ? pasEncore(y) : {})(x)), () => api("demandes/refuser", "POST", { ids: d.map(x => x.id) }), "Refusé, ces versions ne reviendront pas")); b.className = "lien"; return b;
 }
 function depotsADecider(t) {
   const o = { ...t, titre: t.serie || t.titre }, l = t.depots.filter(x => ["choix", "erreur"].includes(x.etat));
@@ -140,8 +146,8 @@ function dlSeul(t) {
 function enRecherche(d) {
   const o = d.oeuvre, m = d.message, sort = /^Sort le/.test(m);
   const dit = d.cherche ? "Recherche en cours…" : d.file ? d.file > 3 ? `En file, encore ${pluriel(d.file - 1, "demande")} avant` : "C'est bientôt son tour" : !d.pret && !m ? "Recherche en cours…" : m ? m + (d.prochain && !sort && !/nouvel essai/.test(m) ? `. Nouvel essai ${dans(d.prochain)}.` : "") : d.prochain ? `Prochaine recherche ${dans(d.prochain)}` : "En attente";
-  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, d.voulus.length ? tirages(d.voulus) : null), qui(d.qui), h("p", {}, dit, d.officiel && !d.cherche && h("a", { class: "ailleurs", href: d.officiel.url, target: "_blank", rel: "noopener noreferrer" }, `${d.officiel.gratuit ? "À lire gratuitement" : "À lire"} sur ${d.officiel.site}${d.officiel.langue === "en" ? ", en anglais" : ""}`))),
-    h("div", { class: "actions" }, d.langue === "fr" && petitVif("langues", "En français seulement. Accepter aussi l'anglais", () => geste(changer(d, y => { y.langue = ""; y.message = ""; }), () => api("demandes/" + d.id, "PATCH", { langue: "" }), `${o.titre} : l'anglais est de nouveau accepté`)), rang(d), !d.cherche && !sort && petitVif("loupe", "Chercher maintenant", () => geste(changer(d, y => { y.cherche = true; }), () => api(`demandes/${d.id}/chercher`, "POST", {}))), petitVif("croix", "Retirer cette demande", () => retirerDemande(d))));
+  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, d.voulus.length ? tirages(d.voulus) : null), qui(d.qui), h("p", {}, dit, d.officiel && !d.cherche && h("a", { class: "ailleurs", href: d.officiel.url, target: "_blank", rel: "noopener noreferrer" }, `${d.officiel.gratuit ? "À lire gratuitement" : "À lire"} sur ${d.officiel.site}${d.officiel.langue === "en" && d.veut !== "en" ? ", en anglais" : ""}`))),
+    h("div", { class: "actions" }, PARLEES.some(l => l[0] === d.langue) && petitVif("langues", `En ${parlee(d.langue)} seulement. Accepter une autre langue`, () => geste(changer(d, y => { y.langue = ""; y.message = ""; }), () => api("demandes/" + d.id, "PATCH", { langue: "" }), `${o.titre} : une autre langue est de nouveau acceptée`)), rang(d), !d.cherche && !sort && petitVif("loupe", "Chercher maintenant", () => geste(changer(d, y => { y.cherche = true; }), () => api(`demandes/${d.id}/chercher`, "POST", {}))), petitVif("croix", "Retirer cette demande", () => retirerDemande(d))));
 }
 
 /* ---------- à droite : ce qui est arrivé, ce que tu suis ---------- */
