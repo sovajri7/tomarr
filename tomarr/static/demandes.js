@@ -2,10 +2,12 @@ import { S, NOMS, PARLEES, parlee, laLangue, deLangue, h, api, annoncer, majuscu
 import { suivre } from "./telechargements.js";
 import { prendreLien } from "./lien.js";
 import { deposer } from "./deposer.js";
+import { ouvrirPlus } from "./menu.js";
+import { segments } from "./compte.js";
 
 /* ---------- demandes : ce qui t'attend, ce qui arrive, ce qui se cherche, ce que tu suis ---------- */
 const ETAPES = ["Demandé", "Trouvé", "Téléchargé", "Rangé"];
-const PRIORITES = [["2", "Priorité haute"], ["1", "Priorité normale"], ["0", "Priorité basse"]];
+const PRIORITES = [["2", "Haute"], ["1", "Normale"], ["0", "Basse"]], dite = d => d.priorite !== 1 && h("span", { class: "priorite" }, d.priorite > 1 ? "Priorité haute" : "Priorité basse");
 let donnees = null, bloc = tableau();
 
 /* ---------- un geste se voit tout de suite ---------- */
@@ -128,11 +130,15 @@ const rate = t => h("li", { class: "carte", "data-g": t.genre }, h("span", { cla
   h("div", { class: "actions" }, vif("Réessayer", () => geste(x => { const y = x.dl.find(z => z.id === t.id); if (y) Object.assign(y, { etat: "telechargement", message: "" }); }, () => api(`telechargements/${t.id}/reessayer`, "POST")), "bouton"), vif("Oublier", () => retirerDl([t.id])))));
 
 /* ---------- en route, en recherche ---------- */
-function rang(d) { const s = h("select", { class: "champ mince", "aria-label": "Priorité de " + d.oeuvre.titre, onchange: () => { const v = +s.value; geste(changer(d, y => { y.priorite = v; }), () => api("demandes/" + d.id, "PATCH", { priorite: v })); } }, PRIORITES.map(([v, n]) => h("option", { value: v, selected: String(d.priorite) === v }, n))); return s; }
+/* la croix, et le reste dans « Plus » : presque personne ne change la priorité d'une demande */
+function gestesDe(d, ...l) {
+  const o = d.oeuvre, rang = { noeud: h("div", { class: "bascule haute" }, h("span", {}, "Priorité"), segments("Priorité", PRIORITES, String(d.priorite), v => geste(changer(d, y => { y.priorite = +v; }), () => api("demandes/" + d.id, "PATCH", { priorite: +v })))) };
+  return h("div", { class: "actions" }, petitVif("points", "Plus", () => ouvrirPlus(o.serie && o.est_serie ? o.serie : o.titre, [...l, rang])), petitVif("croix", "Retirer cette demande", () => retirerDemande(d)));
+}
 function enRoute(d) {
   const o = d.oeuvre, t = d.telechargements, prepare = t.filter(x => x.etat === "preparation"), part = t.reduce((s, x) => s + (x.etat === "preparation" ? 1 : x.progres), 0) / t.length, muets = t.filter(x => x.muet), arrive = [...new Set(t.flatMap(x => x.attendus))];
   const dit = muets.length === t.length ? `${majuscule(muets[0].message)}. Tomarr cherche une autre version.` : prepare.length === t.length ? majuscule(prepare[0].message || "Préparation des fichiers") : [`${Math.floor(part * 100)} %`, t.length > 1 && `${t.length} téléchargements`, minuscule(t.find(x => x.message && !x.muet)?.message)].filter(Boolean).join(", ");
-  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, arrive.length ? tirages(arrive) : null), qui(d.qui), etapes(2, part, muets.length === t.length), h("p", {}, dit)), h("div", { class: "actions" }, rang(d), petitVif("croix", "Retirer cette demande", () => retirerDemande(d))));
+  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, arrive.length ? tirages(arrive) : null), qui(d.qui), etapes(2, part, muets.length === t.length), h("p", {}, dit, dite(d))), gestesDe(d));
 }
 /* des chapitres ne sont pas des tomes : leur fichier le dit */
 const lettre = depots => (depots || []).some(x => /\bCh\. ?\d/.test(x.nom || "")) ? "Ch. " : "T";
@@ -146,8 +152,8 @@ function dlSeul(t) {
 function enRecherche(d) {
   const o = d.oeuvre, m = d.message, sort = /^Sort le/.test(m);
   const dit = d.cherche ? "Recherche en cours…" : d.file ? d.file > 3 ? `En file, encore ${pluriel(d.file - 1, "demande")} avant` : "C'est bientôt son tour" : !d.pret && !m ? "Recherche en cours…" : m ? m + (d.prochain && !sort && !/nouvel essai/.test(m) ? `. Nouvel essai ${dans(d.prochain)}.` : "") : d.prochain ? `Prochaine recherche ${dans(d.prochain)}` : "En attente";
-  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, d.voulus.length ? tirages(d.voulus) : null), qui(d.qui), h("p", {}, dit, d.officiel && !d.cherche && h("a", { class: "ailleurs", href: d.officiel.url, target: "_blank", rel: "noopener noreferrer" }, `${d.officiel.gratuit ? "À lire gratuitement" : "À lire"} sur ${d.officiel.site}${d.officiel.langue === "en" && d.veut !== "en" ? ", en anglais" : ""}`))),
-    h("div", { class: "actions" }, PARLEES.some(l => l[0] === d.langue) && petitVif("langues", `En ${parlee(d.langue)} seulement. Accepter une autre langue`, () => geste(changer(d, y => { y.langue = ""; y.message = ""; }), () => api("demandes/" + d.id, "PATCH", { langue: "" }), `${o.titre} : une autre langue est de nouveau acceptée`)), rang(d), !d.cherche && !sort && petitVif("loupe", "Chercher maintenant", () => geste(changer(d, y => { y.cherche = true; }), () => api(`demandes/${d.id}/chercher`, "POST", {}))), petitVif("croix", "Retirer cette demande", () => retirerDemande(d))));
+  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, d.voulus.length ? tirages(d.voulus) : null), qui(d.qui), h("p", {}, dit, d.officiel && !d.cherche && h("a", { class: "ailleurs", href: d.officiel.url, target: "_blank", rel: "noopener noreferrer" }, `${d.officiel.gratuit ? "À lire gratuitement" : "À lire"} sur ${d.officiel.site}${d.officiel.langue === "en" && d.veut !== "en" ? ", en anglais" : ""}`), dite(d))),
+    gestesDe(d, !d.cherche && !sort && { signe: "loupe", nom: "Chercher maintenant", f: () => geste(changer(d, y => { y.cherche = true; }), () => api(`demandes/${d.id}/chercher`, "POST", {})) }, PARLEES.some(l => l[0] === d.langue) && { signe: "langues", nom: "Accepter une autre langue", detail: `En ${parlee(d.langue)} seulement pour l'instant`, f: () => geste(changer(d, y => { y.langue = ""; y.message = ""; }), () => api("demandes/" + d.id, "PATCH", { langue: "" }), `${o.titre} : une autre langue est de nouveau acceptée`) }));
 }
 
 /* ---------- à droite : ce qui est arrivé, ce que tu suis ---------- */
