@@ -25,21 +25,23 @@ export function piste(classe = "") {
   p.addEventListener("scroll", dire, { passive: true }); new ResizeObserver(() => { ranger(); dire(); }).observe(p); new MutationObserver(() => { ranger(); dire(); }).observe(p, { childList: true });
   return { p, e };
 }
+export const attente = (n = 14) => Array.from({ length: n }, () => h("span", { class: "fantome", "aria-hidden": "true" }));
 /* la suite arrive avant qu'on touche le bord. `suivantes(n)` rend les cartes du paquet n, ou rien quand il n'y en a plus ; `bout` reste toujours en dernier */
 export function sansFin(p, suivantes, bout) {
-  let n = 0, occupe = false, fini = false; p.suite?.();
+  let n = 0, occupe = false, fini = false, rates = 0; p.suite?.(); const vides_ = attente(5), oter = () => vides_.forEach(x => x.remove());
   const plus = async () => {
     if (occupe || fini) return; occupe = true;
+    const lent = setTimeout(() => { if (p.sienne === plus) bout?.isConnected ? bout.before(...vides_) : p.append(...vides_); }, 120);
     try {
       for (let vides = 0; vides < 4;) {
-        const l = await suivantes(++n); if (p.sienne !== plus) return;
+        const l = await suivantes(n + 1); if (p.sienne !== plus) return oter(); n++;
         if (!l) { fini = true; break; }
-        if (l.length) { bout?.isConnected ? bout.before(...l) : p.append(...l); break; } vides++;
+        if (l.length) { oter(); bout?.isConnected ? bout.before(...l) : p.append(...l); break; } vides++;
       }
-    } catch { fini = true; } occupe = false;
+    } catch { fini = ++rates > 2; } finally { clearTimeout(lent); oter(); occupe = false; }  // une coupure d'un instant ne termine pas la liste
   };
   const guette = () => p.scrollLeft > p.scrollWidth - p.clientWidth * 2.2 && p.scrollLeft > 0 && plus();
-  p.sienne = plus; p.addEventListener("scroll", guette, { passive: true }); p.suite = () => { p.removeEventListener("scroll", guette); p.sienne = null; };
+  p.sienne = plus; p.addEventListener("scroll", guette, { passive: true }); p.suite = () => { p.removeEventListener("scroll", guette); p.sienne = null; }; return plus;
 }
 /* un mur : la suite se pose avant qu'on touche le bas de la page */
 export function couler(m, l, carte, pas = 48) {
