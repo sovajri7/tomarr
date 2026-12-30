@@ -51,7 +51,7 @@ Pour y revenir plus tard : **Réglages > Connexions > Premiers pas**.
 
 ## Sommaire
 
-* [S'en servir](#sen-servir) : chercher, demander, lire, liseuses, inviter
+* [S'en servir](#sen-servir) : chercher, demander, lire, liseuses, inviter, communauté
 * [Les réglages](#les-réglages)
 * [Les autres façons d'installer](#les-autres-façons-dinstaller) : Portainer, NAS, Windows, Mac, à la main
 * [Mettre à jour et sauvegarder](#mettre-à-jour-et-sauvegarder)
@@ -101,6 +101,7 @@ Ouvre un livre et touche **Lire**. Ta page te suit d'un appareil à l'autre.
 * **Que lire ?**, sur l'accueil, propose un livre selon ton envie et ton temps.
 * **Télécharger** garde un livre dans Tomarr, pour lire sans réseau. Tu le retrouves dans **Téléchargés**.
 * **Enregistrer le fichier** le copie dans tes documents.
+* Un manga avance de droite à gauche. Pour l'autre sens : le bouton des réglages, en haut de la page de lecture.
 
 ### Sur ton téléphone
 
@@ -142,6 +143,14 @@ KOReader, Moon+ Reader, Librera, Panels et les autres applications OPDS ouvrent 
 
 Au même endroit, tu décides si l'on peut s'inscrire sans invitation, et combien de demandes chacun peut faire.
 
+### La communauté
+
+La page **Communauté** montre ce qui se lit sur ton serveur : les lectures du moment, les plus lus, les mieux notés, les coups de cœur.
+
+* Personne n'y a son nom sans l'avoir choisi : **Réglages > Mon compte > Lectures publiques**, éteint au départ.
+* Un livre lu par une seule personne privée n'y paraît pas. À partir de deux, il compte dans un total, sans nom.
+* Pour cacher un livre : la croix sur ta page, ou **Plus** sur sa fiche.
+
 ## Les réglages
 
 Tout est dans **Réglages** et s'enregistre dès que tu y touches. Un champ de recherche mène au bon réglage. Rien n'est obligatoire.
@@ -152,7 +161,7 @@ Tout est dans **Réglages** et s'enregistre dès que tu y touches. Un champ de r
 
 | Partie | Ce que tu y règles |
 | --- | --- |
-| **Mon compte** | nom, photo, mot de passe |
+| **Mon compte** | nom, photo, mot de passe, lectures publiques |
 | **Apparence** | thème, couleur, taille des couvertures, français ou anglais |
 | **Accueil et menu** | l'ordre et les entrées du menu, tes propres liens, les sections de l'accueil |
 | **Mes goûts** | ce que tu lis, ce que tu écartes, la langue des livres cherchés |
