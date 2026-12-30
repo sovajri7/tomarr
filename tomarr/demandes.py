@@ -403,6 +403,18 @@ def reprendre(o, n, i, s):
     return existe
 
 
+def assainir(o, n, i, s):
+    """Ce livre est le bon, mais son fichier est abîmé : on en cherche un sain, qui prendra sa place une fois rangé."""
+    n = int(n) if n is not None and n == int(n) else n
+    with base.ensemble():
+        if not (i and lire(i)):
+            i = creer(o, "liste")
+        d = lire(i)
+        maj(i, mieux=0, propose=[{"ok": True, "mieux": True}], refus=list(dict.fromkeys([*(r for r in d["refus"] if r != f"mieux|{n}"), *([s] if s else [])]))[-600:])
+        toucher(i)
+    _reveil.set()
+
+
 def sans_anglais():
     """L'anglais vient d'être coupé dans les réglages : ce qui était proposé dans cette langue s'en va."""
     for d in toutes():
@@ -894,6 +906,8 @@ def gagne(v, f, o, voulu, c, ancien=""):
         avant = 0  # Tomarr en fait la même chose
     if avant is not None and apres is not None and apres > avant and not (la in ("cbz", "cbr") and set(v["formats"]) & {"cbz", "cbr", "cb7"}):
         return None  # ni par un format moins bon
+    if f.get("id") in base.lire("abimes", []):
+        return "en bon état"
     if mal:
         return f"en {PARLEES[veut]}"
     if voulu["format"] and apres is not None and (avant is None or apres < avant):
@@ -921,7 +935,8 @@ async def ameliorer(i):
     ordre, origines = c["formats"][groupe(o["genre"])], _origines(i)
     pire = {n: f for n, f in la.items() if voulu["langue"] and _ailleurs(f, o, voulu)
             or voulu["format"] and f["format"] not in ("cbz", "cbr") and rang_format([f["format"]], ordre) != 0
-            or voulu["mots"] and origines.get(n) and not contient(origines[n], c["preferer"])}
+            or voulu["mots"] and origines.get(n) and not contient(origines[n], c["preferer"])
+            or f.get("id") in base.lire("abimes", [])}
     pire = {n: f for n, f in pire.items() if f"mieux|{n}" not in d["refus"]}  # tu as dit que tu gardais le tien
     if not pire or o["genre"] == "audio":
         return maj(i, propose=[] if force else d["propose"], **k)
@@ -1025,7 +1040,7 @@ async def traiter_auteur(a):
 def _peut_ameliorer():
     """Il faut connaître chaque livre rangé, donc être relié à Grimmory."""
     r = regles.ameliorer()
-    return bool(r["langue"] or r["format"] or r["mots"]) and bool(bibliotheque._etat.get("exact"))
+    return bool(r["langue"] or r["format"] or r["mots"] or base.lire("abimes", [])) and bool(bibliotheque._etat.get("exact"))
 
 
 def en_file():
