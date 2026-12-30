@@ -1,0 +1,287 @@
+"""Ce qui est déjà dans la bibliothèque, d'après les noms de fichiers et de dossiers."""
+import difflib
+import logging
+import itertools
+import os
+import re
+import threading
+import time
+
+from . import base
+from .texte import JUMEAUX, EXT_AUDIO, EXT_BD, EXT_LIVRE, RE_TOME, VIDES, cle_serie, mots, nettoyer, nombre, norm, numero_fichier
+
+VIDE = {"quand": 0, "series": {}, "livres": [], "nombre": 0, "noms": {}, "auteurs": {}, "editions": {}, "attente": [], "titres": {}, "exact": False, "fiches": []}
+_etat = dict(VIDE)
+_verrou = threading.Lock()
+journal = logging.getLogger("tomarr")
+CLE = "bibliotheque 8"
+RE_PREFIXE = re.compile(r"^\s*!?(\d{1,3}(?:\.\d)?)\.\s+(?=\S)")  # « 16. The Promised Neverland T6 » : Grimmory met le vrai numéro devant
+RE_EDITION = re.compile(r"\b(int[ée]grale|deluxe|de luxe|perfect|prestige|kanzenban|ultimate|double|omnibus|star edition|[ée]dition (?:originale|collector|grand format))\b", re.I)
+RE_SANS_EDITION = re.compile(RE_EDITION.pattern + r"|\b[ée]dition\b", re.I)
+RE_DESSIN = re.compile(r"\b(mangas?|bds?|comics?|webtoons?|bandes? dessinees?|manhwas?)\b")
+RE_COUPE = re.compile(r"\s*[:(\[]|\s+[-–]\s+|,\s+tome\b", re.I)
+
+
+def serie_du_fichier(nom):
+    """« Dragon Ball Super - Tome 06.cbz » rangé en vrac : la série est dans le nom."""
+    s = nettoyer(RE_PREFIXE.sub("", nom.rsplit(".", 1)[0]))  # « 27. Vagabond, Tome 27 »
+    m = RE_TOME.search(s)
+    return s[:m.start()].strip(" -–") if m and m.start() > 1 else None
+
+
+def _titre_et_auteurs(nom):
+    """« 1. La Servante écarlate - Margaret Atwood (2021).epub » donne le titre et l'auteur, à la façon dont Grimmory range."""
+    s = re.sub(r"\s*\(\d{4}\)\s*$", "", RE_PREFIXE.sub("", nom.rsplit(".", 1)[0]))
+    p = re.split(r"\s+-\s+", s)
+    return (" - ".join(p[:-1]), p[-1]) if len(p) > 1 else (s, "")
+
+
+def _attente():
+    try:
+        return [f for f in os.listdir(base.BOOKDROP) if not f.startswith(".")]
+    except OSError:
+        return None
+
+
+def _editions(series, editions):
+    return {c: k for c, k in editions.items() if (n_c := max((len(v) for (x, _), v in series.items() if x == c), default=0)) and k * 2 >= n_c}
+
+
+def fiche(x):
+    """Un livre tel qu'on le garde en mémoire : son nom, sa place dans sa série, et où est son fichier."""
+    from .grimmory import est_dessin, famille, numero, serie_du_titre
+    nom = serie_du_titre(x)
+    serie, ext = x["serie"] or nom or "", x["fichier"].rsplit(".", 1)[-1].lower() if "." in x["fichier"] else {"CBX": "cbz"}.get(x["type"], x["type"].lower())
+    return {"id": x["id"], "bib": x.get("bib_id"), "lieu": x.get("bib"), "dessin": est_dessin(x), "sorte": famille(x), "serie": cle_serie(serie), "nom_serie": serie, "nom": cle_serie(nom or ""), "numero": numero(x), "titre": x["titre"], "auteurs": x["auteurs"], "langue": x["langue"], "format": JUMEAUX.get(ext, ext),
+            "couv": x.get("couv") or "", **{k: x.get(k) for k in ("chemin", "fid", "ko", "type", "ajout", "genres", "pages", "paru", "isbn")}, "avis": list(x.get("avis") or (0, 0))}
+
+
+LISIBLES = {"cbz", "cbr", "cbt", "cbx", "zip", "rar", "7z", "epub", "pdf", "m4b", "mp3", "audiobook", "flac", "opus", "ogg", "aac", "wav"}
+
+
+def lire(f):
+    """Le numéro du livre si Tomarr sait l'ouvrir, sinon None."""
+    return f["id"] if f and f.get("format") in LISIBLES else None
+
+
+_retouches = itertools.count(1)
+
+
+def retirer(i):
+    """Ce livre vient d'être supprimé : il disparaît tout de suite, la relecture complète suit."""
+    global _etat
+    _etat = {**_etat, "retouche": next(_retouches), "fiches": [f for f in _etat.get("fiches") or [] if f["id"] != i]}
+    rafraichir()
+
+
+def remettre(brut):
+    """Cette fiche vient d'être corrigée : la nouvelle version se voit tout de suite, la relecture complète suit."""
+    global _etat
+    from .grimmory import reduire
+    n = fiche(reduire(brut))
+    _etat = {**_etat, "retouche": next(_retouches), "fiches": [n if f["id"] == n["id"] else f for f in _etat.get("fiches") or []]}
+    rafraichir()
+
+
+def _depuis_grimmory(l):
+    """L'inventaire exact, d'après les fiches de Grimmory : pas de nom de fichier à deviner, et les disques dorment."""
+    from .grimmory import famille, numero, serie_du_titre
+    series, titres, noms, auteurs, editions, fiches = {}, [], {}, {}, {}, []
+    for x in l:
+        sorte, auteur, nom = famille(x), ", ".join(x["auteurs"]), serie_du_titre(x)
+        serie, num = x["serie"] or nom, numero(x)
+        if auteur and sorte != "dessin":
+            auteurs[auteur] = auteurs.get(auteur, 0) + 1
+        if num is not None and serie:
+            c, f = cle_serie(serie), sorte
+            noms.setdefault(c, (serie, auteur))
+            cles = {c, cle_serie(nom or "")}
+            if RE_EDITION.search(f"{x['titre']} {serie}"):
+                cles |= {cle_serie(RE_SANS_EDITION.sub(" ", y)) for y in (serie, nom or "")}
+                for k in cles:
+                    editions[k] = editions.get(k, 0) + 1
+            for k in cles:
+                if k == c or len(k) > 2:
+                    series.setdefault((k, f), set()).add(int(num) if num == int(num) else num)
+        titres.append((x["titre"], set(norm(auteur).split()), sorte))
+        fiches.append(fiche(x))
+    return {"quand": time.time(), "series": series, "livres": titres, "nombre": len(l), "noms": noms, "auteurs": auteurs, "editions": _editions(series, editions), "attente": _attente(), "exact": True, "fiches": fiches}
+
+
+def _inventorier():
+    """Grimmory s'il est relié, sinon les dossiers."""
+    from . import grimmory
+    if grimmory.actif():
+        try:
+            with grimmory.Client() as c:
+                return _depuis_grimmory(grimmory.inventaire(c))
+        except grimmory.Erreur as e:
+            journal.warning("bibliothèque lue dans les dossiers : %s", e)
+            if _etat.get("exact"):  # mieux vaut l'inventaire exact d'il y a dix minutes
+                return {**_etat, "quand": time.time(), "attente": _attente()}
+    return _parcourir()
+
+
+def _parcourir():
+    series, livres, n, noms, auteurs, editions = {}, [], 0, {}, {}, {}
+    for racine, dossiers, fichiers in os.walk(base.BIBLIOTHEQUE):
+        dossiers[:] = [d for d in dossiers if not d.startswith(".")]
+        parent = os.path.basename(racine)
+        chemin = [] if racine == str(base.BIBLIOTHEQUE) else os.path.relpath(racine, base.BIBLIOTHEQUE).split(os.sep)
+        dessin = bool(chemin and RE_DESSIN.search(norm(chemin[0])))
+        for f in fichiers:
+            ext = f.rsplit(".", 1)[-1].lower()
+            if f.startswith(".") or ext not in EXT_BD + EXT_LIVRE + EXT_AUDIO:
+                continue
+            n += 1
+            du_nom = serie_du_fichier(f)
+            serie = parent if len(chemin) >= 3 else du_nom or (parent if len(chemin) == 2 and ext in EXT_BD else None)
+            if len(chemin) == 2 and serie and cle_serie(parent) in (cle_serie(serie), cle_serie(serie.split(" - ")[0])):
+                serie = parent
+            devant = RE_PREFIXE.match(f) if serie and ext not in EXT_AUDIO else None
+            num = nombre(devant[1]) if devant else numero_fichier(f, serie or parent)
+            auteur = chemin[1] if len(chemin) >= 2 else ""
+            if auteur and not dessin and (ext in EXT_LIVRE + EXT_AUDIO):
+                auteurs[auteur] = auteurs.get(auteur, 0) + 1
+            if num is not None and serie:
+                c = cle_serie(serie)
+                noms.setdefault(c, (serie, auteur if len(chemin) >= 3 else ""))
+                # un manga reste un manga même en EPUB ; ailleurs un PDF peut être l'un ou l'autre
+                familles = ("dessin",) if dessin or ext in EXT_BD else ("audio",) if ext in EXT_AUDIO else ("texte",) if ext != "pdf" else ("dessin", "texte")
+                # le dossier dit « Yakusoku no Neverland », les fichiers « The Promised Neverland » : les deux noms comptent,
+                # et « 20th Century Boys Perfect Edition » reste « 20th Century Boys »
+                cles = {c, cle_serie(du_nom or "")}
+                if RE_EDITION.search(f"{f} {serie}"):
+                    cles |= {cle_serie(RE_SANS_EDITION.sub(" ", x)) for x in (serie, du_nom or "")}
+                    for k in cles:
+                        editions[k] = editions.get(k, 0) + 1
+                for k in cles:
+                    if k == c or len(k) > 2:
+                        for famille in familles:
+                            series.setdefault((k, famille), set()).add(num)
+            titre, aut = _titre_et_auteurs(f)
+            livres.append((titre, set(norm(f"{aut} {auteur}").split()), "dessin" if dessin or ext in EXT_BD else "audio" if ext in EXT_AUDIO else "texte"))
+    return {"quand": time.time(), "series": series, "livres": livres, "nombre": n, "noms": noms, "auteurs": auteurs, "editions": _editions(series, editions), "attente": _attente(), "exact": False}
+
+
+def _relire(max_age=0):
+    """Reparcourt les dossiers. Les disques du serveur dorment : ça peut prendre trente secondes, donc jamais pendant qu'une page attend."""
+    global _etat
+    with _verrou:
+        if time.time() - _etat["quand"] <= max_age:
+            return
+        try:
+            neuf = _inventorier()
+        except OSError:
+            neuf = None
+        if neuf and (neuf["nombre"] or not _etat["nombre"]):  # un disque absent ne vide pas la bibliothèque
+            _indexer(neuf)
+            _etat = neuf
+            _garder()
+        else:
+            _etat["quand"] = time.time()
+
+
+def _garder():
+    e = {**_etat, "series": [[*k, sorted(v)] for k, v in _etat["series"].items()], "livres": [[t, sorted(a), s] for t, a, s in _etat["livres"]]}
+    e.pop("titres", None)
+    base.cache_ecrire(CLE, e, 365 * 86400)
+
+
+def charger():
+    """L'inventaire de la dernière fois, pour répondre dès le démarrage ; la relecture suit en arrière-plan."""
+    global _etat
+    if not _etat["quand"] and (e := base.cache_lire(CLE)):
+        _etat = {**e, "series": {(c, f): set(v) for c, f, v in e["series"]}, "livres": [(t, set(a), s) for t, a, s in e["livres"]]}
+        _indexer(_etat)
+    rafraichir()
+
+
+_relecture = threading.Lock()
+_encore = threading.Event()
+
+
+def rafraichir(max_age=0):
+    """Relit en arrière-plan. Un changement arrivé pendant une relecture en demande une autre juste après, sinon il attendrait dix minutes."""
+    def f():
+        with _relecture:
+            _relire(max_age)
+        if _encore.is_set():
+            _encore.clear()
+            rafraichir()
+    if not _relecture.locked():
+        threading.Thread(target=f, daemon=True, name="bibliotheque").start()
+    elif not max_age:
+        _encore.set()
+
+
+def pret():
+    return bool(_etat["quand"])
+
+
+def index(max_age=600, attendre=False):
+    """L'inventaire connu, tout de suite. S'il a vieilli, il se relit à côté ; `attendre` seulement avant de décider d'un téléchargement."""
+    if time.time() - _etat["quand"] > max_age:
+        if attendre:
+            _relire(max_age)
+        else:
+            rafraichir(max_age)
+    return _etat
+
+
+def tomes_possedes(noms, genre, attendre=False):
+    """Les tomes rangés de cette série, sur le même support : écouter « Dune » n'est pas le lire."""
+    from .avoir import famille
+    i, r = index(attendre=attendre), set()
+    for n in noms:
+        r |= i["series"].get((cle_serie(n), famille(genre)), set())
+    return r
+
+
+def exemplaires(o, attendre=True):
+    """numéro -> le livre rangé, avec sa langue et son format. Un livre seul a le numéro None. Vide si Grimmory n'est pas relié."""
+    from .avoir import famille, noms_de
+    l = [f for f in index(attendre=attendre).get("fiches") or [] if f["sorte"] == famille(o["genre"])]
+    if o["est_serie"]:
+        c = {cle_serie(n) for n in noms_de(o)}
+        return {f["numero"]: f for f in l if f["numero"] is not None and c & {f["serie"], f["nom"]}}
+    t, noms = set(_formes(o["titre"])), {m for a in o["auteurs"] for m in norm(a).split() if len(m) > 2}
+    return next(({None: f} for f in l if t & set(_formes(f["titre"])) and (not noms or any(proche(m, set(norm(" ".join(f["auteurs"])).split())) for m in noms))), {})
+
+
+def edition(noms):
+    """Cette série est-elle rangée en intégrale ou en édition double, avec ses propres numéros ?"""
+    return any(cle_serie(n) in _etat["editions"] for n in noms)
+
+
+def proche(m, autres):
+    """« Dostoïevski » ou « Dostoevsky », « Tolstoï » ou « Tolstoy » : le même nom, transcrit autrement."""
+    return m in autres or len(m) > 5 and any(len(x) > 5 and x[0] == m[0] and difflib.SequenceMatcher(None, m, x).ratio() >= 0.78 for x in autres)
+
+
+def _formes(titre):
+    """Le titre entier, puis sans son sous-titre."""
+    c = RE_COUPE.split(titre.strip(), maxsplit=1)[0]
+    return [x for x in dict.fromkeys([" ".join(mots(titre)), " ".join(mots(c))]) if x]
+
+
+def _debuts(titre):
+    """« Sapiens Une brève histoire » : le sous-titre a perdu ses deux-points mais gardé sa majuscule. « La femme de ménage se marie » est un autre livre."""
+    p = titre.split()
+    return [" ".join(mots(" ".join(p[:k]))) for k in range(1, len(p)) if p[k][:1].isupper() and any(m not in VIDES for m in norm(" ".join(p[:k])).split())]
+
+
+def _indexer(e):
+    e["titres"] = t = {}
+    for titre, auteurs, sorte in e["livres"]:
+        for f in {*_formes(titre), *_debuts(titre)}:
+            t.setdefault((sorte, f), []).append(auteurs)
+
+
+def possede(titre, auteurs, genre="livre"):
+    """Ce livre précis est-il dans la bibliothèque ? Même titre, à un sous-titre près, même auteur, même support."""
+    from .avoir import famille
+    if not mots(titre or "") or len(mots(titre)) == 1 and not auteurs:
+        return False
+    noms, t = {m for a in auteurs or [] for m in norm(a).split() if len(m) > 2}, index().get("titres") or {}
+    return any(not noms or any(proche(m, a) for m in noms) for f in _formes(titre) for a in t.get((famille(genre), f), ()))
