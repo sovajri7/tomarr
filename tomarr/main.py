@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import accueil as chez_toi
-from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, relais, releve, reponses, souhaits, sources, suivi
+from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, relais, releve, reponses, ronde, souhaits, sources, suivi
 from . import VERSION
 from .comptes import connecte
 from .texte import FORMATS, GENRES, PARLEES, numero_fichier, est_chapitre
@@ -164,7 +164,7 @@ async def vie(app):
     asyncio.get_running_loop().run_in_executor(None, connus.charger)
     connaitre = asyncio.create_task(asyncio.to_thread(fonds.vedettes))
     connaitre.add_done_callback(lambda t: t.cancelled() or t.exception())
-    taches = [asyncio.create_task(f()) for f in (suivi.boucle, demandes.boucle, rayons.boucle, grimmory.boucle, liens.boucle, soin.boucle, chez_toi.boucle, relais.boucle)]
+    taches = [asyncio.create_task(f()) for f in (suivi.boucle, demandes.boucle, rayons.boucle, grimmory.boucle, liens.boucle, soin.boucle, ronde.boucle, chez_toi.boucle, relais.boucle)]
     await asyncio.to_thread(bibliotheque.charger)
     liseuses.ouvrir_atelier()
     yield
@@ -596,17 +596,23 @@ def compte():
     decider = sum(any(not p.get("ok") for p in json.loads(l["propose"])) for l in base.sql("SELECT propose FROM demandes WHERE propose<>'[]'"))
     decider += base.sql("SELECT count(*) n FROM (SELECT DISTINCT telechargement, message FROM depots WHERE etat IN ('choix','erreur'))")[0]["n"] + base.sql("SELECT count(*) n FROM telechargements WHERE etat='erreur'")[0]["n"]
     decider += base.sql("SELECT count(*) n FROM souhaits WHERE etat='attente'")[0]["n"]
+    if u["niveau"] > comptes.MODERER:
+        decider += len(ronde.a_voir())
     return {"decider": decider, "nouvelles": 0, "route": base.sql("SELECT count(*) n FROM telechargements WHERE etat IN ('telechargement','preparation')")[0]["n"]}
 
 
 @app.get("/api/demandes", dependencies=[Depends(connecte)])
 def liste_demandes(req: Request):
-    return reponses.garder(req, "demandes", _etat_demandes(), _demandes)
+    return reponses.garder(req, "demandes" if _admin() else "demandes, modérateur", _etat_demandes(), _demandes)
+
+
+def _admin():
+    return (comptes.courant.get() or {"niveau": 0})["niveau"] > comptes.MODERER
 
 
 def _etat_demandes():
     """Tout ce dont dépend la page des demandes. La minute, pour les liens et les dates qui n'ont pas de compteur."""
-    return (*base.version("veilles", "demandes", "telechargements", "depots", "souhaits", "auteurs", "reglages", "utilisateurs", "complet"), parcourir.etat_collection(), frozenset(demandes._occupes), tuple(demandes.en_file()), int(time.time() / 60))
+    return (*base.version("veilles", "demandes", "telechargements", "depots", "souhaits", "auteurs", "reglages", "utilisateurs", "complet"), parcourir.etat_collection(), frozenset(demandes._occupes), tuple(demandes.en_file()), int(time.time() / 60), ronde._etat["v"])
 
 
 def _langues(d):
@@ -631,7 +637,7 @@ def _demandes(a_trancher=False):
                   "propose": [p for p in d["propose"] if not p.get("ok")], "cree": d["cree"], "essais": d["essais"],
                   "avenir": [{"numero": x["numero"], "date": x["date"]} for x in d["tomes"] if (x.get("date") or "") > t][:3],
                   "officiel": next(iter(sources.liens_connus(o["id"])), None), "priorite": d["priorite"], "langue": d["langue"], **_langues(d), "etape": demandes.etape(d, actifs.get(d["id"])), "qui": qui.get(d["id"], [])})
-    return {"demandes": r, "auteurs": demandes.auteurs(), "veilles": liens.veilles(), "auto": base.lire("choix")["auto"]}
+    return {"demandes": r, "auteurs": demandes.auteurs(), "veilles": liens.veilles(), "auto": base.lire("choix")["auto"], "ronde": ronde.a_voir() if _admin() else []}
 
 
 @app.post("/api/demandes", dependencies=[Depends(connecte)])
@@ -916,7 +922,7 @@ def enregistrer(corps: dict = Body()):
             raise HTTPException(400, "réglage illisible")
         demandes.recaler()
     if "confort" in corps:
-        base.ecrire("confort", {"alleger": bool((corps["confort"] or {}).get("alleger")), "couvertures": bool((corps["confort"] or {}).get("couvertures", True))})
+        base.ecrire("confort", {"alleger": bool((corps["confort"] or {}).get("alleger")), "couvertures": bool((corps["confort"] or {}).get("couvertures", True)), "ronde": bool((corps["confort"] or {}).get("ronde", True))})
     if "adresse" in corps:
         base.ecrire("adresse", _url(corps["adresse"]))
     if "inscription" in corps:
