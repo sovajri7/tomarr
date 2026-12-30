@@ -50,7 +50,7 @@ def demander(u, o, choix, numeros, suivre, priorite=None):
     if u["niveau"] >= comptes.MODERER:
         return {"id": demandes.creer(o, choix, numeros, suivre, priorite), "accord": False}
     c = demandes.cles(o)
-    ancien = next((s for s in de(u["id"]) if c & demandes.cles(s["oeuvre"])), None)
+    ancien = next((s for s in de(u["id"]) if c & demandes.cles(s["oeuvre"]) and not demandes.homonymes(o, s["oeuvre"])), None)
     if not (ancien and ancien["etat"] == "attente"):
         n, quand = reste(u)
         if n == 0:
