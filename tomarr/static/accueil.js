@@ -1,5 +1,5 @@
 import { LOC } from "./langue.js";
-import { S, GENRES, moi, modere, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, image, tirages, versGenre, oublierEcrans, partout, fixe } from "./outils.js";
+import { S, GENRES, moi, modere, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, image, teinteDe, tirages, versGenre, oublierEcrans, partout, fixe } from "./outils.js";
 import { choixGenre, piste, sansFin, derouler } from "./etal.js";
 import { lireEnvies, voirListe } from "./envies.js";
 import { jourDe, nomSortie, ouvrirSortie, dansCombien } from "./calendrier.js";
@@ -9,6 +9,7 @@ import { recevoir, repartir, tableau, toutRefuser, mienne } from "./demandes.js"
 import { lireCollection, lireLectures, ouvrirSerie, nouveaute } from "./biblio.js";
 import { lu, oublierRayon } from "./decouvrir.js";
 import { organiser } from "./organiser.js";
+import { repondreEntree, donnerLien } from "./compte.js";
 import { queLire, direSesGouts } from "./quelire.js";
 import { suivre } from "./telechargements.js";
 
@@ -50,6 +51,14 @@ const siNeuf = f => { let avant = ""; return (d, ...x) => { const c = JSON.strin
 const versBiblio = tri => { if (tri) localStorage.setItem("tomarr-tri-biblio", tri); for (const c of ["filtre", "genre", "coin", "plus"]) sessionStorage.removeItem("tomarr-biblio-" + c); oublierEcrans(); aller({ vue: "collection" }); };
 
 /* ---------- les sections ---------- */
+/* « que lire ? » : un bac par envie, comme chez un libraire. Les livres qui en dépassent sont d'ici, et changent chaque jour */
+function bacs(x) {
+  const ouvrir = (envie, tete) => queLire(envie, tete).catch(y => annoncer(majuscule(y.message), true)), { e, p } = section(x, { classe: "rangee que-faire", sorte: "bacs", outils: [h("button", { type: "button", class: "lien autres", onclick: () => ouvrir() }, icone("de"), "Surprends-moi")] });
+  e.maj = siNeuf(l => { e.hidden = !l.length; p.replaceChildren(...l.map(b => {
+    const c = h("button", { type: "button", class: "bac", onclick: () => ouvrir(b.id, b.livres.map(y => y.id)) }, h("span", { class: "bac-livres", "aria-hidden": "true" }, b.livres.map(y => image(y.image, y.titre, false, "petite"))), h("span", { class: "bac-nom" }, b.nom));
+    teinteDe(b.livres[0].image).then(t => { if (t) { c.style.setProperty("--ct", t.t.toFixed(1)); c.style.setProperty("--ck", t.k.toFixed(3)); } }); return c;
+  })); }); return e;
+}
 function reprendre(x) {
   const { e, p } = section({ ...x }, { classe: "a-lire", sorte: "lectures" });
   e.maj = siNeuf(l => { e.hidden = !l.length; derouler(p, l, lecture, null, 12); }); return e;
@@ -164,13 +173,13 @@ const VIDES = { courts: "Rien de court à lire pour l'instant.", completes: "Tes
 function tiree(x) {
   const { e, p } = section(x); e.maj = siNeuf(l => { e.hidden = false; l.length ? derouler(p, l, deChezToi) : p.replaceChildren(h("p", { class: "vide" }, VIDES[x.id] || "Cette étagère est vide.")); }); return e;
 }
-const FABRIQUES = { reprendre, idees, neufs, suivi, liste, comme, dates, manque, choisis };
+const FABRIQUES = { bacs, reprendre, idees, neufs, suivi, liste, comme, dates, manque, choisis };
 const fabriquer = x => (FABRIQUES[x.id] || (GENRES.some(g => g[0] === x.id) ? categorie : x.id.startsWith("rayon:") ? deDecouvrir : tiree))(x);
 
 /* ---------- le seuil : qui tu es, le moment de la journée, et ce qui a changé depuis la dernière fois ---------- */
 function seuil() {
   const H = new Date().getHours(), bonjour = H < 5 ? "Bonne nuit" : H < 18 ? "Bonjour" : "Bonsoir", nom = /^admin$/i.test(moi().nom || "") ? "" : moi().nom;
-  const dit = h("p", { class: "seuil-dit" }), e = h("header", { class: "seuil" }, h("div", {}, h("h1", {}, bonjour, nom && h("span", {}, ` ${nom}`)), dit, h("div", { class: "seuil-gestes" }, h("button", { type: "button", class: "bouton", onclick: () => queLire().catch(x => annoncer(majuscule(x.message), true)) }, icone("de"), "Que lire ?"), h("button", { type: "button", class: "rond", title: "Organiser l'accueil", "aria-label": "Organiser l'accueil", onclick: organiser }, icone("ajuster")))),
+  const dit = h("p", { class: "seuil-dit" }), e = h("header", { class: "seuil" }, h("div", {}, h("h1", {}, bonjour, nom && h("span", {}, ` ${nom}`)), dit),
     h("time", { dateTime: new Date().toISOString().slice(0, 10) }, h("b", {}, String(new Date().getDate())), h("span", {}, new Date().toLocaleDateString(LOC, { weekday: "long" }), h("br"), new Date().toLocaleDateString(LOC, { month: "long" }))));
   const lien = (t, f) => h("button", { type: "button", class: "lien", onclick: f }, t);
   /* une phrase, faite seulement de ce qui est vrai ce matin-là */
@@ -188,6 +197,13 @@ function seuil() {
 /* ce qui manque pour que Tomarr serve vraiment : ses branchements pour l'admin, tes goûts pour toi */
 function appels(place) {
   if (!(S.etat.indexeurs && S.etat.qbit) && admin()) place.append(h("div", { class: "appel" }, h("p", {}, "Pour télécharger, relie Tomarr à " + (!S.etat.indexeurs && !S.etat.qbit ? "tes sources et à qBittorrent." : !S.etat.indexeurs ? "tes sources." : "qBittorrent.")), h("button", { type: "button", class: "bouton", onclick: () => aller({ vue: "premiers-pas" }) }, "Terminer l'installation")));
+  /* quelqu'un attend à la porte : on répond d'ici */
+  const seuils = h("div", { class: "a-la-porte" }); place.append(seuils);
+  place.porte = r => {
+    const agir = f => async v => { v.currentTarget.disabled = true; try { await f(); } catch (x) { annoncer(majuscule(x.message), true); } S.vues.accueil.rafraichir(); }, b = (nom, f, doux) => h("button", { type: "button", class: "bouton" + (doux ? " doux" : ""), onclick: agir(f) }, nom);
+    seuils.replaceChildren(...(r?.attente || []).map(x => h("div", { class: "appel en-ligne" }, icone("porte"), h("p", {}, h("b", { translate: "no" }, x.nom), " voudrait entrer dans Tomarr."), b("Accepter", () => repondreEntree(x, true)), b("Refuser", () => repondreEntree(x, false), true))),
+      ...(r?.oublis || []).map(x => h("div", { class: "appel en-ligne" }, icone("cle"), h("p", {}, h("b", { translate: "no" }, x.nom), " a perdu son mot de passe."), b("Donner un lien", () => donnerLien(x)))));
+  };
   let e = null;
   place.gouts = oui => {
     if (!oui) { e?.remove(); e = null; return; } if (e) return;
@@ -195,17 +211,24 @@ function appels(place) {
   };
 }
 
+/* tout en bas, en petit : ranger cette page, et de quoi aider Tomarr. Le mot de soutien se masque dans les réglages */
+function fin() {
+  const vers = (signe, nom, ou) => h("a", { class: "lien", href: ou, target: "_blank", rel: "noopener noreferrer" }, icone(signe), nom);
+  return h("footer", { class: "fin-accueil" }, h("button", { type: "button", class: "lien", onclick: organiser }, icone("ajuster"), "Modifier mon accueil"),
+    S.etat.soutien !== false && h("p", {}, "Tomarr est libre et gratuit.", vers("etoile", "Une étoile sur GitHub", "https://github.com/sovajri7/tomarr"), vers("tasse", "Un café sur Ko-fi", "https://ko-fi.com/sovajri")));
+}
+
 /* ---------- l'accueil : tes sections, dans ton ordre ---------- */
 function vueAccueil() {
   S.genre = "tout";
-  const entree = seuil(), appel = h("div", { class: "appels" }), faites = new Map(), pied = h("button", { type: "button", class: "bouton doux au-pied", onclick: organiser }, icone("ajuster"), "Organiser l'accueil");
+  const entree = seuil(), appel = h("div", { class: "appels" }), faites = new Map(), pied = fin();
   const attend = h("div", { class: "ossature", "aria-hidden": "true" }, h("i"), h("div", {}, h("b"), h("b"), h("b")), h("i"), h("div", { class: "piste grande" }, attente(9)));
   appels(appel); cadre("accueil", h("div", { class: "page" }, entree, appel, attend, pied)); couleur(null);
   const ecran = S.ecran;
   const dire = r => { const s = faites.get("suivi"), d = r.sections.suivi || {}; faites.get("neufs")?.route(d.route || 0); entree.dire({ ...r, reprendre: r.sections.reprendre, decider: s?.combien, arrives: s?.arrives, route: d.route }); };
   /* tout se pose dans le même geste : rien n'apparaît après coup en poussant le reste */
   function poser(r, quand) {
-    attend.remove(); const l = r.plan.filter(x => x.vu); let apres = appel; appel.gouts(r.gouts);
+    attend.remove(); const l = r.plan.filter(x => x.vu); let apres = appel; appel.gouts(r.gouts); appel.porte(r.porte);
     for (const [id, e] of faites) if (!l.some(x => x.id === id)) { e.remove(); faites.delete(id); }
     for (const x of l) {
       let e = faites.get(x.id); if (!e) faites.set(x.id, e = fabriquer(x));
