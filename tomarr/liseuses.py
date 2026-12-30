@@ -502,7 +502,7 @@ def voir_courriel():
 
 
 @routes.put("/api/courriel")
-def regler_courriel(hote: str = Body(""), port: int = Body(587), securite: str = Body("starttls"), utilisateur: str = Body(""), mdp: str = Body(""), de: str = Body(""), maxi: int = Body(25), essai: str = Body("")):
+def regler_courriel(hote: str = Body(""), port: int = Body(587), securite: str = Body("starttls"), utilisateur: str = Body(""), mdp: str = Body(""), de: str = Body(""), maxi: int = Body(25), essai: str = Body(""), ici: str = Body("")):
     a, hote, de = courriel.reglages(), hote.strip(), de.strip()
     if not hote:
         base.ecrire("courriel", base.DEFAUTS["courriel"])
@@ -518,9 +518,11 @@ def regler_courriel(hote: str = Body(""), port: int = Body(587), securite: str =
     r = {"hote": hote, "port": port, "securite": securite, "utilisateur": utilisateur.strip()[:200], "mdp": mdp[:500], "de": de, "maxi": max(5, min(50, maxi))}
     if essai.strip():
         try:
-            courriel.envoyer(essai.strip(), "Tomarr", langue.tr("Tes livres peuvent maintenant partir par e-mail.", langue.de(comptes.moi())), r=r)
+            courriel.envoyer(essai.strip(), "Tomarr", langue.tr("Les e-mails de Tomarr partent bien.", langue.de(comptes.moi())), r=r)
         except courriel.Erreur as e:
             raise HTTPException(400, str(e))
     base.ecrire("courriel", r)
+    if not base.lire("adresse") and re.fullmatch(r"https?://[\w.:\[\]-]{1,200}", ici):  # l'adresse d'où l'admin règle Tomarr : celle des liens dans les e-mails, tant qu'il n'en donne pas une autre
+        base.ecrire("adresse", ici)
     return {"ok": True}
 
