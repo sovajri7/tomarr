@@ -2,18 +2,20 @@
 import gzip
 import hashlib
 import json
+import logging
 import re
 import time
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
-from . import base, bibliotheque, calendrier, classement, comptes, demandes, envies, grimmory, lecture, lectures, parcourir, rayons, sources
+from . import avoir, base, bibliotheque, calendrier, classement, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, sources
 from .comptes import connecte
 from .reponses import repondre
 from .texte import GENRES, cle_serie
 
 routes = APIRouter(dependencies=[Depends(connecte)])
+journal = logging.getLogger("uvicorn.error")
 LONG = {"Cache-Control": "private, max-age=2592000, immutable"}
 
 
@@ -99,7 +101,7 @@ def _origine(f):
     tome = f["numero"] if f["serie"] else None
     for l in base.sql("SELECT d.nom, t.id, t.demande, t.signature, t.oeuvre, t.hash FROM depots d JOIN telechargements t ON t.id=d.telechargement WHERE d.etat='range'" + (" AND d.numero=?" if tome is not None else "") + " ORDER BY d.maj DESC", *([tome] if tome is not None else [])):
         o = json.loads(l["oeuvre"])["oeuvre"]
-        if tome is not None and o["est_serie"] and f["serie"] in {cle_serie(n) for n in [o["serie"], o["titre"], *o["alias"]] if n} or tome is None and cle_serie(o["titre"]) in (cle_serie(f["titre"]), f["nom"]):
+        if tome is not None and o["est_serie"] and f["serie"] in {cle_serie(n) for n in avoir.noms_de(o)} and not homonymie.autres(o, {"auteurs": f.get("auteurs"), "lieu": f.get("lieu")}, [f["serie"]]) or tome is None and cle_serie(o["titre"]) in (cle_serie(f["titre"]), f["nom"]):
             return {**dict(l), "oeuvre": o}
     return None
 
@@ -331,3 +333,25 @@ def mauvais(i: int):
     base.executer("DELETE FROM depots WHERE nom=?", t["nom"])  # il n'est plus acquis
     return {"cherche": demandes.reprendre(t["oeuvre"], f["numero"], t["demande"], t["signature"])}
 
+
+@routes.post("/api/serie/mauvaise")
+def mauvaise_serie(suite: BackgroundTasks, livres: list[int] = Body(embed=True)):
+    """Toute une série rangée à la place d'une autre : ce que Tomarr a apporté s'en va, ses versions ne reviendront plus, et la vraie est cherchée. Réservé à l'admin."""
+    l = [(i, f, t) for i in dict.fromkeys(livres[:3000]) if (f := next((x for x in bibliotheque.index().get("fiches") or [] if x["id"] == i), None)) and f["numero"] is not None and (t := _origine(f))]
+    if not l:
+        raise HTTPException(409, "Cette série n'est pas arrivée par Tomarr : supprime-la, puis demande-la.")
+
+    def retirer():
+        try:
+            with grimmory.Client() as c:
+                for i, f, t in l:
+                    c.supprimer(i)
+                    bibliotheque.retirer(i)
+                    base.executer("DELETE FROM lectures WHERE livre=?", i)
+                    base.executer("DELETE FROM depots WHERE nom=?", t["nom"])
+                    demandes.reprendre(t["oeuvre"], f["numero"], t["demande"], t["signature"])
+        except grimmory.Erreur as e:
+            journal.warning("série mal identifiée, retirée en partie : %s", e)
+        bibliotheque.rafraichir()
+    suite.add_task(retirer)
+    return {"retires": len(l), "restent": len(set(livres)) - len(l)}
