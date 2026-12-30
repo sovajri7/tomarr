@@ -1,0 +1,64 @@
+# Tomarr et Grimmory d'un seul bloc, à coller dans Portainer, Dockge, CasaOS ou un NAS. Rien à construire.
+# Avant de démarrer :
+#   1. remplace /chemin/ par ton dossier (il apparaît 5 fois) et crée ses sous-dossiers :
+#      livres/Livres, livres/BD, livres/Mangas, livres/Webtoons, livres/Comics, « livres/Livres audio », bookdrop, telechargements
+#   2. donne-les à l'utilisateur 1000 : chown -R 1000:1000 /chemin
+#   3. remplace les deux mots de passe « a-changer » et « a-changer-aussi » (ils ne servent qu'entre Grimmory et sa base)
+services:
+  tomarr:
+    image: ghcr.io/sovajri7/tomarr:latest
+    container_name: tomarr
+    restart: unless-stopped
+    ports: ["7979:7979"]
+    environment:
+      TZ: Europe/Paris
+      TOMARR_GRIMMORY: http://grimmory:6060
+    volumes:
+      - tomarr:/config
+      - /chemin/livres:/bibliotheque:ro
+      - /chemin/bookdrop:/bookdrop
+      - /chemin/telechargements:/telechargements:ro
+
+  grimmory:
+    image: grimmory/grimmory:latest
+    container_name: tomarr-grimmory
+    restart: unless-stopped
+    depends_on:
+      mariadb: {condition: service_healthy}
+    ports: ["6060:6060"]
+    environment:
+      USER_ID: 1000
+      GROUP_ID: 1000
+      TZ: Europe/Paris
+      DATABASE_URL: jdbc:mariadb://mariadb:3306/grimmory
+      DATABASE_USERNAME: grimmory
+      DATABASE_PASSWORD: &base a-changer
+    volumes:
+      - grimmory:/app/data
+      - /chemin/livres:/books
+      - /chemin/bookdrop:/bookdrop
+
+  mariadb:
+    image: lscr.io/linuxserver/mariadb:11.4.8
+    container_name: tomarr-grimmory-base
+    restart: unless-stopped
+    environment:
+      PUID: 1000
+      PGID: 1000
+      TZ: Europe/Paris
+      MYSQL_DATABASE: grimmory
+      MYSQL_USER: grimmory
+      MYSQL_PASSWORD: *base
+      MYSQL_ROOT_PASSWORD: a-changer-aussi
+    volumes:
+      - mariadb:/config
+    healthcheck:
+      test: ["CMD", "mariadb-admin", "ping", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  tomarr:
+  grimmory:
+  mariadb:
