@@ -1,4 +1,4 @@
-import { h, fil, api, annoncer, majuscule, icone, image, vignette, fenetre, num, pluriel, mesure } from "./outils.js";
+import { h, fil, api, annoncer, majuscule, icone, image, vignette, charger, enVue, fenetre, num, pluriel, mesure } from "./outils.js";
 import { champ, dire } from "./compte.js";
 
 const nomDe = d => d.serie ? `${d.serie}, ${mesure(d.titre).toLowerCase()} ${num(d.numero)}` : d.titre;
@@ -31,7 +31,8 @@ export function changerCouverture(d, fini) {
   const vues = new Set();
   const r = recolte(dit, () => { mur.replaceChildren(); vues.clear(); }, x => {
     if (vues.has(x.url)) return; vues.add(x.url);
-    const i = h("img", { alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer", src: vignette(x.mini, "petite"), onerror: () => b.remove(), onload: () => { if (i.naturalWidth < 60 || !audio && i.naturalWidth > i.naturalHeight * 1.15) b.remove(); } });
+    const i = h("span", { class: "arrive" });
+    enVue(i, () => charger(vignette(x.mini, "petite")).then(y => y.naturalWidth < 60 || !audio && y.naturalWidth > y.naturalHeight * 1.15 ? b.remove() : i.replaceWith(y), () => b.remove()));
     const b = h("button", { type: "button", title: x.titre || x.de, "aria-label": `Prendre cette couverture, ${x.titre || x.de}`, onclick: () => prendre(x.url, b) }, i, h("small", {}, x.titre || (x.l ? `${x.l} × ${x.h}` : x.de)));
     mur.append(b);
   });
