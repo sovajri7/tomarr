@@ -1,0 +1,12 @@
+# FlareSolverr, pour les sites protégés par Cloudflare. Facultatif, compte 500 Mo de mémoire. S'ajoute à compose.yml.
+services:
+  tomarr:
+    environment:
+      TOMARR_FLARESOLVERR: http://flaresolverr:8191
+
+  flaresolverr:
+    image: ghcr.io/flaresolverr/flaresolverr:latest
+    container_name: tomarr-flaresolverr
+    restart: unless-stopped
+    environment:
+      TZ: ${TZ:-Europe/Paris}
