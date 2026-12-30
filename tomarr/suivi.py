@@ -10,6 +10,7 @@ from pathlib import Path
 import httpx
 
 from . import base, bibliotheque, fichiers, grimmory, indexeurs, libres, planches, qbit, soin
+from .texte import PARLEES
 
 journal = logging.getLogger("tomarr")
 _en_cours = set()
@@ -116,8 +117,8 @@ async def ranger(l, torrent, liste_fichiers):
     i, o, reussi, v, torts = l["id"], json.loads(l["oeuvre"]), False, json.loads(l["version"]), []
     detail = json.loads(l["detail"])
     boucle = asyncio.get_running_loop()
-    if (langue := json.loads(l["version"]).get("langue")) in ("fr", "en"):
-        o["oeuvre"]["langue"] = langue  # la langue du fichier, pas celle de la fiche
+    if (langue := json.loads(l["version"]).get("langue")) in PARLEES:
+        o["oeuvre"].update(langue=langue, voulue=langue)  # la langue du fichier, pas celle de la fiche
 
     def depose(d):  # noté tout de suite : si la suite échoue, on ne refera pas ce livre
         detail.append(d)
@@ -175,8 +176,8 @@ async def recevoir_colis(l):
     """Une série prise pièce par pièce. Chaque lot est rangé dès qu'il est complet, et un redémarrage reprend où l'on en était."""
     from . import demandes
     i, o, v = l["id"], json.loads(l["oeuvre"]), json.loads(l["version"])
-    if v.get("langue") in ("fr", "en"):
-        o["oeuvre"]["langue"] = v["langue"]
+    if v.get("langue") in PARLEES:
+        o["oeuvre"].update(langue=v["langue"], voulue=v["langue"])
     detail, sortie, soucis, torts = json.loads(l["detail"]), json.loads(l["sortie"]), [], []
     dossier, boucle, dernier, suite = fichiers.dossier_temp() / f"direct-{i}", asyncio.get_running_loop(), [0.0], 0
     vivant = lambda: bool(base.sql("SELECT 1 FROM telechargements WHERE id=? AND etat='telechargement'", i))
@@ -388,7 +389,7 @@ async def tour():
                 _en_cours.add(l["id"])
                 asyncio.create_task(ranger(l, t, f))
                 continue
-            attente = {"metaDL": "Lecture du torrent", "stalledDL": "Aucune source ne répond pour l'instant", "queuedDL": "En file d'attente",
+            attente = {"metaDL": "Lecture du torrent", "stalledDL": "Aucun seed ne répond pour l'instant", "queuedDL": "En file d'attente",
                        "stoppedDL": "En pause dans qBittorrent", "pausedDL": "En pause dans qBittorrent", "moving": "Déplacement"}.get(t["state"], "")
             vit, ici = t.get("dlspeed") or 0, time.time()
             avance = p > l["progres"] + 5e-5 or t["state"] not in ("stalledDL", "metaDL", "downloading", "forcedDL", "forcedMetaDL")  # en file ou en pause, ce n'est pas la faute des sources
@@ -399,7 +400,7 @@ async def tour():
                 await _abandonner(q, l, avec)
                 continue
             if l["muet"] and not avance:
-                attente = f"Aucune source depuis {demandes.duree_txt(depuis)}"
+                attente = f"Aucun seed depuis {demandes.duree_txt(depuis)}"
             maj(l["id"], progres=round(min(p, 0.999), 4), message=attente or (f"{vit / 1e6:.1f} Mo/s" if vit > 5e4 else ""), **({"bouge": ici, "muet": 0} if avance else {}))
 
 
