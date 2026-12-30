@@ -1,0 +1,38 @@
+# Fabrique l'image de Tomarr et la publie, pour PC et serveurs (amd64) comme pour Raspberry Pi et Mac (arm64).
+name: image
+on:
+  push:
+    branches: [main]
+    paths: [tomarr/**, Dockerfile, requirements.txt, .github/workflows/image.yml]
+  schedule:
+    - cron: "17 4 1 * *"  # une fois par mois, pour les correctifs de Python et de Debian
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: image
+  cancel-in-progress: true
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          pull: true
+          tags: ghcr.io/${{ github.repository }}:latest
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
