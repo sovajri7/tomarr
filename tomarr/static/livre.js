@@ -1,5 +1,5 @@
 import { S, NOMS, h, api, annoncer, majuscule, icone, image, fenetre, cadre, couleur, teindre, teinteDe, retour, aller, lire, num, mesure, pluriel, dateFr, taille, modere, admin, chezGrimmory } from "./outils.js";
-import { lireBiblio, lireLectures, biblio, etatDe, poserEtat, etageres, poserEtageres, oublierBiblio, allerSerie, chezMoi, oeuvreDe } from "./biblio.js";
+import { lireBiblio, lireLectures, biblio, etatDe, poserEtat, etageres, poserEtageres, oublierBiblio, aDemander, allerSerie, chezMoi, oeuvreDe } from "./biblio.js";
 import { formulaire, champ } from "./compte.js";
 import { avanceDe } from "./cartes.js";
 import { duo } from "./envies.js";
@@ -103,11 +103,11 @@ async function vueLivre(e) {
   /* toute la série sous les yeux : celui que l'on regarde, ceux que l'on a lus, ceux qui manquent */
   function peindreTomes() {
     const s = x?.s; bas.hidden = !s; if (!s) return;
-    const mot = mesure(x.titre).toLowerCase(), manque = s.oeuvre ? s.manque || [] : [], demandes = s.demande?.attend, l = [...s.livres.map(y => [y.numero, y]), ...manque.filter(n => !s.livres.some(y => y.numero === n)).map(n => [n, null])].sort((a, b) => a[0] - b[0]), lus = s.livres.filter(y => etatDe(y.id).statut === "lu").length;
-    const { debut, fin, court } = autourDe(bas, l.length, l.findIndex(y => y[1]?.id === id), tousVus, { avant: false }), dire = [lus > 0 && (lus === s.livres.length ? "tous lus" : `${lus} lu${lus > 1 ? "s" : ""}`), manque.length > 0 && (manque.length > 1 ? `il en manque ${manque.length}` : `il manque le ${num(manque[0])}`) + (demandes ? ", déjà demandé" + (manque.length > 1 ? "s" : "") : "")].filter(Boolean).join(", ");
+    const mot = mesure(x.titre).toLowerCase(), manque = s.oeuvre ? s.manque || [] : [], reste = aDemander(s), l = [...s.livres.map(y => [y.numero, y]), ...manque.filter(n => !s.livres.some(y => y.numero === n)).map(n => [n, null])].sort((a, b) => a[0] - b[0]), lus = s.livres.filter(y => etatDe(y.id).statut === "lu").length;
+    const { debut, fin, court } = autourDe(bas, l.length, l.findIndex(y => y[1]?.id === id), tousVus, { avant: false }), dire = [lus > 0 && (lus === s.livres.length ? "tous lus" : `${lus} lu${lus > 1 ? "s" : ""}`), manque.length > 0 && (manque.length > 1 ? `il en manque ${manque.length}` : `il manque le ${num(manque[0])}`) + (!reste.length ? ", déjà demandé" + (manque.length > 1 ? "s" : "") : "")].filter(Boolean).join(", ");
     const carte = ([n, y]) => { const e = y && etatDe(y.id), ici = y?.id === id, nom = `${majuscule(mot)} ${num(n)}`;
-      return h("button", { type: "button", class: "tome" + (y ? " eu" : demandes ? " voulu" : ""), "aria-pressed": String(ici), "aria-label": nom + (ici ? ", celui-ci" : !y ? ", à demander" : e.statut === "lu" ? ", lu" : ""), title: y ? nom : `Demander le ${mot} ${num(n)}`, onclick: () => ici ? scrollTo({ top: 0, behavior: "smooth" }) : y ? aller({ vue: "livre", id: y.id }, true) : demander(s.oeuvre, { numero: n, apres: relire }) },
-        h("span", { class: "dos" }, y ? image(y.image, num(n)) : h("span", { class: "trou" }, icone("plus")), y && (e.statut === "lu" ? h("i", { class: "lu" }, icone("coche")) : e.part > 0 && avanceDe(e.part))), h("b", {}, num(n))); };
+      return h("button", { type: "button", class: "tome" + (y ? " eu" : !reste.includes(n) ? " voulu" : ""), "aria-pressed": String(ici), "aria-label": nom + (ici ? ", celui-ci" : !y ? (reste.includes(n) ? ", à demander" : ", demandé") : e.statut === "lu" ? ", lu" : ""), title: y ? nom : reste.includes(n) ? `Demander le ${mot} ${num(n)}` : `${nom}, demandé`, onclick: () => ici ? scrollTo({ top: 0, behavior: "smooth" }) : y ? aller({ vue: "livre", id: y.id }, true) : demander(s.oeuvre, { numero: n, apres: relire }) },
+        h("span", { class: "dos" }, y ? image(y.image, num(n)) : h("span", { class: "trou" }, icone(reste.includes(n) ? "plus" : "coche")), y && (e.statut === "lu" ? h("i", { class: "lu" }, icone("coche")) : e.part > 0 && avanceDe(e.part))), h("b", {}, num(n))); };
     bas.replaceChildren(h("div", { class: "bloc-tete" }, h("h2", {}, pluriel(s.livres.length, mot)), dire && h("span", { class: "dit" }, dire), h("button", { type: "button", class: "lien", onclick: () => allerSerie(s) }, "Voir la série")), h("div", { class: "tomes" + (manque.length ? " partiel" : "") + (s.genre === "audio" ? " carres" : "") }, l.slice(debut, fin).map(carte)), ...(court ? [montrerTout(`Montrer les ${pluriel(l.length, mot)}`, () => { tousVus = true; peindreTomes(); })] : []));
   }
   S.ecran.revenir = null;
