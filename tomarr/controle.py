@@ -1,10 +1,12 @@
 """Le dernier regard avant de ranger : ce fichier est-il bien le livre demandé ? Un nom de fichier peut mentir, et une page d'annonce peut porter un numéro de tome.
 On ne refuse que ce qui est sûr : dans le doute, le livre passe."""
+import collections
 import re
+import time
 import zipfile
 
-from . import regles
-from .texte import DESSINES, EXT_IMAGE, PARLEES, _d_affilee, _son, langue_de, mots, norm, parlants, titre_court
+from . import homonymie, regles
+from .texte import DESSINES, EXT_IMAGE, PARLEES, EDITIONS, TECHNIQUES, VIDES, _auteur_vu, _autre_oeuvre, _d_affilee, _son, couverture, edition_dite, langue_de, mots, norm, parlants, titre_court
 
 PAGES = {"manga": 40, "bd": 16, "comic": 10}  # moins que cela : un extrait, un chapitre ou une annonce, pas un tome
 RE_EXTRAIT = re.compile(r"\bextraits?\b|\bsample\b|\bpreview\b", re.I)
@@ -89,6 +91,95 @@ def _trop_court(n, o, m, chapitre):
         return None
     mini = PAGES.get(o["genre"], 4) if o.get("est_serie") and m.get("numero") is not None else 4
     return None if n >= mini else f"il n'a que {n} page{'s' if n > 1 else ''}, ce n'est pas un tome entier"
+
+
+# ---------- les preuves d'un volume dessiné ----------
+RE_PAGE = re.compile(r"[\s._\-–(\[]*(?:pages?|pag|pg|p|scan|img|image|planche)?[\s._\-–]*\d{1,5}[a-z]?(?:[\s._\-–]*\d{1,5})?[)\]]*\s*$", re.I)
+SUR, FAUX, LOIN = 0.6, 0.85, 0.4  # relevé sur six cents tomes : sa couverture dépasse 0,6 neuf fois sur dix, celle d'un autre tome jamais 0,85 sans que ce soit lui
+
+
+def etiquettes(noms):
+    """Ce que disent les noms des pages : leur dossier, ou le début commun des fichiers."""
+    c = collections.Counter()
+    for n in noms:
+        p = n.replace("\\", "/").split("/")
+        for x in [*p[:-1], RE_PAGE.sub("", p[-1].rsplit(".", 1)[0])]:
+            if len(re.findall(r"[^\W\d_]", x)) > 2:
+                c[x] += 1
+    return [x for x, n in c.most_common(6) if n >= max(2, len(noms) * 0.6)]
+
+
+def _dit_par_les_pages(noms, o):
+    """« oui » quand les pages portent le nom de la série, « non » quand un mot étranger y est collé (« Player One »), sinon None. Et le nom lu."""
+    siens = [n for n in dict.fromkeys([o.get("serie") or o["titre"], *(o.get("alias") or [])]) if n and parlants(n)]
+    connus = {m for n in [*siens, *(o.get("auteurs") or [])] for m in mots(n, True)} | TECHNIQUES | VIDES | {"originale"}
+    non = None
+    for e in (re.sub(r"\[[^\]]*\]", " ", e) for e in etiquettes(noms)):
+        for n in siens:
+            if couverture(n, e) < 0.99:
+                continue
+            if not _autre_oeuvre(n, e, connus, o.get("auteurs") or []):
+                return "oui", e
+            non = non or e
+    return ("non", non) if non else (None, "")
+
+
+def ambigu(o, titre=""):
+    """« Player », « Eden », « Monster » : un nom d'un seul mot, ou porté par plusieurs œuvres, sans l'auteur à côté. Le nom du fichier ne prouve alors rien."""
+    s = o.get("serie") or o["titre"]
+    return o["genre"] in DESSINES and (len(parlants(s)) < 2 or homonymie.partage(s)) and not _auteur_vu(o.get("auteurs"), titre)
+
+
+_muet = [0, 0.0]  # catalogues qui ne donnent plus d'images : combien de suite, et depuis quand
+
+
+def _image(u):
+    from . import couvertures as c
+    if _muet[0] >= 3 and time.time() - _muet[1] < 600:
+        return None
+    b = c.prendre(c.taille(u, False))
+    _muet[:] = [0, 0.0] if b else [_muet[0] + 1, time.time()]
+    return c.empreinte(b, 60)
+
+
+def _par_la_couverture(p, tomes, n):
+    """La couverture du catalogue est-elle dans les premières pages ? ("oui", …), ("non", l'autre tome) ou (None, …)."""
+    from . import couvertures as c
+    images = {t["numero"]: t["image"] for t in tomes or [] if t.get("image") and t.get("numero") is not None}
+    vues = [x for b in c.pages(p, 5) if (x := c.empreinte(b))] if n in images else []
+    note = lambda k: max((c.ressemblance(e, x) for x in vues), default=0) if (e := _image(images[k])) else None
+    if not vues or (sien := note(n)) is None:
+        return None, None
+    if sien >= SUR:
+        return "oui", None
+    if sien < LOIN:
+        proches = sorted((k for k in images if k != n), key=lambda k: abs(k - n))[:30]
+        l = [k for k in proches if (note(k) or 0) >= FAUX]
+        if len(l) == 1:
+            return "non", l[0]
+    return None, None
+
+
+def preuve(src, e, o, tomes, m, chapitre=False):
+    """Ce volume est-il le bon ? ("oui" | "non" | "doute" | None, pourquoi). On ne dit non que sur pièces."""
+    from . import fichiers
+    n = m.get("numero")
+    try:
+        noms = [f"{p.parent.name}/{p.name}" for p in src] if e == "images" else [x for x in fichiers.sommaire(src[0]) if fichiers.utile(x) and fichiers.ext(x) in EXT_IMAGE] if e in fichiers.ARCHIVES else []
+        if e != "images" and e in fichiers.ARCHIVES and not chapitre and n is not None:
+            vu, autre = _par_la_couverture(src[0], tomes, n)
+            if vu == "non":
+                return "non", f"sa couverture est celle du tome {autre:g}, pas du {n:g}"
+            if vu:
+                return "oui", ""  # la couverture du catalogue : rien ne prouve mieux
+        if noms and not chapitre and o.get("est_serie") and (x := next((x for y in etiquettes(noms) if (x := edition_dite(y, _noms(o, None, {})))), None)):
+            return "doute", f"c'est une autre édition, « {EDITIONS[x]} »"
+        dit, lu = _dit_par_les_pages(noms, o) if noms else (None, "")
+        if dit == "non":  # « Dragon Ball Full Color » est bien Dragon Ball, « Player One » n'est pas Player
+            return ("non", f"ses pages portent un autre nom, « {re.sub(r'[_.]+', ' ', lu).strip()[:80]} »") if ambigu(o) else (None, "")
+        return dit, ""
+    except Exception:  # une preuve qu'on n'arrive pas à lire n'en est pas une
+        return None, ""
 
 
 def refus(src, e, o, tomes, m, chapitre=False):
