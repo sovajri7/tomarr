@@ -39,7 +39,7 @@ On first start, Tomarr walks you through four steps. A ticked step is already do
 3. **Your sources.** Tomarr already searches a dozen sites without any setup. Add yours here.
 4. **What you prefer.** A ready-made preset and a language. Nothing is mandatory.
 
-You can stop halfway and come back through **Settings > First steps**.
+You can stop halfway and come back through **Settings > Connections > First steps**.
 
 ## Contents
 
@@ -135,7 +135,7 @@ From Tomarr's folder, without losing any setting:
 
 On the home page, **What to read?** sorts your books by mood: a thrill, a laugh, an escape, something to learn. Touch a bin, and say how much time you have if you like. Further down, **Something else** brings new suggestions without repeating the same ones. A cross removes a book for good.
 
-Arrange your home page in **Account > My home page**, or at the very bottom of the page: move sections up or down, hide them, add others.
+Arrange your home page in **Settings > Home and menu**: move sections up or down, hide them, add others. Don't read comics? Say so in **Settings > My tastes**, and they stop being suggested.
 
 ### Search
 
@@ -189,7 +189,7 @@ It then opens full screen, with its icon, and keeps your downloaded books for re
 
 ### E-readers
 
-Everyone connects their own from **Account > E-readers**.
+Everyone connects their own from **Settings > E-readers**.
 
 | E-reader | How it works |
 | --- | --- |
@@ -200,9 +200,9 @@ Everyone connects their own from **Account > E-readers**.
 
 ### Change the language
 
-**Account > Display > Tomarr's language.** French or English, everyone has their own. It starts with the browser's.
+**Settings > Appearance > Tomarr's language.** French or English, everyone has their own. It starts with the browser's.
 
-**Language of my books**, just below, is for the books you request: French, English, Spanish, German, Italian or Portuguese. It can differ from the household's.
+**Settings > My tastes > Search language** picks the editions Tomarr looks for on your behalf: French, English, Spanish, German, Italian or Portuguese. Nothing gets translated: Tomarr looks for a book already published in that language. It can differ from the household's.
 
 ### Invite people
 
@@ -220,9 +220,24 @@ For a reader, you decide whether their requests wait for approval, how many they
 
 ## All the settings
 
-Everything is on the **Settings** page and is saved as soon as you touch it. The starting values suit most people.
+Everything is on the **Settings** page and is saved as soon as you touch it. A search box takes you straight to the right setting. The starting values suit most people.
 
 ![The settings](images/en/reglages.jpg)
+
+### To your taste
+
+Everyone has their own, nobody else sees them:
+
+| Part | What it changes |
+| --- | --- |
+| **My account** | your name, photo and password, the books kept on the device |
+| **Appearance** | dark, black, light or same as device, colour, cover size and the text under covers, Tomarr's language |
+| **Home and menu** | the page it opens on, the menu entries, the home sections and their order |
+| **My tastes** | what you read, what you like, what you dismissed, the language of the editions searched |
+| **Reading** | text size, font, background, and the reading direction for manga, comics and webtoons |
+| **E-readers** | yours, and the addresses to copy onto them |
+
+The parts below belong to the household. Only an admin sees them.
 
 ### What Tomarr takes
 
@@ -240,7 +255,7 @@ Then change what you like, for everything or for one category. The last ones are
 | Setting | What it's for |
 | --- | --- |
 | **When a version fits** | take it right away, or ask you |
-| **Book language** | yours, out of six, and the one you accept otherwise, only once you agree. Or all of them |
+| **Search language** | yours, out of six, and the one you accept otherwise, only once you agree. Or all of them |
 | **Quality** | light, normal or high, for comics and manga |
 | **Size of a volume** | a maximum and a minimum, to avoid huge or suspicious files |
 | **Minimum seeds** | how many people must share a torrent, 2 to begin with. Below that, Tomarr leaves it alone |
@@ -254,7 +269,7 @@ Then change what you like, for everything or for one category. The last ones are
 
 A book already filed can be replaced when something better turns up: in your language, in a format you prefer, or with a word you like. To begin with, Tomarr looks every two weeks and asks you. The old copy only leaves once the new one is in place.
 
-### Search frequency
+### Automatic search
 
 | Setting | To begin with |
 | --- | --- |
@@ -300,7 +315,7 @@ Grimmory's most useful settings, without leaving Tomarr: where it looks for deta
 
 ### Emails and e-readers
 
-**Connections > Emails** sets the account that sends books to Kindles and links for lost passwords. **E-readers** gives the addresses to copy. With Gmail you need an [app password](https://myaccount.google.com/apppasswords), not your account's own.
+**Connections > Emails** sets the account that sends books to Kindles and links for lost passwords. With Gmail you need an [app password](https://myaccount.google.com/apppasswords), not your account's own.
 
 ### Connections
 
@@ -355,7 +370,7 @@ tomarr.example.com {
 }
 ```
 
-The proxy must pass on the `X-Forwarded-Proto` header, which these already do. Then enter that address in **Settings > People > Tomarr address**: invitations and emails use it. Don't open qBittorrent or Prowlarr to the Internet, Tomarr doesn't need it.
+The proxy must pass on the `X-Forwarded-Proto` header, which these already do. Then enter that address in **Settings > Connections > Tomarr address**: invitations and emails use it. Don't open qBittorrent or Prowlarr to the Internet, Tomarr doesn't need it.
 
 ## If something goes wrong
 
