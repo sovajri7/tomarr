@@ -440,7 +440,7 @@ def ranger(i: str, lots: list[dict] = Body(embed=True)):
         manque = [m for k, m in zip(ks, noms) if not (d / f"{k}.recu").is_file()]
         if manque:
             raise HTTPException(409, f"« {manque[0]} » n'est pas arrivé en entier. Renvoie-le.")
-        q = next((q for c, q in demandes.index().items() if c in demandes.cles(o)), None)
+        q = demandes.trouver(o)
         v = {"titre": noms[0] if len(noms) == 1 else f"{len(noms)} fichiers", "indexeur": "Déposé", "taille": sum(j["fichiers"][k]["taille"] for k in ks), "langue": o["langue"], "depot": True}
         cle = "depot-" + secrets.token_hex(8)
         la = fichiers.dossier_temp() / cle
