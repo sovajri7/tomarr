@@ -9,7 +9,7 @@ import httpx
 from PIL import Image
 
 from . import fichiers
-from .logos import CATALOGUES
+from .sources import IMAGES as CATALOGUES
 
 journal = logging.getLogger("uvicorn.error")
 NETTE = 450  # points de large : en dessous, une couverture est floue sur un écran d'aujourd'hui
