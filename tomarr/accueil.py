@@ -91,7 +91,8 @@ async def _dates(u):
 
 def _manque(u):
     sans = comptes.sans()
-    l = sorted((s for s in parcourir.collection()["series"] if s["manque"] and s["genre"] not in sans and s["oeuvre"] and not (s["demande"] or {}).get("attend")), key=lambda s: len(s["manque"]))
+    l = [{**s, "manque": s["demande"]["reste"]} if s["demande"] else s for s in parcourir.collection()["series"] if s["manque"] and s["genre"] not in sans and s["oeuvre"]]  # sans ce qui est déjà demandé
+    l = sorted((s for s in l if s["manque"]), key=lambda s: len(s["manque"]))
     return {"series": [{k: s[k] for k in CHAMPS_SERIE} for s in l[:60]], "total": len(l)}
 
 
