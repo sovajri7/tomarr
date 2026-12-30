@@ -11,6 +11,7 @@ import { lu, oublierRayon } from "./decouvrir.js";
 import { repondreEntree, donnerLien } from "./compte.js";
 import { queLire, direSesGouts } from "./quelire.js";
 import { suivre } from "./telechargements.js";
+import { visages } from "./communaute.js";
 
 /* ---------- ce que l'accueil montrait la dernière fois : il se repeint avec, tout de suite, puis se met à jour sur place ---------- */
 const PHOTO = "tomarr-accueil", FORME = 1; let derniere = null;
@@ -83,6 +84,11 @@ function liste(x) {
 function comme(x) {
   const { e, p } = section(x), autre = autreChose(p, async () => e.maj((await api("accueil/autre", "POST", { section: "comme" })).contenu)); e.querySelector(".fleches").before(autre);
   e.maj = siNeuf(r => { e.hidden = !r; if (!r) return; e.nommer(r.titre); autre.hidden = !r.tour; derouler(p, r.cartes, deChezToi); }); return e;
+}
+/* ce que lisent ceux qui se montrent, et que tu n'as pas ouvert */
+function autour(x) {
+  const { e, p } = section(x, { vers: () => aller({ vue: "communaute" }) });
+  e.maj = siNeuf(l => { e.hidden = !l.length; derouler(p, l, y => deChezToi({ ...y, raison: [visages(y.gens), h("span", { translate: "no" }, y.gens.map(g => g.nom).join(", "))] })); }); return e;
 }
 function dates(x) {
   const l = h("ul", { class: "dates" }), voir = () => aller({ vue: "calendrier" }), { e, p } = section(x, { vers: voir, outils: [h("button", { type: "button", class: "lien", onclick: voir }, "Tout le calendrier")] }); p.replaceWith(l); e.querySelector(".fleches").remove();
@@ -175,7 +181,7 @@ const VIDES = { courts: "Rien de court à lire pour l'instant.", completes: "Tes
 function tiree(x) {
   const { e, p } = section(x); e.maj = siNeuf(l => { e.hidden = false; l.length ? derouler(p, l, deChezToi) : p.replaceChildren(h("p", { class: "vide" }, VIDES[x.id] || "Cette étagère est vide.")); }); return e;
 }
-const FABRIQUES = { bacs, reprendre, idees, neufs, suivi, liste, comme, dates, manque, choisis };
+const FABRIQUES = { bacs, reprendre, idees, neufs, suivi, liste, comme, autour, dates, manque, choisis };
 const fabriquer = x => (FABRIQUES[x.id] || (GENRES.some(g => g[0] === x.id) ? categorie : x.id.startsWith("rayon:") ? deDecouvrir : tiree))(x);
 
 /* ---------- le seuil : qui tu es, le moment de la journée, et ce qui a changé depuis la dernière fois ---------- */
