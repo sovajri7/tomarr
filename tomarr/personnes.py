@@ -86,17 +86,17 @@ def accepter(req: Request, rep: Response, suite: BackgroundTasks, jeton: str = B
 def moi():
     u = comptes.moi()
     ecartes = [{"cle": k, "nom": n} for k, n in reversed(u["prefs"]["ecartes"].items()) if not k.startswith("astuce|")]
-    return {**carte(u), "theme": u["prefs"]["theme"], "masquer": u["prefs"]["masquer"], "livres": u["prefs"]["livres"], "maison": regles.maison(), "soutien": u["prefs"]["soutien"], "courriel": u["courriel"], "ecartes": ecartes, "appareils": base.sql("SELECT count(*) n FROM sessions WHERE utilisateur=? AND expire>?", u["id"], time.time())[0]["n"]}
+    return {**carte(u), "theme": u["prefs"]["theme"], "masquer": u["prefs"]["masquer"], "livres": u["prefs"]["livres"], "maison": regles.maison(), "soutien": u["prefs"]["soutien"], "ecran": comptes.ecran(u), "lecteurs": {k: v for k, v in u["prefs"]["lecteurs"].items() if k.startswith("toujours ")}, "texte": u["prefs"]["texte"], "courriel": u["courriel"], "ecartes": ecartes, "appareils": base.sql("SELECT count(*) n FROM sessions WHERE utilisateur=? AND expire>?", u["id"], time.time())[0]["n"]}
 
 
 @routes.patch("/api/moi", dependencies=porte)
-def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masquer: bool | None = Body(None), lecteurs: dict | None = Body(None), texte: dict | None = Body(None), adulte: bool | None = Body(None), langue: str | None = Body(None), livres: str | None = Body(None), soutien: bool | None = Body(None)):
+def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masquer: bool | None = Body(None), lecteurs: dict | None = Body(None), texte: dict | None = Body(None), adulte: bool | None = Body(None), langue: str | None = Body(None), livres: str | None = Body(None), soutien: bool | None = Body(None), ecran: dict | None = Body(None)):
     u = comptes.moi()
     if nom is not None:
         nom = comptes._nom(nom, u["id"])
         comptes.poser(u["id"], nom=nom, cle=comptes.norm(nom))
     k = {}
-    if theme in ("sombre", "clair", "auto"):
+    if theme in ("sombre", "noir", "clair", "auto"):
         k["theme"] = theme
     if langue in ("fr", "en"):
         k["langue"] = langue
@@ -112,6 +112,8 @@ def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masq
             k[c] = lambda l, v=v: dict(list({**{a: b for a, b in l.items() if a not in v}, **v}.items())[-400:])
     if k:
         comptes.choisir(**k)
+    if ecran:
+        comptes.regler_ecran(ecran)
     if adulte is not None and u["niveau"] >= 3:
         comptes.poser(u["id"], adulte=adulte)
     return {"ok": True}
