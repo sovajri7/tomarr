@@ -23,7 +23,11 @@ SESSION = 60 * JOUR
 NIVEAUX = {"utilisateur": 1, "moderateur": 2, "admin": 3}
 TOUS, MODERER = 1, 2
 courant = ContextVar("courant", default=None)  # la personne pour qui on répond ; rien quand Tomarr travaille tout seul
-PREFS = {"theme": "sombre", "masquer": False, "ecartes": {}, "lecteurs": {}, "texte": {}, "photo": "", "accueil": [], "langue": "", "livres": "", "soutien": True}
+PREFS = {"theme": "sombre", "masquer": False, "ecartes": {}, "lecteurs": {}, "texte": {}, "photo": "", "accueil": [], "langue": "", "livres": "", "soutien": True, "ecran": {}}
+# l'allure de Tomarr pour chacun : la première valeur est celle d'origine
+ECRAN = {"fond": ("", "rouge", "orange", "or", "vert", "turquoise", "bleu", "violet", "rose"), "taille": ("normale", "petite", "grande"), "sous": ("tout", "titre", "rien"),
+         "depart": ("accueil", "decouvrir", "collection", "liste", "hors", "calendrier", "demandes")}
+LISTES = {"menu": ("decouvrir", "liste", "hors", "calendrier", "demandes"), "sans": ("livre", "bd", "comic", "manga", "webtoon", "audio")}  # ce qu'il ne veut pas voir : au menu, puis parmi les catégories
 
 DROITS = {
     # soi
@@ -164,6 +168,26 @@ def pref(cle):
     """Ce qu'a choisi la personne connectée. Tomarr, quand il travaille seul, n'écarte rien."""
     u = moi()
     return u["prefs"][cle] if u else json.loads(json.dumps(PREFS[cle]))
+
+
+def ecran(u=None):
+    """L'allure choisie, complétée de celle d'origine."""
+    p = ((u or moi() or {}).get("prefs") or PREFS)["ecran"]
+    return {**{k: p[k] if p.get(k) in v else v[0] for k, v in ECRAN.items()}, **{k: [x for x in v if x in (p.get(k) or [])] for k, v in LISTES.items()}}
+
+
+def regler_ecran(d):
+    """Ce qui est illisible est laissé de côté. Tout ce qui se lit ne peut pas être caché à la fois."""
+    d = {k: v for k, v in d.items() if k in ECRAN and v in ECRAN[k] or k in LISTES and isinstance(v, list) and all(x in LISTES[k] for x in v)}
+    if set(d.get("sans", ())) == set(LISTES["sans"]):
+        del d["sans"]
+    if d:
+        choisir(ecran=lambda p: {**p, **d})
+
+
+def sans():
+    """Les catégories que cette personne ne lit pas : ni conseils, ni rangées, ni dates pour elles. La recherche et la bibliothèque les montrent toujours."""
+    return set(ecran()["sans"]) if moi() else set()
 
 
 def choisir(**k):
