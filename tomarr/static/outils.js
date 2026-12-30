@@ -152,7 +152,7 @@ const TRACES = {
   monter: "M12 19V6M6.5 11.5L12 6l5.5 5.5", descendre: "M12 5v13M6.5 12.5L12 18l5.5-5.5", disque: "M12 4v10M8 10.5l4 4 4-4M4 15.5V20h16v-4.5", ranger: "M4 4.5h4v15H4zM10 4.5h4v15h-4zM16 8.5l3.7-1 3 11-3.7 1z", horloge: "M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM12 7.5V12l3.2 2",
   bulle: "M4 5.5h16v11h-8.5L7.5 20v-3.5H4z", tete: "M9 20.5v-3H7.5A1.5 1.5 0 016 16v-2.2H4.5L6 10.5C6 6.5 8.8 4 12.5 4S19 6.8 19 10.5c0 2.5-1.2 4.2-2.5 5.5v4.5M12.5 8v5M10 10.5h5",
   atome: "M12 12v.01M12 8c5 0 9 1.8 9 4s-4 4-9 4-9-1.8-9-4 4-4 9-4zM8.5 10c2.5-4.3 6-6.9 7.9-5.8s1.6 5.5-.9 9.8-6 6.9-7.9 5.8S6 14.3 8.5 10z", courbe: "M4 4v16h16M7.5 15l3.5-4 3 2.5 5-6M15.5 7.5H19V11",
-  marmite: "M5 10h14v6a3.5 3.5 0 01-3.5 3.5h-7A3.5 3.5 0 015 16zM3 10h18M9.5 4c-1 1.2 1 1.8 0 3M14.5 4c-1 1.2 1 1.8 0 3", palette: "M12 4a8 8 0 100 16c1.5 0 2-.9 1.6-2-.5-1.5.4-2.5 1.9-2.5H17a3 3 0 003-3C20 7.5 16.4 4 12 4zM8 12.5v.01M9.5 8.5v.01M14.2 8v.01",
+  prise: "M9 3.5v4M15 3.5v4M6.5 7.5h11V11a5.5 5.500 0 01-11 0zM12 16.5v4", marmite: "M5 10h14v6a3.5 3.5 0 01-3.5 3.5h-7A3.5 3.5 0 015 16zM3 10h18M9.5 4c-1 1.2 1 1.8 0 3M14.5 4c-1 1.2 1 1.8 0 3", palette: "M12 4a8 8 0 100 16c1.5 0 2-.9 1.6-2-.5-1.5.4-2.5 1.9-2.5H17a3 3 0 003-3C20 7.5 16.4 4 12 4zM8 12.5v.01M9.5 8.5v.01M14.2 8v.01",
   boussole: "M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM15.5 8.5l-2 5-5 2 2-5z", maison: "M4 11.5L12 5l8 6.5M6 10v9.5h12V10M10 19.5V14h4v5.5", appareil: "M4 8h3.5l1.6-2.5h5.8L16.5 8H20v11H4zM12 16.5a3.4 3.4 0 100-6.8 3.4 3.4 0 000 6.8z", etincelle: "M11 5l1.9 5.1L18 12l-5.1 1.9L11 19l-1.9-5.1L4 12l5.1-1.9zM18.5 3.5v4M16.5 5.5h4", etoile: "M12 4l2.4 5 5.5.7-4 3.8 1 5.5-4.9-2.7L7.1 19l1-5.5-4-3.8L9.6 9z",
   sourire: "M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM9 10v.01M15 10v.01M8.5 14c2 2.2 5 2.2 7 0", rose: "M12 20.5v-7M12 13.5c-3.5 0-5-2.5-5-6V5l2.5 2L12 4l2.5 3L17 5v2.5c0 3.5-1.5 6-5 6zM12 19c-2.5 0-4-1.2-4.5-3M12 19c2.5 0 4-1.2 4.5-3",
   ballon: "M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM12 8.5l3.3 2.4-1.3 3.9h-4l-1.3-3.9zM12 8.5V3.7M15.3 10.9l4.7-1.5M14 14.8l2.9 4M10 14.8l-2.9 4M8.7 10.9L4 9.4", epee: "M19.5 4.5H15L7.5 12l4.5 4.5L19.5 9zM5.5 11.5l7 7M8.7 15.3l-4.2 4.2",
@@ -197,33 +197,64 @@ export function sansImage(texte, qui) {
 export function image(src, texte, tot, t = "petite", qui = "") {
   const l = [src].flat().filter(Boolean); if (!l.length) return sansImage(texte, qui);
   const petite = vignette(l[0], t), fine = l[0].startsWith("/api/couverture/") ? petite : vignette(l[0], { mini: "timbre", petite: "moyenne" }[t] || t);  // la petite d'un de tes livres est déjà nette sur un écran fin
-  const i = h("img", { alt: "", loading: tot ? "eager" : "lazy", decoding: "async", referrerpolicy: "no-referrer", src: petite, srcset: fine !== petite ? `${petite} 1x, ${fine} 2x` : null });
-  const relais = u => /^https:/.test(u) ? ["/api/image?u=" + encodeURIComponent(vignette(u, t)) + (t === "grande" ? "&g=1" : "")] : [], suite = [...(petite !== l[0] ? [l[0]] : []), ...relais(l[0]), ...l.slice(1).flatMap(u => [vignette(u, t), ...relais(u)])];
-  let vide = false;
-  const secours = () => {
-    if (vide) while (suite.length && suite[0].startsWith("/api/image")) suite.shift();  // le catalogue a répondu qu'il n'a rien : inutile d'insister
-    vide = false; const u = suite.shift(); if (!u) return i.replaceWith(sansImage(texte, qui));
-    i.removeAttribute("srcset"); i.src = u;
+  const relais = u => /^https:/.test(u) ? ["/api/image?u=" + encodeURIComponent(vignette(u, t)) + (t === "grande" ? "&g=1" : "")] : [];
+  const essais = [...new Set([petite, ...(petite !== l[0] ? [l[0]] : []), ...relais(l[0]), ...l.slice(1).flatMap(u => [vignette(u, t), ...relais(u)])])];
+  const attente = sansImage(texte, qui); attente.classList.add("arrive");
+  /* le titre tient la place. L'image se pose dès qu'elle est là ; si le catalogue ne répond pas, on lui redemande deux fois, plus tard, sans le montrer */
+  const chercher = async (tour = 0) => {
+    let peut = false, vide = false;
+    for (const u of essais) {
+      if (vide && u.startsWith("/api/image")) continue;  // le catalogue a répondu qu'il n'a rien : inutile d'insister
+      try { const i = await charger(u, u === petite && fine !== petite ? `${petite} 1x, ${fine} 2x` : null); vues.add(petite); if (vues.size > 4000) vues.delete(vues.values().next().value); return poser(attente, i); }
+      catch (x) { vide = x === "vide"; peut ||= !vide; }
+    }
+    attente.classList.remove("arrive");
+    if (peut && tour < 2) setTimeout(() => attente.isConnected ? chercher(tour + 1) : enVue(attente, () => chercher(tour + 1)), [5000, 25000][tour]);
   };
-  i.addEventListener("error", secours);
-  i.addEventListener("load", () => { if (i.naturalWidth < 20) { vide = true; secours(); } });  // Amazon renvoie un point vide quand il n'a rien
-  return i;
+  if (vues.has(petite)) {  // déjà montrée depuis l'ouverture de Tomarr : le navigateur l'a sous la main
+    const i = h("img", { alt: "", decoding: "async", referrerpolicy: "no-referrer", src: petite, srcset: fine !== petite ? `${petite} 1x, ${fine} 2x` : null });
+    i.addEventListener("error", () => { vues.delete(petite); i.replaceWith(attente); chercher(); }, { once: true }); return i;
+  }
+  tot ? chercher() : enVue(attente, () => chercher()); return attente;
 }
+const vues = new Set();
+/* une image toute neuve prend la place de ce qui l'attendait, même si la page n'est pas encore montée */
+function poser(attente, i, reste = 40) {
+  if (attente.parentNode) { i.classList.add("neuve"); attente.replaceWith(i); } else if (reste) setTimeout(() => poser(attente, i, reste - 1), 120);
+}
+/* ---------- chacune son tour : un navigateur n'ouvre que six liaisons vers Tomarr. Les images n'en prennent jamais plus de quatre, et l'application répond toujours ---------- */
+const PLACES = location.protocol === "https:" ? 10 : 4, file = []; let prises = 0;
+const avancer = () => { while (prises < PLACES && file.length) { prises++; file.shift()(); } };
+/* l'image prête à montrer. Sinon "vide" (il n'y en a pas), "rate" ou "long" */
+export function charger(u, srcset, lisible) {
+  const i = h("img", { alt: "", decoding: "async", referrerpolicy: "no-referrer" }), ici = !/^https?:/.test(u); if (lisible) i.crossOrigin = "anonymous";
+  return new Promise((ok, non) => {
+    const partir = () => {
+      let t = 0; const finir = (f, x) => { if (!t) return; clearTimeout(t); t = 0; i.onload = i.onerror = null; if (ici) { prises--; avancer(); } f(x); };
+      i.onload = () => i.naturalWidth < 20 && !u.startsWith("/api/logo") ? finir(non, "vide") : finir(ok, i);  // Amazon renvoie un point vide quand il n'a rien
+      i.onerror = () => finir(non, "rate"); t = setTimeout(() => { finir(non, "long"); i.removeAttribute("srcset"); i.removeAttribute("src"); }, 11000);
+      if (srcset) i.srcset = srcset; i.src = u;
+    };
+    if (ici) { file.push(partir); avancer(); } else partir();
+  });
+}
+/* rien ne se charge avant d'approcher de l'écran. Dans une rangée, les suivantes partent avec elle : on ne les voit jamais arriver */
+const guettes = new WeakMap(), partez = e => { const f = guettes.get(e); if (!f) return; guettes.delete(e); guet.unobserve(e); f(); };
+const guet = new IntersectionObserver(l => { for (const { target: e, isIntersecting } of l) if (isIntersecting) {
+  partez(e); let c = e.closest(".piste>*"); for (let n = 0; c && n < 8; n++) { c = c.nextElementSibling; c?.querySelectorAll(".arrive").forEach(partez); }
+} }, { rootMargin: "600px 200px", scrollMargin: "0px 900px" });
+export function enVue(e, f) { guettes.set(e, f); guet.observe(e); }
 
 /* le logo d'un site, ou son initiale quand il n'en a pas */
 export function logo(chemin, nom) {
   let s = 0; for (const c of nom) s = (s * 31 + c.charCodeAt(0)) >>> 0;
   const lettre = () => h("span", { class: "logo t" + s % 5, "aria-hidden": "true" }, nom[0].toUpperCase());
-  if (!chemin) return lettre();
-  const i = h("img", { class: "logo", alt: "", loading: "lazy", src: "/api/logo/" + chemin.split("/").map(encodeURIComponent).join("/") });
-  i.addEventListener("error", () => i.replaceWith(lettre())); return i;
+  const e = lettre(); if (chemin) enVue(e, () => charger("/api/logo/" + chemin.split("/").map(encodeURIComponent).join("/")).then(i => { i.className = "logo"; poser(e, i); }, () => {})); return e;
 }
 /* un visage, ou les initiales */
 export function visage(src, nom) {
-  const vide = () => h("span", { class: "visage" }, nom.split(/\s+/).map(m => m[0]).filter(c => /\p{L}/u.test(c)).slice(0, 2).join("").toUpperCase());
-  if (!src) return vide();
-  const i = h("img", { class: "visage", alt: "", loading: "lazy", decoding: "async", referrerpolicy: "no-referrer", src });
-  i.addEventListener("error", () => i.replaceWith(vide())); return i;
+  const e = h("span", { class: "visage" }, nom.split(/\s+/).map(m => m[0]).filter(c => /\p{L}/u.test(c)).slice(0, 2).join("").toUpperCase());
+  if (src) enVue(e, () => charger(src).then(i => { i.className = "visage"; poser(e, i); }, () => {})); return e;
 }
 export const masquer = oui => { S.etat.masquer = oui; document.body.classList.toggle("masquer", !!oui); };
 /* clair, sombre, ou comme l'appareil ; retenu ici aussi pour que la page s'ouvre tout de suite dans la bonne teinte */
@@ -233,10 +264,19 @@ export const teinte = t => { document.documentElement.dataset.theme = t; try { l
 const FAMILLES = { livre: [66, .46], bd: [246, .43], comic: [27, .45], manga: [356, .45], webtoon: [160, .41], audio: [298, .43] };
 /* t : la teinte. k : sa force, de 0 à 1. l : la clarté du grand aplat ; au-delà de .68 on y écrit en noir. */
 export function teindre(c) {
-  S.teint = c; const r = document.documentElement, { t = 0, k = 0, l = .3, fort = 1 } = c || {};
+  S.teint = c; const r = document.documentElement, { t = 0, k = 0, l = .3, fort = 1 } = c || S.fond || {};
   r.style.setProperty("--t", t.toFixed(1)); r.style.setProperty("--k", k.toFixed(3)); r.style.setProperty("--l", l.toFixed(3)); r.style.setProperty("--p", (k * fort).toFixed(3));
   r.classList.toggle("aplat-clair", l > .68); poserTete();
 }
+/* l'allure que la personne a choisie : la couleur du fond quand la page n'en a pas une à elle, la taille des couvertures, et ce qu'on lit dessous. Retenue ici aussi : la page s'ouvre tout de suite ainsi (teinte.js) */
+export const FONDS = { rouge: 25, orange: 52, or: 88, vert: 150, turquoise: 195, bleu: 252, violet: 298, rose: 352 };
+export function allure() {
+  const r = document.documentElement, e = S.etat?.ecran || {}; S.fond = e.fond in FONDS ? { t: FONDS[e.fond], k: .5, l: .3, fort: 1.1 } : null;
+  r.dataset.taille = e.taille || "normale"; r.dataset.sous = e.sous || "tout"; if (!S.teint) teindre(null);
+  try { localStorage.setItem("tomarr-ecran", JSON.stringify({ t: S.fond?.t, taille: r.dataset.taille, sous: r.dataset.sous })); } catch { /* navigation privée */ }
+}
+/* les catégories que la personne lit : les autres ne lui sont ni proposées ni rangées */
+export const lue = g => !S.etat?.ecran?.sans.includes(g);
 /* tout en haut d'une page en couleur, la recherche est posée sur l'aplat. La page, son en-tête et la barre du navigateur changent dans le même geste : jamais l'un après l'autre */
 let encre = "", pinceau = null;
 export function poserTete() {
@@ -257,10 +297,7 @@ export function teinteDe(src) {
   const u = vignette(src, "mini"); if (!u) return Promise.resolve(null);
   if (!lues.has(u)) {
     if (lues.size > 200) lues.delete(lues.keys().next().value);
-    lues.set(u, new Promise(ok => {
-      const i = new Image(); i.crossOrigin = "anonymous"; i.referrerPolicy = "no-referrer"; i.onerror = () => ok(null);
-      i.onload = () => { try { ok(peser(i)); } catch { ok(null); } }; i.src = u;
-    }));
+    lues.set(u, charger(u, null, true).then(peser).catch(() => { lues.delete(u); return null; }));
   }
   return lues.get(u);
 }
@@ -285,9 +322,9 @@ function peser(i) {
 }
 
 /* ---------- cadre : le menu et la recherche restent, seule la page change ---------- */
-const MENU = [["accueil", "Accueil", "maison"], ["decouvrir", "Découvrir", "boussole"], ["collection", "Bibliothèque", "collection"], ["liste", "Ma liste", "signet"], ["hors", "Téléchargés", "telecharger"], ["calendrier", "Calendrier", "calendrier"], ["demandes", "Demandes", "demandes"], ["reglages", "Réglages", "reglages"]];
+export const MENU = [["accueil", "Accueil", "maison"], ["decouvrir", "Découvrir", "boussole"], ["collection", "Bibliothèque", "collection"], ["liste", "Ma liste", "signet"], ["hors", "Téléchargés", "telecharger"], ["calendrier", "Calendrier", "calendrier"], ["demandes", "Demandes", "demandes"]];
 /* dans quelle partie du menu vit chaque page, et où l'on y cherche */
-const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "hors", liste: "liste", calendrier: "calendrier", demandes: "demandes", reglages: "reglages", personnes: "reglages", "premiers-pas": "reglages", compte: "compte" };
+const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "hors", liste: "liste", calendrier: "calendrier", demandes: "demandes", reglages: "reglages", "premiers-pas": "reglages" };
 const INVITES = { decouvrir: "À ajouter : titre, auteur, ISBN", collection: "Dans la bibliothèque : titre, auteur, ISBN", liste: "Dans la bibliothèque : titre, auteur, ISBN", "": "Titre, auteur ou ISBN" };
 /* un ISBN tapé avec ou sans tirets, à dix ou treize chiffres : toujours rendu à treize, ou rien */
 export function isbnDe(q) {
@@ -324,15 +361,17 @@ export function monter() {
   const quete = h("form", { class: "quete", role: "search", onsubmit: e => { e.preventDefault(); S.chercher(champ.value, true); if (matchMedia("(hover:none)").matches) champ.blur(); } }, icone("loupe"), champ, h("kbd", { "aria-hidden": "true" }, "/"), effacer);
   champ.addEventListener("input", () => { effacer.hidden = !champ.value; S.chercher(champ.value); });
   const porte = ([id, nom, signe]) => h("button", { type: "button", "data-vue": id, title: nom, onclick: () => aller({ vue: id }) }, h("i", {}, typeof signe === "string" ? icone(signe) : signe), h("span", {}, nom), id === "demandes" && h("b", { class: "compte", id: "compte", hidden: true }), id === "hors" && h("b", { class: "compte en-chemin", hidden: true }));
-  const haut = MENU.slice(0, 7).map(porte), bas = [admin() && porte(MENU[7]), porte(["compte", "Compte", pastille(moi().nom)])];
-  const chezMoi = h("button", { type: "button", class: "chez-moi", "aria-label": "Mon compte", onclick: () => aller({ vue: "compte" }) }, pastille(moi().nom));  // au téléphone, en haut à droite
+  /* une seule porte vers tous les réglages : sa photo, avec un engrenage */
+  const visage = () => h("span", { class: "moi-la" }, pastille(moi().nom), h("em", { "aria-hidden": "true" }, icone("reglages")));
+  const chezMoi = h("button", { type: "button", class: "chez-moi", title: "Réglages", "aria-label": "Réglages", onclick: () => aller({ vue: "reglages" }) }, visage());  // au téléphone, en haut à droite
   const chezLui = h("button", { type: "button", class: "vers-hors", title: "Téléchargements", "aria-label": "Téléchargements", onclick: () => aller({ vue: "hors" }) }, icone("telecharger"), h("b", { class: "compte en-chemin", hidden: true }));  // au téléphone, à côté
-  const nav = h("nav", { class: "pages", "aria-label": "Menu" }, haut, h("div", { class: "bas" }, bas));
+  const nav = h("nav", { class: "pages", "aria-label": "Menu" }), remplir = () => nav.replaceChildren(...MENU.filter(([id]) => !S.etat.ecran?.menu.includes(id)).map(porte), h("div", { class: "bas" }, porte(["reglages", "Réglages", visage()]))); remplir();
   const main = h("main", {});
   racine.replaceChildren(h("aside", { class: "menu" }, h("button", { type: "button", class: "marque", "aria-label": "Tomarr, accueil", onclick: () => aller({ vue: "accueil" }) }, h("img", { src: fichier("logo.svg"), alt: "" })), nav),
     h("div", { class: "toile" }, h("header", { class: "tete" }, quete, chezLui, chezMoi), main));
-  return coquille = { main, champ, quete, nav, effacer };
+  return coquille = { main, champ, quete, nav, effacer, remplir };
 }
+export const refaireMenu = () => { if (!coquille) return; coquille.remplir(); situer(S.ecran.vue); };
 export const demonter = () => { coquille = null; ecrans.clear(); };
 export const oublierEcrans = () => ecrans.clear();
 export function situer(vue) {
@@ -345,7 +384,7 @@ export function situer(vue) {
 export function cadre(vue, ...contenu) {
   monter();
   S.jeton = ++compteur;
-  S.ecran = { vue, noeud: h("div", { class: "ecran " + ({ serie: "fiche chez-soi", livre: "fiche chez-soi", compte: "mon-compte" }[vue] || vue) }, ...contenu), jeton: S.jeton, genre: S.genre };
+  S.ecran = { vue, noeud: h("div", { class: "ecran " + ({ serie: "fiche chez-soi", livre: "fiche chez-soi" }[vue] || vue) }, ...contenu), jeton: S.jeton, genre: S.genre };
   coquille.main.replaceChildren(S.ecran.noeud); situer(vue); poserTete();
   return S.jeton;
 }
