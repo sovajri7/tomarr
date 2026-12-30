@@ -38,7 +38,7 @@ DEFAUTS = {
     "rythme": {"absent": 24, "vieux": 168, "serie": 48, "auteur": 168, "mieux": 336, "muet": 24, "panne": 3},
     "contenu": {"adulte": False},
     "courriel": {"hote": "", "port": 587, "securite": "starttls", "utilisateur": "", "mdp": "", "de": "", "maxi": 25},
-    "confort": {"alleger": True, "couvertures": True},
+    "confort": {"alleger": True, "couvertures": True, "ronde": True},
     "flaresolverr": {"url": ""},
     "moteur": 0,  # la dernière façon de chercher essayée sur les demandes introuvables
 }
