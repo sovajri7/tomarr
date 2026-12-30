@@ -1,10 +1,24 @@
 """Ce que Tomarr a le droit de prendre : une règle pour tout, et pour un genre ce qui change."""
 from . import base
-from .texte import FORMATS, GENRES, groupe
+from .texte import FORMATS, GENRES, PARLEES, groupe
 
 CLES = ("auto", "langue", "sources_min", "taille_min", "taille_max", "poids", "lots", "formats", "mots")
 EFFETS = ("exiger", "preferer", "eviter", "refuser")
-LANGUES = ("fr-en", "fr", "en-fr", "en", "toutes")
+
+
+def langues(v):
+    """« fr-en » : le français d'abord, l'anglais ensuite. Rien : toutes se valent."""
+    return [k for k in (v or "").split("-") if k in PARLEES]
+
+
+def _langue(v):
+    l = list(dict.fromkeys(langues(v)))[:2] if isinstance(v, str) else []
+    return "toutes" if v == "toutes" else "-".join(l) or "fr-en"
+
+
+def maison():
+    """La langue dans laquelle on lit ici : celle des catalogues et des conseils."""
+    return (langues(base.lire("choix")["langue"]) or ["fr"])[0]
 
 
 def pour(genre):
@@ -21,8 +35,20 @@ def pour(genre):
 
 
 def voulue(o):
-    """L'œuvre telle qu'on la cherche : quand la règle préfère l'anglais, tout ce qui choisit une version doit le savoir."""
-    return {**o, "langue": "en"} if o.get("langue") != "en" and pour(o["genre"])["langue"] in ("en", "en-fr") else o
+    """L'œuvre telle qu'on la cherche : quand la règle préfère l'anglais ou l'espagnol, tout ce qui choisit une version doit le savoir.
+    `voulue` : la langue de la personne qui la demande. Une fiche étrangère choisie exprès garde la sienne."""
+    if o.get("voulue") in PARLEES:
+        return {**o, "langue": o["voulue"]} if o.get("langue") != o["voulue"] else o
+    l = langues(pour(o["genre"])["langue"])
+    if l[1:] and l[1] not in ("fr", "en"):
+        o = {**o, "aussi": l[1:]}
+    premiere = (l or ["fr"])[0]
+    return o if o.get("langue") == "en" or o.get("langue") in l[1:] and o["langue"] != "fr" or (o.get("langue") or "fr") == premiere else {**o, "langue": premiere}
+
+
+def langue_de(o):
+    """La langue où l'on veut cette œuvre."""
+    return x if (x := voulue(o).get("langue")) in PARLEES else "fr"
 
 
 def _mots(l):
@@ -45,7 +71,7 @@ def _une(c, tous_formats):
         if k == "auto":
             r[k] = bool(v)
         elif k == "langue":
-            r[k] = v if v in LANGUES else "fr-en"
+            r[k] = _langue(v)
         elif k == "sources_min":
             r[k] = _entier(v, 1, 100)
         elif k in ("taille_min", "taille_max"):
