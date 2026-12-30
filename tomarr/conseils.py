@@ -9,7 +9,7 @@ import math
 import re
 import time
 
-from . import adultes, affinites, auteurs, avoir, base, bibliotheque, classement, demandes, envies, fonds, gouts, palmares
+from . import adultes, affinites, auteurs, avoir, base, bibliotheque, classement, comptes, demandes, envies, fonds, gouts, palmares, relais
 from .sources import JOUR, calme
 from .texte import cle_serie, norm
 
@@ -24,7 +24,7 @@ THEMES = {"sf": "sf", "policier": "policier", "historique": "histoire", "histoir
 MOTS = {"aimes": "que tu aimes", "lis": "que tu lis", "as lu": "que tu as lu", "veux lire": "que tu veux lire"}
 _memo = {}
 RE_BRIBE = re.compile(r"\bchapitres? \d|\bextraits?\b|\bcoffret\b|le texte du film|\bsc[ée]nario\b|\bint[ée]grale? \d|\bmaximum\b.*\d$|\b(?:partie|volume|saison|livre|tome) (?:n ?)?(?:[2-9]|[1-9]\d)\b", re.I)
-_taches = {}
+_taches, _suites = {}, set()
 
 
 def rayons_apple(genre):
@@ -238,6 +238,8 @@ async def pour(u):
             async def faire():
                 l = await calculer(u)
                 base.cache_ecrire(f"conseils {i}", {"quand": time.time(), "liste": l}, (10 * JOUR) if l else 1800)
+                _suites.add(t := asyncio.create_task(relais.preparer([o["image"] for o in l])))
+                t.add_done_callback(lambda x: (_suites.discard(x), x.cancelled() or x.exception()))
                 return l
             _taches[i] = asyncio.create_task(faire())
         if not v:  # la toute première fois : une première liste tout de suite, la vraie se prépare pendant qu'on la regarde
@@ -251,6 +253,6 @@ async def pour(u):
 
 def encore_bons(l, u):
     """Entre-temps un livre a pu arriver, être demandé ou mis de côté."""
-    en_cours = demandes.index()
+    en_cours, sans = demandes.index(), set(comptes.ecran(u)["sans"]) if u else ()
     connues = {c for x in envies.toutes(u) for c in envies.cles(x["oeuvre"])} if u else set()
-    return [o for o in l if not connues & set(envies.cles(o)) and not any(c in en_cours for c in demandes.cles(o)) and not _deja(o)]
+    return [o for o in l if o["genre"] not in sans and not connues & set(envies.cles(o)) and not any(c in en_cours for c in demandes.cles(o)) and not _deja(o)]
