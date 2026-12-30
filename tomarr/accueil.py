@@ -85,8 +85,11 @@ def _liste(u):
 async def _dates(u):
     """Huit dates : ses séries d'abord, puis ses auteurs, puis ses goûts, dans l'ordre du calendrier."""
     jour = time.strftime("%Y-%m-%d")
-    l = [x for x in (await calendrier.pour(u))["sorties"] if x["date"] >= jour and x["sorte"] != "autre" and not x["eu"]]
-    return sorted((sorted(l, key=lambda x: ("serie", "auteur", "gout").index(x["sorte"])))[:8], key=lambda x: x["date"])
+
+    def huit(l):
+        l = [x for x in l if x["date"] >= jour and x["sorte"] != "autre" and not x["eu"]]
+        return sorted((sorted(l, key=lambda x: ("serie", "auteur", "gout").index(x["sorte"])))[:8], key=lambda x: x["date"])
+    return (await calendrier.pour(u, huit))["sorties"]
 
 
 def _manque(u):
