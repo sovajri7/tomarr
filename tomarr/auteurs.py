@@ -7,8 +7,8 @@ from xml.etree import ElementTree
 
 import httpx
 
-from . import base
-from .sources import RE_ETUDE, RE_ORGANISME, _CHAMPS, _apple, _famille, _json, _series, _sru, audible, client, image_isbn, numeroter, oeuvre, JOUR
+from . import base, regles
+from .sources import RE_ETUDE, RE_ORGANISME, _CHAMPS, _apple, _famille, _json, _series, _sru, audible, client, ici, image_isbn, numeroter, oeuvre, JOUR
 from .texte import DESSINES, cle_serie, mots, norm
 
 
@@ -23,13 +23,13 @@ def _meme(a, b):
 
 async def _signes(nom, ref=None):
     """Tout ce qu'Apple vend en français sous ce nom. Ses deux cents dernières parutions sont surtout des traductions étrangères : la recherche par auteur, elle, reste en français."""
-    q = [_json("https://itunes.apple.com/search", params={"country": "fr", "lang": "fr_fr", "media": "ebook", "limit": 200, "term": nom, "attribute": "authorTerm"})]
+    q = [_json("https://itunes.apple.com/search", params={**ici(), "media": "ebook", "limit": 200, "term": nom, "attribute": "authorTerm"})]
     if ref:
-        q.append(_json("https://itunes.apple.com/lookup", params={"id": ref, "entity": "ebook", "sort": "recent", "limit": 200, "country": "fr", "lang": "fr_fr"}))
+        q.append(_json("https://itunes.apple.com/lookup", params={"id": ref, "entity": "ebook", "sort": "recent", "limit": 200, **ici()}))
     rep = await asyncio.gather(*q, return_exceptions=True)
     if all(isinstance(r, Exception) for r in rep):
         raise rep[0]
-    l = {o["id"]: o for r in rep if not isinstance(r, Exception) for x in r["results"] if x.get("trackName") and (o := _apple(x))["langue"] == "fr" and any(_meme(nom, a) for a in o["auteurs"])}
+    l = {o["id"]: o for r in rep if not isinstance(r, Exception) for x in r["results"] if x.get("trackName") and (o := _apple(x))["langue"] == regles.maison() and any(_meme(nom, a) for a in o["auteurs"])}
     refs = collections.Counter(o["refs"][a] for o in l.values() for a in o["refs"] if _meme(nom, a))
     return ref or (refs.most_common(1)[0][0] if refs else None), numeroter(sorted(l.values(), key=lambda o: o["date"] or "", reverse=True))
 
@@ -63,14 +63,14 @@ async def oeuvres(nom, famille, ref=None, tout=False):
         ref, l = await _signes(nom, ref)
         return ref, _uniques(l)
     if not ref:
-        j = await _json("https://itunes.apple.com/search", params={"country": "fr", "lang": "fr_fr", "media": "ebook", "limit": 50, "term": nom, "attribute": "authorTerm"})
+        j = await _json("https://itunes.apple.com/search", params={**ici(), "media": "ebook", "limit": 50, "term": nom, "attribute": "authorTerm"})
         c = [r["artistId"] for r in j["results"] if r.get("artistId") and any(_meme(nom, a) for a in re.split(r"\s*(?:,|&| et )\s*", r.get("artistName") or ""))]
         if not c:
             return None, []
         ref = max(set(c), key=c.count)
-    j = await _json("https://itunes.apple.com/lookup", params={"id": ref, "entity": "ebook", "sort": "recent", "limit": 200, "country": "fr", "lang": "fr_fr"})
+    j = await _json("https://itunes.apple.com/lookup", params={"id": ref, "entity": "ebook", "sort": "recent", "limit": 200, **ici()})
     l = [_apple(r) for r in j["results"] if r.get("trackName")]
-    l = [o for o in l if o["langue"] == "fr"]
+    l = [o for o in l if o["langue"] == regles.maison()]
     l.sort(key=lambda o: o["date"] or "", reverse=True)
     return ref, _uniques(l)
 
@@ -246,8 +246,8 @@ async def _ailleurs(q, ms):
                 for s in j["data"]["Page"]["staff"] if s["staffMedia"]["nodes"] and _repond(s["name"]["full"], ms)]
 
     async def libraires():
-        j = await _json("https://itunes.apple.com/search", 7 * JOUR, params={"country": "fr", "lang": "fr_fr", "media": "ebook", "limit": 50, "term": q, "attribute": "authorTerm"})
-        n = collections.Counter(a for x in j["results"] if x.get("trackName") and (o := _apple(x))["langue"] == "fr" for a in o["auteurs"] if _repond(a, ms))
+        j = await _json("https://itunes.apple.com/search", 7 * JOUR, params={**ici(), "media": "ebook", "limit": 50, "term": q, "attribute": "authorTerm"})
+        n = collections.Counter(a for x in j["results"] if x.get("trackName") and (o := _apple(x))["langue"] == regles.maison() for a in o["auteurs"] if _repond(a, ms))
         return [{"nom": a, "famille": "livre", "ref": None, "image": None, "chez": 0} for a, _ in n.most_common(5)]
 
     async def papier_():
