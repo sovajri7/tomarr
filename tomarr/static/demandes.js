@@ -123,8 +123,8 @@ function depotsADecider(t) {
   const o = { ...t, titre: t.serie || t.titre }, l = t.depots.filter(x => ["choix", "erreur"].includes(x.etat));
   const groupes = [...new Set(l.map(x => x.message))].map(m => [m, l.filter(x => x.message === m)]);
   const trancher = (x, g) => () => geste(y => { const z = y.dl.find(z => z.id === t.id); if (z) z.depots = g === "jeter" ? z.depots.filter(k => !x.some(n => n.nom === k.nom)) : z.depots.map(k => x.some(n => n.nom === k.nom) ? { ...k, etat: "force" } : k); }, async () => { for (const y of x) await api("depots/trancher", "POST", { nom: y.nom, geste: g }); }, g === "jeter" ? x.length > 1 ? `${x.length} fichiers supprimés` : "Fichier supprimé" : "Grimmory va le ranger");
-  return groupes.map(([m, x]) => h("li", { class: "carte", "data-g": t.genre }, h("span", { class: "vignette" }, image(t.image, o.titre)), h("div", { class: "corps-carte" }, tete(o, x.every(y => y.numero !== null) ? tirages(x.map(y => y.numero)) : null), h("p", { class: "question" }, m),
-    h("div", { class: "actions" }, vif("Ranger quand même", trancher(x, "ranger"), "bouton"), deuxFois("Supprimer", "Confirmer la suppression", trancher(x, "jeter"))))));
+  return groupes.map(([m, x]) => { const doute = m.startsWith("À vérifier"); return h("li", { class: "carte" + (doute ? " a-comparer" : ""), "data-g": t.genre }, h("span", { class: "vignette" }, image(t.image, o.titre)), doute && h("span", { class: "vignette" }, image("/api/depots/image?nom=" + encodeURIComponent(x[0].nom), "Le fichier reçu")), h("div", { class: "corps-carte" }, tete(o, x.every(y => y.numero !== null) ? tirages(x.map(y => y.numero), lettre(x)) : null), h("p", { class: "question" }, m),
+    h("div", { class: "actions" }, vif(doute ? "C'est bien elle" : "Ranger quand même", trancher(x, "ranger"), "bouton"), doute ? vif("Ce n'est pas elle", trancher(x, "jeter"), "bouton doux") : deuxFois("Supprimer", "Confirmer la suppression", trancher(x, "jeter"))))); });
 }
 const rate = t => h("li", { class: "carte", "data-g": t.genre }, h("span", { class: "vignette" }, image(t.image, t.titre)), h("div", { class: "corps-carte" }, tete({ ...t, titre: t.serie || t.titre }, t.numero !== null ? tirages([t.numero]) : null), h("p", { class: "question ko" }, majuscule(t.message)), h("p", { class: "quoi" }, h("span", {}, t.version.titre)),
   h("div", { class: "actions" }, vif("Réessayer", () => geste(x => { const y = x.dl.find(z => z.id === t.id); if (y) Object.assign(y, { etat: "telechargement", message: "" }); }, () => api(`telechargements/${t.id}/reessayer`, "POST")), "bouton"), vif("Oublier", () => retirerDl([t.id])))));
@@ -138,10 +138,11 @@ function gestesDe(d, ...l) {
 function enRoute(d) {
   const o = d.oeuvre, t = d.telechargements, prepare = t.filter(x => x.etat === "preparation"), part = t.reduce((s, x) => s + (x.etat === "preparation" ? 1 : x.progres), 0) / t.length, muets = t.filter(x => x.muet), arrive = [...new Set(t.flatMap(x => x.attendus))];
   const dit = muets.length === t.length ? `${majuscule(muets[0].message)}. Tomarr cherche une autre version.` : prepare.length === t.length ? majuscule(prepare[0].message || "Préparation des fichiers") : [`${Math.floor(part * 100)} %`, t.length > 1 && `${t.length} téléchargements`, minuscule(t.find(x => x.message && !x.muet)?.message)].filter(Boolean).join(", ");
-  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, arrive.length ? tirages(arrive) : null), qui(d.qui), etapes(2, part, muets.length === t.length), h("p", {}, dit, dite(d))), gestesDe(d));
+  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, arrive.length ? tirages(arrive, signe(d)) : null), qui(d.qui), etapes(2, part, muets.length === t.length), h("p", {}, dit, dite(d))), gestesDe(d));
 }
 /* des chapitres ne sont pas des tomes : leur fichier le dit */
 const lettre = depots => (depots || []).some(x => /\bCh\. ?\d/.test(x.nom || "")) ? "Ch. " : "T";
+const signe = d => d.chapitres ? "Ch. " : "T";
 function dlSeul(t) {
   const range = t.etat === "termine", n = (t.depots || []).filter(x => ["attente", "force"].includes(x.etat)).length, faits = (t.depots || []).filter(x => x.etat === "range").length;
   const dit = range ? `Grimmory lit ${n > 1 ? `${n} fichiers` : "le fichier"}${faits ? `, ${faits} déjà rangé${faits > 1 ? "s" : ""}` : ""}` : t.etat === "preparation" ? majuscule(t.message || "Préparation des fichiers") : [`${Math.floor(t.progres * 100)} %`, minuscule(t.message)].filter(Boolean).join(", ");
@@ -152,7 +153,7 @@ function dlSeul(t) {
 function enRecherche(d) {
   const o = d.oeuvre, m = d.message, sort = /^Sort le/.test(m);
   const dit = d.cherche ? "Recherche en cours…" : d.file ? d.file > 3 ? `En file, encore ${pluriel(d.file - 1, "demande")} avant` : "C'est bientôt son tour" : !d.pret && !m ? "Recherche en cours…" : m ? m + (d.prochain && !sort && !/nouvel essai/.test(m) ? `. Nouvel essai ${dans(d.prochain)}.` : "") : d.prochain ? `Prochaine recherche ${dans(d.prochain)}` : "En attente";
-  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, d.voulus.length ? tirages(d.voulus) : null), qui(d.qui), h("p", {}, dit, d.officiel && !d.cherche && h("a", { class: "ailleurs", href: d.officiel.url, target: "_blank", rel: "noopener noreferrer" }, `${d.officiel.gratuit ? "À lire gratuitement" : "À lire"} sur ${d.officiel.site}${d.officiel.langue === "en" && d.veut !== "en" ? ", en anglais" : ""}`), dite(d))),
+  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, d.voulus.length ? tirages(d.voulus, signe(d)) : null), qui(d.qui), h("p", {}, dit, d.officiel && !d.cherche && h("a", { class: "ailleurs", href: d.officiel.url, target: "_blank", rel: "noopener noreferrer" }, `${d.officiel.gratuit ? "À lire gratuitement" : "À lire"} sur ${d.officiel.site}${d.officiel.langue === "en" && d.veut !== "en" ? ", en anglais" : ""}`), dite(d))),
     gestesDe(d, !d.cherche && !sort && { signe: "loupe", nom: "Chercher maintenant", f: () => geste(changer(d, y => { y.cherche = true; }), () => api(`demandes/${d.id}/chercher`, "POST", {})) }, PARLEES.some(l => l[0] === d.langue) && { signe: "langues", nom: "Accepter une autre langue", detail: `En ${parlee(d.langue)} seulement pour l'instant`, f: () => geste(changer(d, y => { y.langue = ""; y.message = ""; }), () => api("demandes/" + d.id, "PATCH", { langue: "" }), `${o.titre} : une autre langue est de nouveau acceptée`) }));
 }
 
@@ -169,7 +170,7 @@ function arrive(x) {
 }
 function suivieLigne(d) {
   const o = d.oeuvre, a = d.avenir[0];
-  return h("li", { class: "ligne courte", "data-g": o.genre }, couv(o, fiche(o)), h("div", {}, tete(o), h("p", {}, a ? `Tome ${num(a.numero)} le ${dateFr(a.date)}` : d.total ? `${d.eus} tome${d.eus > 1 ? "s" : ""} sur ${d.total}` : "Le prochain tome arrivera tout seul")),
+  return h("li", { class: "ligne courte", "data-g": o.genre }, couv(o, fiche(o)), h("div", {}, tete(o), h("p", {}, a ? `Tome ${num(a.numero)} le ${dateFr(a.date)}` : d.total ? `${pluriel(d.eus, d.chapitres ? "chapitre" : "tome")} sur ${d.total}` : "Le prochain tome arrivera tout seul")),
     h("div", { class: "actions" }, petitVif("cloche", "Ne plus suivre", () => geste(changer(d, y => { y.suivre = false; if (y.etape === "suivie") y.etape = "finie"; }), () => api("demandes/" + d.id, "PATCH", { suivre: false }), `Tu ne suis plus ${o.titre}`))));
 }
 function veilleLigne(v) {
@@ -208,11 +209,12 @@ return function bloc(cle, titre, l, { aide, signe, plie, outil, total } = {}) {
 };
 }
 /* ce qui t'attend, ce qui arrive, ce qui est arrivé */
+const AVIS = ["choix", "erreur"];  // un fichier qui attend ta réponse
 export function repartir({ demandes: l, dl, souhaits }) {
   const par = (x, f) => l.filter(d => d.etape === x).map(d => ["d" + d.id, d, f]);
-  const attend = e => t => t.etat === "termine" && t.depots.some(x => e.includes(x.etat)), aTrancher = attend(["choix", "erreur"]), aRanger = t => attend(["attente", "force"])(t) && !aTrancher(t);
+  const attend = e => t => t.etat === "termine" && t.depots.some(x => e.includes(x.etat)), aTrancher = attend(AVIS), questions = t => [...new Set(t.depots.filter(x => AVIS.includes(x.etat)).map(x => x.message))], aRanger = t => attend(["attente", "force"])(t) && !aTrancher(t);
   return { par,
-    decider: [...(souhaits?.attente || []).map(s => ["w" + s.id, s, souhait]), ...par("choix", propositions), ...dl.filter(aTrancher).map(t => ["t" + t.id, t, depotsADecider]), ...dl.filter(t => t.etat === "erreur").map(t => ["e" + t.id, t, rate])],
+    decider: [...(souhaits?.attente || []).map(s => ["w" + s.id, s, souhait]), ...par("choix", propositions), ...dl.filter(aTrancher).flatMap(t => questions(t).map(m => ["t" + t.id + m, { ...t, depots: t.depots.filter(x => x.message === m && AVIS.includes(x.etat)) }, depotsADecider])), ...dl.filter(t => t.etat === "erreur").map(t => ["e" + t.id, t, rate])],
     route: [...par("route", enRoute), ...dl.filter(t => ["telechargement", "preparation"].includes(t.etat) && !l.some(d => d.id === t.demande && d.etape === "route")).map(t => ["s" + t.id, t, dlSeul]), ...dl.filter(aRanger).map(t => ["r" + t.id, t, dlSeul])].sort((a, b) => (b[1].priorite ?? 1) - (a[1].priorite ?? 1)),
     venus: arrives(dl.filter(t => t.etat === "termine" && !aTrancher(t) && !aRanger(t))) };
 }
