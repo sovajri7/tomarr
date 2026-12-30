@@ -39,7 +39,7 @@ export function livre(o, numero, idee) {
   const ouvre = h("button", { type: "button", class: "ouvrir", onclick: () => o.vers ? o.vers() : ouvrir(o, numero, dos.querySelector("img")) }, dos, h("span", { class: "nom" }, o.court || o.titre), h("span", { class: "qui" }, majuscule(qui) || " "), o.raison && h("span", { class: "raison" }, o.raison));
   const plus = () => {
     const d = o.demande, nom = d ? (d.suivre ? "Suivie, modifier" : "Demandé, modifier") : "Ajouter aux demandes";
-    return h("button", { type: "button", class: "plus" + (d ? " fait" : ""), title: nom, "aria-label": `${nom} : ${o.titre}`, onclick: () => demander(o, { numero, apres: e.maj }) }, icone(d ? (d.suivre ? "cloche" : "coche") : "plus"));
+    return h("button", { type: "button", class: "plus" + (d ? " fait" : ""), title: nom, "aria-label": `${nom} : ${o.titre}`, onclick: () => demander(o, { numero, apres: () => { prevues.delete(o.id); e.maj(); } }) }, icone(d ? (d.suivre ? "cloche" : "coche") : "plus"));
   };
   const non = idee && h("button", { type: "button", class: "refuser", title: "Ne plus me le proposer", "aria-label": `Ne plus me proposer ${o.titre}`, onclick: () => pasPourMoi(o, e) }, icone("croix"));
   e.o = o;
@@ -88,7 +88,7 @@ export function deChezToi(x) {
 
 /* ---------- un mur de couvertures : rien ne dépasse, rien ne défile de côté ---------- */
 export const mur = (cartes = [], carres) => h("div", { class: "mur" + (carres ? " carres" : "") }, cartes);
-export const attente = (n = 14) => Array.from({ length: n }, () => h("span", { class: "fantome", "aria-hidden": "true" }));
+export { attente } from "./etal.js";
 
 /* ---------- la tranche de chaque tome : pleine quand tu l'as, vide quand il manque ---------- */
 export function tranches(s, clic) {
