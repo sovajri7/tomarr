@@ -1,4 +1,4 @@
-import { S, NOMS, h, api, annoncer, majuscule, icone, image, fenetre, cadre, couleur, teindre, teinteDe, retour, aller, lire, num, mesure, pluriel, dateFr, taille, modere, admin, chezGrimmory } from "./outils.js";
+import { S, NOMS, h, api, annoncer, majuscule, icone, image, fenetre, cadre, couleur, teindre, teinteDe, retour, aller, lire, num, mesure, pluriel, dateFr, taille, modere, admin, moi, chezGrimmory } from "./outils.js";
 import { lireBiblio, lireLectures, biblio, etatDe, poserEtat, etageres, poserEtageres, oublierBiblio, aDemander, allerSerie, chezMoi, oeuvreDe } from "./biblio.js";
 import { formulaire, champ } from "./compte.js";
 import { avanceDe } from "./cartes.js";
@@ -81,6 +81,7 @@ async function vueLivre(e) {
         { signe: "coche", nom: lu ? "Marquer comme non lu" : "Marquer comme lu", f: faire(async () => { await marquer([id], lu ? "nonlu" : "lu"); annoncer(lu ? "Marqué comme non lu" : "Marqué comme lu"); }) },
         avant.length > 1 && { signe: "coche", nom: "Tout marquer lu jusqu'ici", detail: "Celui-ci et tous ceux d'avant", f: faire(async () => { await marquer(avant, "lu"); annoncer(`Tout est lu jusqu'au ${num(d.numero)}`); }) },
         entame && { signe: "recharger", nom: "Recommencer du début", f: faire(async () => { await marquer([id], "nonlu"); annoncer("La lecture repartira du début"); }) },
+        plus && moi().public && { signe: "foule", nom: plus.discret ? "Montrer dans la communauté" : "Cacher de la communauté", f: async () => { await api("communaute/cacher", "PUT", { livre: id, oui: !plus.discret }); plus.discret = !plus.discret; annoncer(plus.discret ? `${serie || d.titre} ne se voit plus` : `${serie || d.titre} se voit de nouveau`); } },
         { signe: "etagere", nom: "Étagères", detail: rangs.length ? rangs.map(t => t.nom).join(", ") : "Le ranger sur une de tes étagères", f: () => choisirEtageres([id], nom, () => vivant() && peindre()) },
         !audio && { signe: "liseuse", nom: "Envoyer sur ma liseuse", f: () => envoyer([id], nom) },
         plus && { signe: "disque", nom: "Enregistrer le fichier", detail: `${FORMATS[plus.format] || plus.format.toUpperCase()}, ${taille((plus.poids || 0) * 1000)}, à garder hors de Tomarr`, href: `/api/livre/${id}/fichier`, download: "" },
