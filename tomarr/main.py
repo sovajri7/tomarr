@@ -281,13 +281,13 @@ async def etat(req: Request):
 
 # ---------- recherche ----------
 def _marquer(l):
-    en_cours, u = demandes.index(), comptes.moi()
+    u = comptes.moi()
     attendus = souhaits.attendus(u["id"]) if u and not u["direct"] else None
     for o in l:
         if o["source"] == "AniList" and (nom := base.cache_lire("nom " + o["id"])) and nom != o["serie"]:
             o["alias"] = [o["serie"], *o["alias"]]  # le nom sous lequel la série se vend en France, appris en ouvrant sa fiche
             o["serie"] = o["titre"] = nom
-        d = next((en_cours[c] for c in demandes.cles(o) if c in en_cours), None)
+        d = demandes.trouver(o)
         o["demande"] = {"id": d["id"], "suivre": bool(d["suivre"]), "attend": bool(d["voulus"]) or not d["pret"], "priorite": d["priorite"]} if d else {"id": None, "suivre": False, "attend": True, "priorite": 1, "accord": True} if attendus and attendus & demandes.cles(o) else None
         o.setdefault("manque", None)
         avoir.marquer(o)
@@ -473,7 +473,7 @@ async def fiche(oeuvre: dict = Body(), rapide: bool = Body(False)):
         if t := next((t for t in tomes if t["numero"] == numero), None):
             t["resume"], t["image"] = max(t["resume"], o["resume"], key=len), t["image"] or o["image"]
         o = {**o, "est_serie": True, "titre": o["serie"], "numero": None, "isbn13": None, "id": "serie:" + o["id"].removeprefix("serie:"), "resume": premier["resume"] or o["resume"], "image": premier["image"] or o["image"], "pages": None, "date": None}
-    p = await asyncio.to_thread(bibliotheque.tomes_possedes, avoir.noms_de(o), o["genre"])
+    p = await asyncio.to_thread(avoir.eus, o)
     b = await asyncio.to_thread(demandes.deposes, o)
     await asyncio.to_thread(lambda: envies.marquer(_marquer([o])))
     d = demandes.lire(o["demande"]["id"]) if o["demande"] and o["demande"]["id"] else None
@@ -562,7 +562,7 @@ async def telecharger(version: str = Body(), oeuvre: dict = Body(), tomes: list 
         neuf = await suivi.lancer(c, fichiers)
     except (indexeurs.Erreur, qbit.Erreur) as e:
         raise HTTPException(502, str(e))
-    d = next((x for k, x in demandes.index().items() if k in demandes.cles(o)), None)
+    d = demandes.trouver(o)
     return {"id": suivi.ajouter(c["hash"], o, _tomes(tomes), numero, v, fichiers, demande=d["id"] if d else None, attendus=[numero] if d and numero is not None else []), "neuf": neuf}
 
 
@@ -626,7 +626,7 @@ def _demandes(a_trancher=False):
             continue
         o, nums = d["oeuvre"], [x["numero"] for x in d["tomes"]]
         a = demandes.acquis(o) if o["est_serie"] else set()
-        r.append({"id": d["id"], "oeuvre": {k: o[k] for k in o if k != "resume"}, "voulus": [n for n in d["voulus"] if n is not None], "attend": bool(d["voulus"]), "total": len(nums), "eus": len([n for n in nums if n in a]),
+        r.append({"id": d["id"], "oeuvre": {k: o[k] for k in o if k != "resume"}, "voulus": [n for n in d["voulus"] if n is not None], "attend": bool(d["voulus"]), "total": len(nums), "eus": len([n for n in nums if n in a]), "chapitres": bibliotheque.en_chapitres(o),
                   "suivre": bool(d["suivre"]), "pret": bool(d["pret"]), "message": d["message"], "prochain": d["prochain"], "cherche": d["id"] in demandes._occupes, "file": file.get(d["id"]), "telechargements": actifs.get(d["id"], []),
                   "propose": [p for p in d["propose"] if not p.get("ok")], "cree": d["cree"], "essais": d["essais"],
                   "avenir": [{"numero": x["numero"], "date": x["date"]} for x in d["tomes"] if (x.get("date") or "") > t][:3],
@@ -662,7 +662,9 @@ def dire_complet(oeuvre: dict = Body(), complet: bool | None = Body(None)):
     if complet is not None:
         d[c[0]] = complet
     base.ecrire("complets", d)
-    if complet and (x := next((x for k, x in demandes.index().items() if k in demandes.cles(o)), None)):
+    if complet is not None and o["est_serie"]:  # « j'ai tout » vaut pour cette série, pas pour une autre du même nom
+        base.ecrire("complets_qui", {**{k: v for k, v in base.lire("complets_qui", {}).items() if k in d}, c[0]: {k: o[k] for k in ("id", "genre", "auteurs")}})
+    if complet and (x := demandes.trouver(o)):
         demandes.maj(x["id"], voulus=[], propose=[], message="")
     return {"ok": True}
 
@@ -786,13 +788,25 @@ def trancher(nom: str = Body(), geste: str = Body()):
     if geste not in ("ranger", "jeter"):
         raise HTTPException(400, "geste inconnu")
     try:
+        avant = [dict(l) for l in base.sql("SELECT d.message, d.numero, t.demande, t.signature, t.oeuvre FROM depots d JOIN telechargements t ON t.id=d.telechargement WHERE d.nom=?", nom)]
         grimmory.trancher(nom, geste)
-        for t in base.sql("SELECT demande, signature FROM telechargements WHERE id=(SELECT telechargement FROM depots WHERE nom=?)", nom) if geste == "jeter" else ():
-            demandes.refuser_version(t["demande"], t["signature"])
+        for t in avant if geste == "jeter" else ():
+            if t["message"].startswith(grimmory.A_VERIFIER) and t["demande"]:  # ce n'était pas le bon : on cherche le vrai
+                demandes.reprendre(json.loads(t["oeuvre"])["oeuvre"], t["numero"], t["demande"], t["signature"])
+            else:
+                demandes.refuser_version(t["demande"], t["signature"])
     except grimmory.Erreur as e:
         raise HTTPException(409, str(e))
     grimmory.reveiller()
     return {"ok": True}
+
+
+@app.get("/api/depots/image", dependencies=[Depends(connecte)])
+def image_depot(nom: str):
+    """La première page d'un fichier qui attend ta réponse, à comparer avec la couverture du catalogue."""
+    if not base.sql("SELECT 1 FROM depots WHERE nom=? AND etat='choix'", nom) or not (b := couvertures.premiere_page(base.BOOKDROP / nom)):
+        raise HTTPException(404, "pas d'image dans ce fichier")
+    return Response(couvertures.reduire(b, 360, 0), media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
 
 
 # ---------- réglages ----------
