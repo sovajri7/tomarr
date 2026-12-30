@@ -1,5 +1,5 @@
 import { LANGUE, prete, changerLangue } from "./langue.js";
-import { S, GENRES, racine, h, api, afficher, quitter, demonter, annoncer, masquer, teinte, fichier, majuscule, poserTete, aller } from "./outils.js";
+import { S, GENRES, racine, h, api, afficher, quitter, demonter, annoncer, masquer, teinte, allure, fichier, majuscule, poserTete, aller } from "./outils.js";
 import { oublierAccueil } from "./accueil.js";
 import { oublierRayons } from "./decouvrir.js";
 import "./recherche.js";
@@ -100,7 +100,7 @@ async function demarrer() {
   let hors = false; try { const tot = window.tomarrEtat; window.tomarrEtat = null; const r = await tot || await fetch("/api/etat"); S.etat = await r.json(); hors = r.headers.get("X-Hors") === "1"; } catch { return racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, h("h1", {}, "Tomarr"), h("p", {}, "Le serveur ne répond pas. Recharge la page dans un instant.")))); }
   const invite = /^#\/invitation\/([\w-]{20,})$/.exec(location.hash);
   if (S.etat.connecte && !invite && await accorder()) return;
-  if (S.etat.connecte && !invite) { masquer(S.etat.masquer); teinte(S.etat.theme); horsLigne(hors); verifierHors(); suivre(); return S.etat.accueillir ? aller({ vue: "premiers-pas" }, true) : afficher(history.state || selonAdresse()); }
+  if (S.etat.connecte && !invite) { masquer(S.etat.masquer); teinte(S.etat.theme); allure(); horsLigne(hors); verifierHors(); suivre(); return S.etat.accueillir ? aller({ vue: "premiers-pas" }, true) : afficher(history.state || (/^(#\/?)?$/.test(location.hash) ? { vue: S.etat.ecran?.depart || "accueil" } : selonAdresse())); }
   S.taire?.(); oublierAccueil();
   if (invite) return parInvitation(invite[1]);
   if (S.etat.initialise && location.hash === "#/inscription" && S.etat.inscription) return sInscrire();
@@ -111,5 +111,5 @@ async function demarrer() {
     envoyer: () => api(neuf ? "initialiser" : "connexion", "POST", { nom: nom?.[0].value || "", mdp: mdp[0].value, ...(neuf ? { langue: LANGUE } : {}) }).then(() => null) });
 }
 S.demarrer = demarrer;
-S.relireEtat = async () => { S.etat = await api("etat"); };
+S.relireEtat = async () => { S.etat = await api("etat"); allure(); };
 prete.then(demarrer).catch(x => annoncer(x.message, true));
