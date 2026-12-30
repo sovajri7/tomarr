@@ -1,4 +1,5 @@
 import { S, h, api, annoncer, majuscule, icone, image, fenetre, aller, num, moi, mesure } from "./outils.js";
+import { TEXTE, POLICES, PAPIERS, INTER, papierDe, faconDe } from "./personnel.js";
 import { poserEtat, biblio } from "./biblio.js";
 import { segments } from "./compte.js";
 import { adresseHors, garde as surAppareil, iciHors, poserIci, rafraichirHors } from "./hors.js";
@@ -90,7 +91,7 @@ const rang = (nom, c) => h("div", { class: "bascule haute" }, h("span", {}, nom)
 
 /* ---------- mangas, BD, comics, webtoons, et tout PDF : des planches ---------- */
 function planches({ d, scene, outils, bas, m, quand, fins, barres, boite, fin, ici }) {
-  const n = d.pages, cat = d.categorie; let [mode, sens, cadrage] = (d.facon || "").split(","); mode ||= cat === "webtoon" ? "defile" : "auto"; sens ||= cat === "manga" ? "dg" : "gd"; cadrage ||= "entiere";
+  const n = d.pages, cat = d.categorie; let { mode, sens, cadrage } = faconDe(d.facon, cat);
   let p = Math.max(1, Math.min(n, Math.round(ici?.position?.page || 1))), vues = [p], tour = 0, haut = null; if (ici?.part >= 99.5) p = 1;
   const double = () => mode === "deux" || mode === "auto" && innerWidth > innerHeight * 1.15 && innerWidth > 700, inverse = () => sens === "dg" && mode !== "defile";
   const largeur = () => { const l = (mode === "defile" ? Math.min(innerWidth, 1000) : cadrage === "largeur" ? innerWidth / (double() ? 2 : 1) : double() ? innerWidth / 2 : Math.min(innerWidth, innerHeight)) * Math.min(devicePixelRatio || 1, 2.5); return [800, 1200, 1600, 2400].find(x => x >= l * .92) || 2400; };
@@ -156,9 +157,8 @@ function planches({ d, scene, outils, bas, m, quand, fins, barres, boite, fin, i
 }
 
 /* ---------- les romans : le texte coule en pages, à la taille que l'on veut ---------- */
-const POLICES = { livre: "", serif: "Georgia, 'Iowan Old Style', 'Times New Roman', serif", sans: "Bricolage, system-ui, sans-serif" }, FONDS = { nuit: ["#141414", "#c8c6c2"], papier: ["#fbfaf7", "#1d1c1a"], sepia: ["#f2e6cf", "#3a2d1e"] }, INTER = { serre: 1.4, normal: 1.6, aere: 1.85 };
 function roman({ d, scene, outils, bas, m, quand, boite, barres, fin, ici }) {
-  const t = d.texte, N = t.chapitres, total = t.poids.reduce((a, b) => a + b, 0) || 1, avant = k => t.poids.slice(0, k).reduce((a, b) => a + b, 0), g = { taille: 100, police: "livre", inter: "normal", fond: "auto", mode: "pages", ...d.texte_pref };
+  const t = d.texte, N = t.chapitres, total = t.poids.reduce((a, b) => a + b, 0) || 1, avant = k => t.poids.slice(0, k).reduce((a, b) => a + b, 0), g = { ...TEXTE, ...d.texte_pref };
   const hote = h("div", { class: "hote" }), ombre = hote.attachShadow({ mode: "open" }), style = document.createElement("style"), flot = h("div", { class: "flot" }), col = h("div", { class: "col", lang: "fr" }), dit = h("span", { class: "ou" }), pied = h("span", { class: "folio" });
   flot.append(col); ombre.append(style, flot); scene.append(hote, pied); scene.classList.add("texte");
   const barre = reglette(1000, v => { const [k] = ou(v / 1000); dit.textContent = titreDe(k); }, v => { const [k, f] = ou(v / 1000); ouvrir(k, { frac: f }); }); bas.append(barre, dit);
@@ -167,7 +167,7 @@ function roman({ d, scene, outils, bas, m, quand, boite, barres, fin, ici }) {
   function ou(part) { let r = part * total; for (let x = 0; x < N; x++) { if (r <= t.poids[x] || x === N - 1) return [x, t.poids[x] ? Math.min(1, r / t.poids[x]) : 0]; r -= t.poids[x]; } return [0, 0]; }
   const titreDe = x => { let r = ""; for (const s of t.sommaire) if (s.k <= x) r = s.titre; return r || d.titre; };
   function habiller() {
-    const f = g.fond === "auto" ? (matchMedia("(prefers-color-scheme:light)").matches && document.documentElement.dataset.theme === "auto" || document.documentElement.dataset.theme === "clair" ? "papier" : "nuit") : g.fond, [fond, encre] = FONDS[f] || FONDS.nuit;
+    const f = papierDe(g.fond), [fond, encre] = PAPIERS[f] || PAPIERS.nuit;
     boite.style.setProperty("--papier-fond", fond); boite.style.setProperty("--papier-encre", encre); boite.classList.toggle("claire", f !== "nuit");
     const L = hote.clientWidth, H = hote.clientHeight, deux = pagine() && L > 1040, G = deux ? 72 : 40, W = deux ? Math.floor((L - G) / 2) : L; pas = (W + G) * (deux ? 2 : 1);
     style.textContent = `:host{display:block}.flot{height:100%;overflow:${pagine() ? "hidden" : "hidden auto"};color:${encre};-webkit-text-size-adjust:none}.col{font-size:${g.taille * .185}px;line-height:${INTER[g.inter] || 1.6};font-family:Georgia,'Iowan Old Style',serif;hyphens:auto;-webkit-hyphens:auto;overflow-wrap:break-word;${pagine() ? `height:${H}px;column-width:${W}px;column-gap:${G}px;column-fill:auto;` : "padding:12px 0 90px;"}}
