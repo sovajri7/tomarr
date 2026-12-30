@@ -8,7 +8,7 @@ import re
 import time
 from pathlib import Path
 
-from . import adultes, avoir, base, bibliotheque, comptes, connus, demandes, departements, fonds, gouts, indexeurs, libres, palmares, sources, tirage
+from . import adultes, avoir, base, bibliotheque, comptes, connus, demandes, departements, fonds, gouts, indexeurs, libres, palmares, regles, sources, tirage
 from .sources import JOUR, _CHAMPS, _json, _anilist, _series, apple, audible, digne, doucement, fiche, norm, oeuvre, un_genre
 from .texte import cle_serie, couverture, mots, nom_probable
 
@@ -123,7 +123,7 @@ def _en_series(l):
 
 
 def _dessinees(l):
-    return [o for o in l if o["genre"] in ("bd", "comic") and o["image"] and o["langue"] == "fr" and not o["adulte"] and not re.search(r"\b(extrait|gratuit|coloriage|chapitre)\b", o["titre"], re.I)]
+    return [o for o in l if o["genre"] in ("bd", "comic") and o["image"] and o["langue"] == regles.maison() and not o["adulte"] and not re.search(r"\b(extrait|gratuit|coloriage|chapitre)\b", o["titre"], re.I)]
 
 
 async def _de_comics(themes, page):
@@ -147,7 +147,7 @@ async def _comics_vendus(page):
 
 async def _de_x(genre, page):
     lots = await asyncio.gather(*(apple(q, limite=200) for q in (("roman érotique", "nouvelles érotiques") if genre == "livre" else ("bande dessinée érotique", "bd érotique adulte"))))
-    l = _en_series([o for x in lots for o in x if o["genre"] == genre and o["langue"] == "fr" and o["adulte"] and adultes.visible(o, True)])
+    l = _en_series([o for x in lots for o in x if o["genre"] == genre and o["langue"] == regles.maison() and o["adulte"] and adultes.visible(o, True)])
     return l[(page - 1) * PAR_PAGE:page * PAR_PAGE], len(l) > page * PAR_PAGE
 
 
@@ -399,8 +399,8 @@ async def preparer_frais():
             except Exception:
                 break
             t = v["titre"]
-            o = next((x for x in l2 if couverture(x["serie"] or x["titre"], t) == 1 and any(set(mots(a)[-1:]) & set(norm(t).split()) for a in x["auteurs"]) and x["langue"] == "fr"), {}) \
-                or next((x for x in l2 if x["serie"] and cle_serie(x["serie"]) == cle_serie(nom) and x["langue"] == "fr"), {})
+            o = next((x for x in l2 if couverture(x["serie"] or x["titre"], t) == 1 and any(set(mots(a)[-1:]) & set(norm(t).split()) for a in x["auteurs"]) and x["langue"] == regles.maison()), {}) \
+                or next((x for x in l2 if x["serie"] and cle_serie(x["serie"]) == cle_serie(nom) and x["langue"] == regles.maison()), {})
             base.cache_ecrire("frais " + k, o, 30 * JOUR)
             await asyncio.sleep(2)  # Apple n'aime pas les rafales
         if o:
