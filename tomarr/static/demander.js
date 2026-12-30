@@ -1,3 +1,4 @@
+import { noterDemande } from "./decouvrir.js";
 import { NOMS, h, api, annoncer, majuscule, minuscule, num, image, pluriel, dateFr, tirages, fenetre, partout, modere, moi } from "./outils.js";
 
 /* ---------- ajouter aux demandes ---------- */
@@ -40,7 +41,8 @@ export function demander(o, { numero = null, tomes = null, apres } = {}) {
   }
   function envoyer() {  /* la fenêtre part tout de suite : on peut en demander dix à la suite sans attendre */
     const avant = o.demande, suivre = !!serie && caseSerie.checked;
-    const corps = { oeuvre: o, choix: serie ? choix : "tout", numeros: choix === "liste" ? [...pris] : [], suivre, priorite, suivre_auteurs: auteurs.filter((_, i) => casesAuteurs[i].checked) };
+    const entiere = serie && !o.est_serie && choix !== "liste";  // « toute la série », demandée depuis un seul tome
+    const corps = { oeuvre: entiere ? { ...o, est_serie: true, titre: o.serie, numero: null, isbn13: null } : o, choix: serie ? choix : "tout", numeros: !serie || choix === "futurs" ? [] : choix === "liste" ? [...pris] : manquants(), suivre, priorite, suivre_auteurs: auteurs.filter((_, i) => casesAuteurs[i].checked) };
     file = file.then(() => api("demandes", "POST", corps)).then(r => { o.demande = { id: r.id, suivre, attend: true, accord: r.accord }; marquerDemande(o); apres?.(); },
       x => { o.demande = avant; marquerDemande(o); apres?.(); annoncer(`${o.serie || o.titre} : ${minuscule(x.message)}`, true); });
     o.demande = { id: avant?.id, suivre, attend: true, accord };
@@ -68,5 +70,6 @@ export function demander(o, { numero = null, tomes = null, apres } = {}) {
 
 /* toutes les couvertures de cette œuvre, même sur les pages quittées, montrent qu'elle est demandée */
 function marquerDemande(o) {
-  partout(e => { if (e.o && (e.o.id === o.id || e.o.genre === o.genre && e.o.titre === o.titre && e.o.auteurs[0] === o.auteurs[0])) { e.o.demande = o.demande; e.maj(); } });
+  const pareille = x => x.id === o.id || x.genre === o.genre && x.titre === o.titre && x.auteurs[0] === o.auteurs[0];
+  partout(e => { if (e.o && pareille(e.o)) { e.o.demande = o.demande; e.maj(); } }); noterDemande(o, pareille);
 }
