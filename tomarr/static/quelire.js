@@ -43,6 +43,6 @@ export async function direSesGouts() {
     try { const r = await api("gouts?sauf=" + vus.join()); vus.push(...r.livres.map(x => x.id)); suite.hidden = !r.livres.length; if (r.livres.length) { place.replaceChildren(...[...place.children].filter(e => e.getAttribute("aria-pressed") === "true"), ...r.livres.map(carte)); d.querySelector(".corps").scrollTop = 0; } } catch (x) { annoncer(majuscule(x.message), true); }
     suite.disabled = false;
   }
-  d.addEventListener("close", () => { if (choisis > 0) { annoncer("C'est noté, tes conseils changent"); S.vues.accueil.rafraichir(); } });
+  d.addEventListener("close", () => { if (choisis > 0) { annoncer("C'est noté, tes conseils changent"); S.vues.accueil.rafraichir(true); } });
   await lireEnvies().catch(() => null); await remplir(); d.showModal();
 }
