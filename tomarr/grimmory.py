@@ -483,10 +483,13 @@ MEME_LOT = "Deux fichiers de ce lot portent le même numéro, et l'autre est dé
 REPETE = ("Tu as déjà", "Deux fichiers de ce lot", MEME_NOM)  # les questions où deux exemplaires se comparent
 
 
-def _couverture(tomes, n, fiche, nom):
+def _couverture(tomes, n, fiche, nom, o=None):
     """La couverture du tome dans la même édition que ses frères. Au moindre souci, celle que Grimmory a trouvée."""
+    from . import soin
     try:
-        return couvertures.choisir(next((x.get("image") for x in tomes if x["numero"] == n), None), fiche.get("thumbnailUrl"), base.BOOKDROP / nom)
+        t = next((x for x in tomes if x["numero"] == n), {})
+        return couvertures.choisir(t.get("image"), fiche.get("thumbnailUrl"), base.BOOKDROP / nom,
+                                   lambda: soin.temoins((o or {}).get("serie") or "", (o or {}).get("auteurs"), n, (t.get("isbn13"), fiche.get("isbn13"))))
     except Exception as x:  # une couverture ne doit jamais empêcher un livre d'être rangé
         journal.warning("couverture de %s : %r", nom, x)
         return fiche.get("thumbnailUrl")
@@ -565,7 +568,7 @@ def passer():
                     continue
                 fiche = composer(m, e, livres, avoir.noms_de(o), o) if l["nature"] != "neutre" else {k: v for k, v in (e.get("fetchedMetadata") or e.get("originalMetadata") or {}).items() if v is not None and not k.endswith("Locked")}
                 if o["genre"] in DESSINES and n is not None and l["nature"] == "tome":
-                    u = _couverture(d["tomes"], n, fiche, l["nom"])
+                    u = _couverture(d["tomes"], n, fiche, l["nom"], o)
                     fiche = {**{k: v for k, v in fiche.items() if k != "thumbnailUrl"}, **({"thumbnailUrl": u} if u else {})}
                 bib = _destination(o, bibs, r)
                 bon, message, _ = c.finaliser(e["id"], bib["id"], bib["chemins"][0]["id"], fiche)
