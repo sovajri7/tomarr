@@ -1,4 +1,4 @@
-import { S, GENRES, NOMS, PARLEES, h, api, annoncer, majuscule, image, icone, num, pluriel, taille, tirages, fenetre, modere, delai } from "./outils.js";
+import { S, GENRES, NOMS, PARLEES, h, api, annoncer, majuscule, image, icone, pluriel, taille, tirages, fenetre, modere, delai } from "./outils.js";
 import { suivre } from "./telechargements.js";
 
 /* ---------- déposer ses propres livres ---------- */
