@@ -3,7 +3,7 @@ import { S, GENRES, lue, moi, modere, admin, h, api, annoncer, majuscule, icone,
 import { choixGenre, piste, sansFin, derouler } from "./etal.js";
 import { lireEnvies, voirListe } from "./envies.js";
 import { jourDe, nomSortie, ouvrirSortie, dansCombien } from "./calendrier.js";
-import { livre, attente, lecture, ecarter, voulue, deChezToi } from "./cartes.js";
+import { livre, attente, lecture, ecarter, voulue, deChezToi, deTrop } from "./cartes.js";
 import { carteIdee, nomIdee } from "./idee.js";
 import { recevoir, repartir, tableau, toutRefuser, mienne } from "./demandes.js";
 import { lireCollection, lireLectures, ouvrirSerie, nouveaute } from "./biblio.js";
@@ -109,7 +109,7 @@ function manque(x) {
       const suivante = c.nextSibling; geste = Infinity; partir();
       try { await ecarter("serie", s.genre, s.nom).finally(() => { geste = performance.now(); }); lireCollection(true).catch(() => {}); annoncer(`${s.nom} reste comme elle est`, false, ["Annuler", async () => { await ecarter("serie", s.genre, s.nom, false); lireCollection(true).catch(() => {}); p.insertBefore(c, suivante?.isConnected ? suivante : null); compter(total + 1); }]); } catch (y) { annoncer(majuscule(y.message), true); }
     } }, icone("croix"));
-    c.append(h("button", { type: "button", class: "ouvrir", onclick: () => ouvrirSerie({ ...s, livres: [1] }) }, h("span", { class: "dos" }, image(s.image, s.nom, false, "petite", s.auteur), h("span", { class: "obi partie" }, s.manque.length > 1 ? `Manque ${s.manque.length} tomes` : `Manque ${tirages(s.manque)}`)), h("span", { class: "nom" }, s.nom), h("span", { class: "qui" }, tirages(s.manque))), h("div", { class: "choisir" }, oui, non));
+    c.append(h("button", { type: "button", class: "ouvrir", onclick: () => ouvrirSerie({ ...s, livres: [1] }) }, h("span", { class: "dos" }, image(s.image, s.nom, false, "petite", s.auteur), h("span", { class: "obi partie" }, s.manque.length > 1 ? [`Manque ${s.manque.length}`, deTrop(" tomes")] : `Manque ${tirages(s.manque)}`)), h("span", { class: "nom" }, s.nom), h("span", { class: "qui" }, tirages(s.manque))), h("div", { class: "choisir" }, oui, non));
     return c;
   }
   const montrer = siNeuf(r => { derouler(p, r.series, carte); compter(r.total); }); e.maj = (r, quand) => { if (!quand || quand > geste) montrer(r); }; return e;  // une réponse partie avant ton clic ne le connaît pas
