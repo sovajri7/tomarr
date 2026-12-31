@@ -93,6 +93,7 @@ export function tirages(l, lettre = "T") {  /* [1,2,3,7] donne « T1 à T3, T7 �
 }
 const TRACES = {
   deux: "M4 5.5h6.5v13H4zM13.5 5.5H20v13h-6.5z",
+  telephone: "M8.5 2.8h7A1.7 1.7 0 0117.2 4.5v15a1.7 1.7 0 01-1.7 1.7h-7a1.7 1.7 0 01-1.7-1.7v-15A1.7 1.7 0 018.5 2.8zM11 18.2h2",
   liseuse: "M7.5 3.5h9A1.5 1.5 0 0118 5v14a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 016 19V5a1.5 1.5 0 011.5-1.5zM9 8h6M9 11h6M9 14h3.5",
 
   lecture: "M8 5.5v13l10.5-6.5z", pauser: "M8.5 5.5v13M15.5 5.5v13", recule: "M11 6L5 12l6 6M19 6l-6 6 6 6", avance: "M13 6l6 6-6 6M5 6l6 6-6 6",
@@ -189,11 +190,15 @@ export function vignette(u, t) {
   if (/^https:/.test(u)) u = "/api/image?u=" + encodeURIComponent(u);
   return u.startsWith("/api/image?") && g ? `${u}&g=${g}` : u;
 }
-/* une couverture se montre entière. Presque à la forme des autres, elle la prend tout à fait : un doigt de moins ne se voit pas, une rangée inégale, si. Sinon elle garde la sienne, posée sur l'étagère */
-const FORMES = { bd: 1.36, webtoon: 1.36, audio: 1 };
-export const formeDe = (r, g) => { const f = FORMES[g] || 1.5; return Math.abs(r / f - 1) <= .06 ? f : Math.max(.55, Math.min(2.2, r)); };
+/* une couverture seule garde sa forme. Dans une rangée, une grille ou une liste, elles ont toutes le même cadre : 1,53 pour un livre, 1,36 entre BD, 1 entre livres audio */
+const CADRES = ".dos,.vignette,.preferes>button,:is(.pile,.bac-livres,.ses-livres)>span", BD = ["bd", "webtoon"];
+export const cadreDe = i => i.closest(".carres,.carree,.platine-quoi") ? 1 : i.closest(".trapu") || BD.includes(document.body.dataset.g) && i.closest(".livre,.tome") ? 1.36 : 1.53;
 export function asseoir(i, r = i.naturalHeight / i.naturalWidth) {
-  if (!(r > 0)) return; const f = formeDe(r, i.closest("[data-g]")?.dataset.g).toFixed(3); i.style.setProperty("--r", f); i.closest(".livre,.gout")?.style.setProperty("--r", f);
+  if (!(r > 0)) return; i.style.setProperty("--r", r.toFixed(3));
+  const p = i.parentNode; if (!p?.matches?.(CADRES)) return;
+  /* le style l'étire de 5 % au plus et lui prend un liseré. S'il fallait en couper davantage, elle reste entière, posée sur son propre prolongement */
+  const q = cadreDe(i) / r, libre = Math.min(q, 1 / q) * 1.05 < .9;
+  p.classList.toggle("prolonge", libre); if (libre) p.style.setProperty("--img", `url("${i.src}")`);
 }
 /* un livre sans couverture reçoit une reliure de toile, avec son titre et son auteur */
 export function sansImage(texte, qui) {
@@ -203,7 +208,7 @@ export function sansImage(texte, qui) {
 /* `src` : une adresse, ou plusieurs par ordre de préférence */
 export function image(src, texte, tot, t = "petite", qui = "") {
   const l = [...new Set([src].flat().filter(Boolean).map(u => vignette(u, t)))]; if (!l.length) return sansImage(texte, qui);
-  const attente = sansImage(texte, qui); attente.classList.add("arrive");
+  const attente = dejaVue(src, t) || sansImage(texte, qui); if (attente.matches(".sans-image")) attente.classList.add("arrive");
   /* le titre tient la place. L'image se pose dès qu'elle est là ; si le catalogue ne répond pas, on redemande deux fois, plus tard, sans le montrer */
   const chercher = async (tour = 0) => {
     let peut = false;
@@ -222,6 +227,11 @@ export function image(src, texte, tot, t = "petite", qui = "") {
   tot ? chercher() : enVue(attente, () => chercher()); return attente;
 }
 const vues = new Map();
+/* la grande se fait attendre ? la petite, déjà à l'écran un instant plus tôt, tient sa place */
+function dejaVue(src, t) {
+  const u = t !== "petite" && [src].flat().filter(Boolean).map(u => vignette(u, "petite")).find(u => vues.has(u)); if (!u) return null;
+  const i = h("img", { alt: "", decoding: "async", src: u }); queueMicrotask(() => asseoir(i, vues.get(u))); return i;
+}
 /* une image toute neuve prend la place de ce qui l'attendait, même si la page n'est pas encore montée */
 function poser(attente, i, reste = 40) {
   if (attente.parentNode) { attente.replaceWith(i); if (!i.matches(".logo,.visage")) asseoir(i); } else if (reste) setTimeout(() => poser(attente, i, reste - 1), 120);
@@ -337,7 +347,7 @@ export function auMenu() {
 }
 const REGLAGES = { id: "reglages", nom: "Réglages", signe: "reglages" };
 /* dans quelle partie du menu vit chaque page, et où l'on y cherche */
-const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "hors", liste: "liste", laliste: "communaute", profil: "profil", calendrier: "calendrier", demandes: "demandes", communaute: "communaute", reglages: "reglages", "premiers-pas": "reglages" };
+const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "hors", liste: "liste", laliste: "communaute", profil: "profil", calendrier: "calendrier", demandes: "demandes", "a-la-main": "demandes", communaute: "communaute", reglages: "reglages", "premiers-pas": "reglages" };
 const INVITES = { decouvrir: "À ajouter : titre, auteur, ISBN, EAN", collection: "Dans la bibliothèque : titre, auteur, ISBN", liste: "Dans la bibliothèque : titre, auteur, ISBN", "": "Titre, auteur, ISBN ou EAN" };
 /* un ISBN ou l'EAN d'un livre, avec ou sans tirets, avec ou sans les petits chiffres à droite du code-barres : toujours rendu à treize chiffres, ou rien */
 export function isbnDe(q) {
