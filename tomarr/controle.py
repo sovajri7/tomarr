@@ -75,6 +75,22 @@ def _lire_tout(p):
         return " ".join(_nu(z, i) for i in _chapitres(z))
 
 
+def que_du_texte(p):
+    """Un EPUB fait de texte et non de planches. « Overlord » est un manga et un roman du même nom : c'est le contenu qui tranche."""
+    with bornes.ouvrir(p) as z:
+        images = sum(n.rsplit(".", 1)[-1].lower() in EXT_IMAGE for n in z.namelist())
+        return sum(len(re.sub(r"\s+", "", _nu(z, i))) for i in _chapitres(z)) > max(40_000, 1500 * images)
+
+
+def du_texte(chemins):
+    """Ces fichiers sont-ils ceux d'un roman ? On en lit trois au plus."""
+    l = [p for p in chemins if str(p).lower().endswith(".epub")]
+    try:
+        return bool(l) and len(l) == sum(str(p).lower().endswith((".epub", ".cbz", ".cbr", ".pdf")) for p in chemins) and all(que_du_texte(p) for p in l[:3])
+    except Exception:
+        return False
+
+
 def _debut_pdf(p):
     import pypdfium2 as pdfium
     from .lecture import _pdfium
@@ -292,6 +308,8 @@ def refus(src, e, o, tomes, m, chapitre=False):
                 debut, tout = _debut_epub(z), lambda: _lire_tout(p)
             if images < 4 and texte < 6000:
                 return "il est presque vide"
+            if o["genre"] in DESSINES and texte > 40_000 and que_du_texte(p):
+                return "c'est un roman, pas " + {"manga": "un manga", "webtoon": "un webtoon", "comic": "un comics"}.get(o["genre"], "une BD")
             if RE_EXTRAIT.search(f.get("titre") or "") and not any(RE_EXTRAIT.search(n) for n in _noms(o, tomes, m)):
                 return "ce n'est qu'un extrait"
             return _autre_contenu(f, *debut, o, tomes, m, tout=tout)
