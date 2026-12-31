@@ -1,5 +1,5 @@
 import { LOC } from "./langue.js";
-import { S, GENRES, lue, moi, modere, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, image, teinteDe, tirages, versGenre, oublierEcrans, partout, fixe, pluriel, enVue } from "./outils.js";
+import { S, GENRES, lue, moi, modere, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, image, teinteDe, tirages, versGenre, oublierEcrans, partout, fixe, pluriel, enVue, lire } from "./outils.js";
 import { choixGenre, piste, sansFin, derouler } from "./etal.js";
 import { lireEnvies, voirListe } from "./envies.js";
 import { jourDe, nomSortie, ouvrirSortie, dansCombien } from "./calendrier.js";
@@ -14,10 +14,10 @@ import { suivre } from "./telechargements.js";
 import { visages } from "./communaute.js";
 
 /* ---------- ce que l'accueil montrait la dernière fois : il se repeint avec, tout de suite, puis se met à jour sur place ---------- */
-const PHOTO = "tomarr-accueil", FORME = 1; let derniere = null;
+const PHOTO = "tomarr-accueil", FORME = 2; let derniere = null;
 const qui = () => moi().nom || "";
 function retrouver() { if (derniere?.qui === qui()) return derniere; try { const r = JSON.parse(localStorage.getItem(PHOTO)); return r?.forme === FORME && r.qui === qui() ? r : null; } catch { return null; } }
-function retenir(r) { derniere = { ...r, forme: FORME, qui: qui() }; try { localStorage.setItem(PHOTO, JSON.stringify(derniere)); } catch { /* navigation privée, ou plus de place : on fera sans */ } }
+function retenir(r) { derniere = { ...r, forme: FORME, qui: qui(), le: Date.now() }; try { localStorage.setItem(PHOTO, JSON.stringify(derniere)); } catch { /* navigation privée, ou plus de place : on fera sans */ } }
 export function oublierAccueil() { derniere = null; window.tomarrAccueil = null; try { localStorage.removeItem(PHOTO); } catch { /* rien à oublier */ } }
 const choisi = (cle, v) => { try { if (v === undefined) return localStorage.getItem("tomarr-" + cle) || ""; localStorage.setItem("tomarr-" + cle, v); } catch { /* navigation privée */ } return ""; };
 
@@ -190,15 +190,12 @@ function seuil() {
   const dit = h("p", { class: "seuil-dit" }), e = h("header", { class: "seuil" }, h("div", {}, h("h1", {}, bonjour, nom && h("span", {}, ` ${nom}`)), dit),
     h("time", { dateTime: new Date().toISOString().slice(0, 10) }, h("b", {}, String(new Date().getDate())), h("span", {}, new Date().toLocaleDateString(LOC, { weekday: "long" }), h("br"), new Date().toLocaleDateString(LOC, { month: "long" }))));
   const lien = (t, f) => h("button", { type: "button", class: "lien", onclick: f }, t);
-  /* une phrase, faite seulement de ce qui est vrai ce matin-là */
-  e.dire = ({ nouveaux: n = 0, depuis, decider = 0, route = 0, arrives = 0, reprendre: r = [] }) => {
-    const l = [];
-    if (arrives) l.push([lien(arrives > 1 ? `${arrives} de tes demandes sont arrivées` : "Une de tes demandes est arrivée", () => aller({ vue: "demandes" }))]);
-    if (n) l.push([lien(n > 1 ? `${n} nouveaux livres` : "Un nouveau livre", () => versBiblio("recent")), `${n > 1 ? " sont arrivés" : " est arrivé"} ${depuis === "visite" ? "depuis ta dernière visite" : "cette semaine"}`]);
-    if (decider) l.push([lien(decider > 1 ? `${decider} choix t'attendent` : "Un choix t'attend", () => aller({ vue: "demandes" }))]);
-    if (route) l.push([lien(route > 1 ? `${route} téléchargements` : "Un téléchargement", () => aller({ vue: "demandes" })), " en route"]);
-    const x = r[0];
-    dit.replaceChildren(...(l.length ? l.slice(0, 3).flatMap((m, k) => [...(k ? [k === Math.min(3, l.length) - 1 ? " et " : ", "] : []), ...m.map((y, z) => k && z === 0 && y.textContent ? (y.textContent = y.textContent[0].toLowerCase() + y.textContent.slice(1), y) : y)]).concat(".") : [x ? `Tout est calme. ${x.serie || x.titre} t'attend.` : "Tout est calme. Une envie de lecture ?"]));
+  /* une seule chose, la plus utile ce matin-là, sur une seule ligne */
+  e.dire = ({ nouveaux: n = 0, decider = 0, route = 0, arrives = 0, reprendre: r = [] }) => {
+    const demandes = () => aller({ vue: "demandes" });
+    dit.replaceChildren(arrives ? lien(arrives > 1 ? `${arrives} demandes arrivées` : "Une demande arrivée", demandes) : decider ? lien(decider > 1 ? `${decider} choix t'attendent` : "Un choix t'attend", demandes)
+      : n ? lien(n > 1 ? `${n} nouveaux livres` : "Un nouveau livre", () => versBiblio("recent")) : route ? lien(route > 1 ? `${route} livres en route` : "Un livre en route", demandes)
+        : r[0] ? lien(["Reprendre ", h("span", { translate: "no" }, r[0].serie || r[0].titre)], () => r[0].nums?.length > 1 ? aller({ vue: "serie", dessin: r[0].dessin, nom: r[0].cle }) : lire(r[0].lire, r[0].genre)) : lien("Une envie de lecture ?", () => queLire().catch(y => annoncer(majuscule(y.message), true))));
   };
   return e;
 }
@@ -209,7 +206,8 @@ function appels(place) {
   const seuils = h("div", { class: "a-la-porte" }); place.append(seuils);
   place.porte = r => {
     const agir = f => async v => { v.currentTarget.disabled = true; try { await f(); } catch (x) { annoncer(majuscule(x.message), true); } S.vues.accueil.rafraichir(); }, b = (nom, f, doux) => h("button", { type: "button", class: "bouton" + (doux ? " doux" : ""), onclick: agir(f) }, nom);
-    seuils.replaceChildren(...(r?.attente || []).map(x => h("div", { class: "appel en-ligne" }, icone("porte"), h("p", {}, h("b", { translate: "no" }, x.nom), " voudrait entrer dans Tomarr."), b("Accepter", () => repondreEntree(x, true)), b("Refuser", () => repondreEntree(x, false), true))),
+    const foule = (r?.attente || []).length > 3;  /* au-delà de trois, la liste est dans « Personnes » */
+    seuils.replaceChildren(...foule ? [h("div", { class: "appel en-ligne" }, icone("porte"), h("p", {}, `${r.attente.length} personnes voudraient entrer dans Tomarr.`), h("button", { type: "button", class: "bouton", onclick: () => aller({ vue: "reglages", partie: "personnes" }) }, "Voir"))] : (r?.attente || []).map(x => h("div", { class: "appel en-ligne" }, icone("porte"), h("p", {}, h("b", { translate: "no" }, x.nom), " voudrait entrer dans Tomarr."), b("Accepter", () => repondreEntree(x, true)), b("Refuser", () => repondreEntree(x, false), true))),
       ...(r?.oublis || []).map(x => h("div", { class: "appel en-ligne" }, icone("cle"), h("p", {}, h("b", { translate: "no" }, x.nom), " a perdu son mot de passe."), b("Donner un lien", () => donnerLien(x)))));
   };
   let e = null;
@@ -239,30 +237,36 @@ function vueAccueil() {
   const ecran = S.ecran;
   const dire = r => { const s = faites.get("suivi"), d = r.sections.suivi || {}; faites.get("neufs")?.route(d.route || 0); entree.dire({ ...r, reprendre: r.sections.reprendre, decider: s?.combien, arrives: s?.arrives, route: d.route }); };
   /* tout se pose dans le même geste : rien n'apparaît après coup en poussant le reste */
-  function poser(r, quand, calme) {
+  function poser(r, quand, { tout, vives } = {}) {
     attend.remove(); const l = r.plan.filter(x => x.vu); let apres = appel; appel.gouts(r.gouts); appel.porte(r.porte);
     for (const [id, e] of faites) if (!l.some(x => x.id === id)) { e.remove(); faites.delete(id); }
     for (const x of l) {
       let e = faites.get(x.id); if (!e) faites.set(x.id, e = fabriquer(x));
       if (apres.nextSibling !== e) apres.after(e); apres = e;
-      const la = x.id in r.sections; if (!VIVES.includes(x.id) && (calme ? e.posee || !la : e.querySelector(".piste")?.scrollLeft > 8)) continue;
-      try { if (la) { e.posee = true; e.maj(r.sections[x.id], quand); } else e.relire?.(); } catch (y) { console.error(x.id, y); }  // une section qui flanche n'emporte pas les autres
+      const la = x.id in r.sections;
+      if (!VIVES.includes(x.id)) {
+        if (e.posee && !tout) continue;
+        if (vives && la && (r.sections[x.id]?.length ?? !!r.sections[x.id]) || r.attend?.includes(x.id)) { const p = e.querySelector(".piste"); if (p && !p.firstChild) { p.replaceChildren(...attente(6)); e.hidden = false; } continue; }  // sa place est gardée : ce qui la remplira ne poussera rien
+      }
+      try { if (la) { e.posee = true; e.maj(r.sections[x.id], quand); } else if (e.relire) e.relire(); else if (e.maj && !e.posee) e.hidden = true; } catch (y) { console.error(x.id, y); }  // une section qui flanche n'emporte pas les autres
     }
     dire(r);
   }
-  let r = retrouver(); if (r) poser(r, 0);
-  ecran.maj = async calme => {
+  /* Les conseils changent d'une visite à l'autre, jamais sous les yeux. Ceux de la dernière fois ne se montrent que si les nouveaux tardent, et ils restent alors jusqu'à la prochaine visite. */
+  let r = retrouver(), tard = 0;
+  if (r) { const frais = Date.now() - (r.le || 0) < 6e5; poser(r, 0, { vives: !frais }); if (!frais) tard = setTimeout(() => fixe(() => poser(r, 0)), 500); }
+  ecran.maj = async tout => {
     let quand = performance.now(), n = window.tomarrAccueil && await window.tomarrAccueil; window.tomarrAccueil = null; if (n) quand = 0; else n = await api("accueil");
-    calme ||= S.ecran !== ecran; r = n; fixe(() => poser(r, quand, calme)); retenir(r);
-    if (r.attend.length) { quand = performance.now(); const s = await api("accueil?seulement=" + r.attend.join()); r = { ...r, attend: [], sections: { ...r.sections, ...s.sections } }; fixe(() => poser(r, quand, calme || S.ecran !== ecran)); retenir(r); }
+    clearTimeout(tard); r = n; fixe(() => poser(r, quand, { tout })); retenir(r);
+    if (r.attend.length) { quand = performance.now(); const s = await api("accueil?seulement=" + r.attend.join()); r = { ...r, attend: [], sections: { ...r.sections, ...s.sections } }; fixe(() => poser(r, quand, { tout })); retenir(r); }
   };
   ecran.montrer = d => fixe(() => { faites.get("suivi")?.montrer(d); if (r) dire(r); });
-  ecran.revenir = () => ecran.maj(true).catch(() => {});
+  ecran.revenir = () => ecran.maj().catch(() => {});
   ecran.maj().catch(x => { attend.remove(); if (!r) appel.append(h("div", { class: "appel" }, h("p", {}, majuscule(x.message)), h("button", { type: "button", class: "bouton", onclick: vueAccueil }, "Réessayer"))); });
   lireEnvies().then(() => partout(e => e.maj?.())).catch(() => {});
   /* la bibliothèque entière se lit ensuite, sans que rien ne l'attende : la recherche et les fiches seront prêtes */
   (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => { lireCollection().catch(() => {}); lireLectures().catch(() => {}); }, { timeout: 4000 }); suivre();
 }
 /* `tout` : les conseils aussi, depuis le début de leur rangée */
-vueAccueil.rafraichir = tout => { if (S.ecran?.vue !== "accueil") return null; if (tout) S.ecran.noeud.querySelectorAll(".piste").forEach(p => { p.scrollLeft = 0; }); return S.ecran.maj?.(!tout).catch(() => {}); };
+vueAccueil.rafraichir = tout => { if (S.ecran?.vue !== "accueil") return null; if (tout) S.ecran.noeud.querySelectorAll(".piste").forEach(p => { p.scrollLeft = 0; }); return S.ecran.maj?.(tout).catch(() => {}); };
 S.vues.accueil = vueAccueil;
