@@ -15,7 +15,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Request, Response
 from lxml import etree
 from starlette.requests import ClientDisconnect
 
-from . import adultes, avoir, base, comptes, demandes, fichiers, regles, sources, suivi
+from . import adultes, avoir, base, bornes, comptes, demandes, fichiers, regles, sources, suivi
 from .comptes import connecte
 from .texte import DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, GENRES, PARLEES, cle_serie, couverture, est_chapitre, mots, nettoyer, norm, noter, numero_fichier
 
@@ -156,18 +156,18 @@ def verifier(p, e):
         raise fichiers.Erreur(f"ce n'est pas un vrai fichier {e}")
     if e in ("epub", "zip") or e == "cbz" and t.startswith(b"PK"):
         try:
-            with zipfile.ZipFile(p):
+            with bornes.ouvrir(p):
                 pass
         except zipfile.BadZipFile:
             raise fichiers.Erreur("ce fichier est incomplet ou abîmé")
 
 
 def _txt(e):
-    return re.sub(r"\s+", " ", "".join(e.itertext())).strip() if e is not None else ""
+    return re.sub(r"\s+", " ", "".join(e.itertext())[:4000]).strip()[:600] if e is not None else ""
 
 
 def _de_epub(p):
-    with zipfile.ZipFile(p) as z:
+    with bornes.ouvrir(p) as z:
         c = etree.fromstring(fichiers.petit(z, "META-INF/container.xml"), _xml)
         x = etree.fromstring(fichiers.petit(z, next(e.get("full-path") for e in c.iter() if str(e.tag).endswith("rootfile"))), _xml)
         images = sum(fichiers.ext(n) in EXT_IMAGE for n in z.namelist())
@@ -214,11 +214,11 @@ def _de_archive(p):
         return {"dessin": dessins * 2 >= len(livres), "dedans": len(livres), "contenu": livres}
     r = {"dessin": True, "images": sum(e in EXT_IMAGE for e in ext)}
     if zipfile.is_zipfile(p):
-        with zipfile.ZipFile(p) as z:
+        with bornes.ouvrir(p) as z:
             n = next((i for i in z.infolist() if i.filename.rsplit("/", 1)[-1].lower() == "comicinfo.xml" and i.file_size < 2 ** 20), None)
             if n:
                 with contextlib.suppress(Exception):
-                    r.update({k: v for k, v in _de_notice(z.read(n)).items() if v})
+                    r.update({k: v for k, v in _de_notice(bornes.lire(z, n)).items() if v})
     return r
 
 
@@ -226,14 +226,14 @@ def _de_pdf(p):
     import pikepdf
     with pikepdf.open(p) as d:
         i = d.docinfo
-        t, a = (str(i.get(k, "")).strip() for k in ("/Title", "/Author"))
+        t, a = (re.sub(r"\s+", " ", str(i.get(k, ""))[:4000]).strip()[:600] for k in ("/Title", "/Author"))
         n = len(d.pages)
-    return {"titre": t if len(t) > 2 and not re.search(r"\.(docx?|indd|qxd|pdf|tex|xls)\b|^(microsoft|untitled|sans titre|document\b)|^[\w-]*\d[\w-]*$", t, re.I) else "", "auteurs": [a] if a and "@" not in a and len(a) < 80 else [], "pages": n}
+    return {"titre": t if len(t) > 2 and not re.search(r"\.(docx?|indd|qxd|pdf|tex|xls)\b|^(microsoft|untitled|sans titre|document\b)|^(?=[\w-]*\d)[\w-]+$", t, re.I) else "", "auteurs": [a] if a and "@" not in a and len(a) < 80 else [], "pages": n}
 
 
 def _de_audio(p):
     import subprocess
-    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format_tags", "-of", "json", str(p)], capture_output=True, text=True, errors="replace", timeout=60)
+    r = subprocess.run(["ffprobe", *fichiers.SONS, "-v", "error", "-show_entries", "format_tags", "-of", "json", str(p)], capture_output=True, text=True, errors="replace", timeout=60)
     t = {k.lower(): str(v).strip() for k, v in (json.loads(r.stdout or "{}").get("format", {}).get("tags") or {}).items()}
     auteur = t.get("album_artist") or t.get("artist") or ""
     return {"titre": t.get("album") or (t.get("title") if fichiers.ext(p) in ("m4b", "m4a") else "") or "", "auteurs": [a.strip() for a in re.split(r"[,;/]", auteur) if a.strip()][:4], "genre": "audio"}
@@ -274,7 +274,7 @@ def lire_fiche(p, nom):
     return r
 
 
-RE_COUPE = re.compile(r"\s*(?:[-–_#]\s*)?\b(?:tomes?|vol(?:ume)?s?|t|v|chap(?:itre)?s?|chp?|n[°º])[\s.]*0*\d{1,4}\b.*$|\s*[-–#]\s*0*\d{1,4}\b.*$|\s+0*\d{1,3}$", re.I)
+RE_COUPE = re.compile(r"(?:(?<!\s)\s++)?(?:[-–_#]\s*+)?\b(?:tomes?|vol(?:ume)?s?|t|v|chap(?:itre)?s?|chp?|n[°º])[\s.]*+0*\d{1,4}\b.*$|(?:(?<!\s)\s++)?[-–#]\s*+0*\d{1,4}\b.*$|(?<!\s)\s++0*\d{1,3}$", re.I)
 
 
 def _titre_du_nom(tige):
