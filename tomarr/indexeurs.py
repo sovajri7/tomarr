@@ -13,7 +13,7 @@ import httpx
 from defusedxml import ElementTree
 
 from . import adultes, autrenom, base, enligne, flux, fonds, homonymie, libres, palmares, regles, reseau, torrent
-from .texte import PARLEES, RE_AILLEURS, RE_NUMEROTE, couverture, dans, mots, norm, noms_surs, noter, ordonner, titre_court
+from .texte import PARLEES, RE_AILLEURS, RE_NUMEROTE, couverture, dans, lire_version, mots, nom_probable, norm, noms_surs, noter, ordonner, titre_court
 
 CATEGORIES = {"livre": [7000, 7020], "bd": [7000, 7030, 7020], "comic": [7000, 7030, 7020], "manga": [7000, 7030, 7020], "webtoon": [7000, 7030, 7020], "audio": [3030]}
 VERSIONS = {}  # id -> version trouvée : le navigateur n'envoie jamais d'adresse, seulement cet id
@@ -204,7 +204,7 @@ async def interroger(src, idx, texte, cats):
         params = [("query", texte), ("type", "search"), ("indexerIds", idx["id"]), ("limit", 100)] + [("categories", c) for c in cats]
         r = await _get(src, "/api/v1/search", params)
         return [{"titre": x.get("title") or "", "taille": x.get("size"), "sources": x.get("seeders"), "pairs": x.get("leechers"),
-                 "lien": x.get("downloadUrl") or x.get("magnetUrl"), "page": x.get("infoUrl"), "date": x.get("publishDate")}
+                 "lien": x.get("downloadUrl") or x.get("magnetUrl"), "page": x.get("infoUrl"), "date": x.get("publishDate"), "cats": [n for c in x.get("categories") or [] if (n := _entier(c.get("id")))]}
                 for x in r.json()]
     chemin = f"/api/v2.0/indexers/{idx['id']}/results/torznab/api" if src["type"] == "jackett" else ""
     params = {"t": "search", "q": texte, "limit": 100}
@@ -218,7 +218,7 @@ async def interroger(src, idx, texte, cats):
         s, p = _entier(att.get("seeders")), _entier(att.get("peers"))
         l.append({"titre": it.findtext("title") or "", "taille": _entier(it.findtext("size")) or _entier(att.get("size")) or (_entier(enc.get("length")) if enc is not None else None),
                   "sources": s, "pairs": max(0, p - (s or 0)) if p is not None else None, "lien": lien,
-                  "page": it.findtext("comments"), "date": it.findtext("pubDate")})
+                  "page": it.findtext("comments"), "date": it.findtext("pubDate"), "cats": [n for a in it if a.tag.endswith("}attr") and a.get("name") == "category" and (n := _entier(a.get("value")))]})
     return l
 
 
@@ -375,6 +375,52 @@ def page_montrable(page, lien):
     return page if re.match(r"https?://", page or "") and page != lien and not RE_CLE.search(page) else None
 
 
+def _menage():
+    vieux = time.time() - 6 * 3600
+    for k in [k for k, v in VERSIONS.items() if v["quand"] < vieux]:
+        del VERSIONS[k]
+    for k in [k for k, v in _brut.items() if v[0] < time.time() - 900]:
+        del _brut[k]
+
+
+async def fouiller(texte, precis=None, genre=""):
+    """Tes mots tels quels, sur toutes les sources, sans rien écarter. `precis` : la même question avec son numéro, pour un site qui coupe sa liste."""
+    _menage()
+    visees, pannes = await cibles()
+    if genre:
+        visees = [(s, i) for s, i in visees if flux.convient(s, genre) and (s["type"] != "libre" or libres.convient(i["id"], genre)) and (s["type"] != "ligne" or enligne.convient(i["id"], genre))]
+    for nom, err in pannes:
+        yield {"nom": nom, "erreur": err, "versions": []}
+    yield {"total": len(visees)}
+    cats = CATEGORIES.get(genre) or [7000, 7020, 7030, 3030]
+
+    async def un(src, idx):
+        r = {"nom": idx["nom"], "source": src, "site": idx, "versions": []}
+        if attente := en_panne(src, idx):
+            return {**r, "erreur": f"en panne, nouvel essai dans {attente} min"}
+        try:
+            return {**r, "versions": await (_cache(src, idx, texte, []) if src["type"] in ("ligne", "libre", "opds", "site") else _interroger(src, idx, texte, cats, precis))}
+        except Erreur as e:
+            return {**r, "erreur": str(e)}
+    taches = [asyncio.ensure_future(un(s, i)) for s, i in visees]
+    try:
+        for t in asyncio.as_completed(taches):
+            yield await t
+    finally:
+        for t in taches:
+            t.cancel()
+
+
+def presenter(vid, b, src, idx):
+    """Une version telle que le navigateur la reçoit. Son adresse, qui peut porter une clé, reste ici."""
+    v = {k: x for k, x in b.items() if k not in ("langue_site", "fiche")}
+    dit = lire_version(b["titre"])
+    v.update({k: dit[k] for k in ("tomes", "chapitres", "formats", "integrale")}, langue=dit["langue"] or b.get("langue_site"), id=vid, indexeur=idx["nom"], logo=f"{src['id']}/{idx['id']}", page=page_montrable(b["page"], b["lien"]),
+             nom=nom_probable(b["titre"]), correspond=False, doute=None, ecarte=None, note=0, rang=0, oeuvre=None)
+    VERSIONS[vid] = {**v, "quand": time.time(), "source": src}
+    return {**{k: x for k, x in v.items() if k not in ("lien", "cats")}, "date": _date(b["date"])}
+
+
 async def chercher(o, numero, texte, tout, sous_titre="", **plus):
     """Interroge tous les indexeurs en même temps et rend les réponses au fil de l'eau."""
     voulu = {**o, "numero": numero, "sous_titre": sous_titre, **plus}
@@ -384,11 +430,7 @@ async def chercher(o, numero, texte, tout, sous_titre="", **plus):
         voulu["freres"] = [t for t in {x["titre"] for x in await asyncio.to_thread(fonds.de, plume(voulu))} if norm(t) != r and couverture(r, t) == 1]
     precis = f"{texte} T{numero:02}" if isinstance(numero, int) and texte == requetes(o, numero) else None
     cats = [] if tout else CATEGORIES.get(o.get("genre"), [7000])
-    vieux = time.time() - 6 * 3600
-    for k in [k for k, v in VERSIONS.items() if v["quand"] < vieux]:
-        del VERSIONS[k]
-    for k in [k for k, v in _brut.items() if v[0] < time.time() - 900]:
-        del _brut[k]
+    _menage()
     visees, pannes = await cibles()
     visees = [(s, i) for s, i in visees if s["type"] != "libre" or libres.convient(i["id"], o.get("genre"))]
     visees = [(s, i) for s, i in visees if flux.convient(s, o.get("genre")) and (s["type"] != "ligne" or enligne.convient(i["id"], o.get("genre")))]
@@ -450,7 +492,7 @@ async def chercher(o, numero, texte, tout, sous_titre="", **plus):
                 v["note"], v["rang"] = min(100, v["note"] + 6), v["rang"] + 6  # toujours disponible, sans attendre de source
             v["rang"] += {"haute": 12, "basse": -12}.get((src.get("priorites") or {}).get(idx["id"]), 0)
             v["page"] = page = page_montrable(v["page"], v["lien"])
-            VERSIONS[vid] = {**v, "quand": time.time(), "source": src}
+            VERSIONS[vid] = {**v, "quand": time.time(), "source": src, "pour": o}
             vus.append({**{k: v[k] for k in v if k != "lien"}, "page": page, "date": _date(v["date"])})
         return vus
     attente, dit = {asyncio.ensure_future(un(s, i)): (s, i) for s, i in visees}, False
