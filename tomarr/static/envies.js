@@ -1,13 +1,15 @@
 import { S, h, api, icone, annoncer, majuscule, partout, aller } from "./outils.js";
 
 /* ---------- ce que j'aime, ce que je veux lire. Une cible est une œuvre du catalogue {o}, une série de la bibliothèque {s} ou un livre rangé {x} ---------- */
-let E = null, attente = null; const quand = { change: [] };
+let E = null, attente = null, apres = null; const quand = { change: [] };
 export const oublierEnvies = () => { E = null; };
 export const suivreEnvies = f => quand.change.push(f);  // le calendrier et les suggestions dépendent des goûts
 export function lireEnvies(neuf) {
   if (E && !neuf) return Promise.resolve(E);
-  return attente ||= api("envies").then(r => { E = { l: r.envies, series: new Map(r.envies.filter(x => x.serie).map(x => [x.serie, x])), livres: new Map(r.envies.filter(x => x.livre).map(x => [x.livre, x])) }; return E; }).finally(() => { attente = null; });
+  if (neuf && attente) return apres ||= attente.catch(() => {}).then(() => { apres = null; return chercher(); });  // celle qui est déjà partie ne connaît pas ton dernier geste
+  return attente || chercher();
 }
+const chercher = () => attente = api("envies").then(r => { E = { l: r.envies, series: new Map(r.envies.filter(x => x.serie).map(x => [x.serie, x])), livres: new Map(r.envies.filter(x => x.livre).map(x => [x.livre, x])) }; return E; }).finally(() => { attente = null; });
 export const envies = () => E?.l || [];
 export const envieDe = ({ o, s, x }) => (o ? o : s ? E?.series.get(s.k) : E?.series.get(x.s?.k || (x.cle && x.numero !== null ? `${x.dessin}|${x.cle}` : "")) || E?.livres.get(x.id)) || {};  // une série dont on n'a qu'un tome s'affiche comme un livre seul
 const nomDe = ({ o, s, x }) => o ? o.serie || o.titre : s ? s.nom : x.s?.nom || x.titre;
