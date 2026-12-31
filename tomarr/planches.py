@@ -1,6 +1,8 @@
 """Lire une adresse que tu colles : la page d'une série, un chapitre, ou la page d'un livre. Tomarr y trouve les chapitres, les pages dans l'ordre ou les fichiers, puis les emporte.
 Rien n'est écrit ici pour un site en particulier ; WEBTOON et MangaDex, qui ont leur propre façon de donner leurs listes, sont dans enligne.py."""
 import asyncio
+import collections
+import itertools
 import re
 import time
 import zipfile
@@ -15,7 +17,7 @@ from .texte import EXT_AUDIO, EXT_BD, EXT_LIVRE, mots, norm
 
 PAGE = 40 << 20  # une page de bande dessinée ne pèse jamais plus
 _MOT = r"(?:chapitres?|chapters?|chap|chp|ch|[ée]pisodes?|eps?|scans?|cap[ií]tulos?)"
-RE_TXT = re.compile(rf"(?<![^\W\d_]){_MOT}\s*[.:#n°-]*\s*0*(\d{{1,4}}(?:[.,]\d{{1,2}})?)(?!\d)", re.I)
+RE_TXT = re.compile(rf"(?<![^\W\d_]){_MOT}\s*+(?:[.:#n°-]++\s*+)?0*(\d{{1,4}}(?:[.,]\d{{1,2}})?)(?!\d)", re.I)
 RE_DIESE = re.compile(r"^\s*(?:#|n°)\s*0*(\d{1,4}(?:[.,]\d{1,2})?)(?!\d)", re.I)
 RE_URL = re.compile(r"(?:^|[/_-])(?:chapitres?|chapters?|chap|chp|ch|episodes?|eps?|scans?|c)[-_/]?0*(\d{1,4}(?:[.-]\d{1,2})?)(?=$|[/_-])", re.I)
 RE_REQ = re.compile(r"[?&](?:episode_no|episode|ep|chapter|chapitre|chap|ch|no)=0*(\d{1,4})(?=$|&)", re.I)
@@ -25,8 +27,8 @@ RE_VERROU = re.compile(r"\b(?:lock(?:ed)?|premium|vip|coins?|paywall|verrou\w*|p
 RE_IMG = re.compile(r"\.(?:jpe?g|png|webp|avif)(?:$|[?#])", re.I)
 RE_DECOR = re.compile(r"(?:^|[/_.-])(?:logo|avatar|gravatar|icon|favicon|banner|banniere|sprite|emoji|spinner|loader|loading|placeholder|pixel|ads?|pub|share|social|thumb(?:nail)?s?)(?:[/_.-]|\d|$)", re.I)
 ATTRIBUTS = ("data-src", "data-url", "data-original", "data-lazy-src", "data-lazy", "data-cfsrc", "data-image", "data-full", "data-full-url", "data-original-src", "src")
-RE_BRUT = re.compile(r"""["'`]((?:https?:)?(?:\\?/){1,2}[^"'`<>\s]{4,600}?\.(?:jpe?g|png|webp|avif)(?:\?[^"'`<>\s]{0,400})?)["'`]""", re.I)
-RE_BAVARD = re.compile(r"\s*(?:[|•»]|\s[-–—:]\s).*$")
+RE_BRUT = re.compile(r"""["'`]((?:https?:)?(?:\\?/){1,2}[^"'`<>\s]{4,1000}+)["'`]""", re.I)
+RE_BAVARD = re.compile(r"(?:(?:(?<!\s)\s++)?[|•»]|(?<!\s)\s++[-–—:]\s).*$")
 RE_MOTS = re.compile(r"^\s*(?:lire|lisez|read|scans?|manga|manhwa|webtoon|t[ée]l[ée]charger|download)\b[\s:]*(?!\s*(?:et|ou|de|des|en|and|or)\s)(?:(?:le |la |les |the )?(?:manga |webtoon |manhwa |scans? ))?|\s*(?:\b(?:scans?|vf|vostfr|en ligne|online|gratuit(?:ement)?|free|fran[çc]ais|french|manga|manhwa|webtoon|en|tous les chapitres|all chapters)\b[\s,.!]*)+$", re.I)
 _hotes = {}  # un même serveur ne reçoit jamais plus de quatre demandes d'image à la fois
 
@@ -60,11 +62,16 @@ def _numeros(texte, url):
     return t, None, u.hostname + u.path.rstrip("/").rsplit("/", 1)[0]
 
 
+def _seul(e, tag):
+    """Ce morceau de page ne contient qu'un seul élément de cette sorte."""
+    return len(list(itertools.islice(e.iter(tag), 2))) == 1
+
+
 def chapitres(d, url):
     """[{n, titre, url}], du premier au dernier : le groupe de liens numérotés le plus fourni de la page, celui de la série avant ceux des autres."""
     ici, groupes = urlsplit(url), {}
     l = [(a, u, sites._dit(a) or a.get("title") or "") for a, u in sites._liens(d, url)]
-    for o in d.iter("option"):
+    for o in itertools.islice(d.iter("option"), sites.LIENS):
         v = (o.get("value") or "").strip()
         if v.startswith(("http", "/")):
             l.append((o, urljoin(url, v), sites._dit(o)))
@@ -75,7 +82,7 @@ def chapitres(d, url):
         dit, adresse, racine = _numeros(t[:200], u)
         if not dit and adresse is None or not dit and not (RE_URL.search(p.path) or RE_REQ.search("?" + p.query)) and not re.fullmatch(r"\W*\d{1,4}\W*", t):
             continue
-        case = a.getparent() if a.tag == "a" and a.getparent() is not None and len(a.getparent().findall(".//a")) == 1 else a
+        case = a.getparent() if a.tag == "a" and a.getparent() is not None and _seul(a.getparent(), "a") else a
         if RE_VERROU.search(" ".join(x.get("class") or "" for x in case.iter() if isinstance(x.tag, str))):
             continue  # un chapitre payant reste chez son éditeur
         groupes.setdefault(racine, {}).setdefault(u.split("#")[0], (_nombre(dit[1]) if dit else None, adresse, t[:160]))
@@ -149,14 +156,15 @@ def _petite(i):
 def images(d, url):
     """Les pages d'un chapitre, dans l'ordre : le plus grand groupe d'images qui ne sont ni du décor, ni des vignettes vers d'autres pages."""
     l = []
-    for i in d.iter("img", "amp-img"):
+    for i in itertools.islice(d.iter("img", "amp-img"), 5000):
         u = _adresse(i, url)
         if u and u.startswith("http") and not RE_DECOR.search(urlsplit(u).path.rsplit("/", 1)[-1]) and not RE_DECOR.search(i.get("class") or "") and not _petite(i) and not any(x.tag in ("nav", "header", "footer", "aside") for x in i.iterancestors()):
             l.append((i, u))
     # une image qui mène, seule, vers une autre page est une vignette ; plusieurs qui mènent au même endroit sont les pages que l'on tourne
     cibles = [next((c for a in i.iterancestors("a") if (c := (a.get("href") or "").strip()) and not c.startswith(("#", "javascript")) and not RE_IMG.search(c)), None) for i, _ in l]
-    liees = [x for x, c in zip(l, cibles) if c and cibles.count(c) == 1]
-    l = [x for x, c in zip(l, cibles) if not c or cibles.count(c) > 1]
+    combien = collections.Counter(cibles)
+    liees = [x for x, c in zip(l, cibles) if c and combien[c] == 1]
+    l = [x for x, c in zip(l, cibles) if not c or combien[c] > 1]
     autour, rang = {}, {}
     for k, (i, u) in enumerate(l):
         for p, x in zip(range(4), i.iterancestors()):
@@ -168,12 +176,14 @@ def images(d, url):
         if (len(u), -rang[x]) > (len(mieux), -9):
             mieux = u
     # certains sites écrivent la liste des pages dans un script, et ne posent les images qu'ensuite
+    reste = 2_000_000
     for s in d.iter("script"):
-        t = s.text or ""
-        if not RE_IMG.search(t[:2_000_000]) and "jpg" not in t and "webp" not in t:
-            continue
+        t = (s.text or "")[:reste]
+        reste -= len(t)
         par = {}
-        for m in RE_BRUT.finditer(t[:2_000_000]):
+        for m in RE_BRUT.finditer(t) if re.search(r"\.(?:jpe?g|png|webp|avif)", t, re.I) else ():
+            if not RE_IMG.search(m[1]):
+                continue
             v = m[1].replace("\\/", "/").replace("\\u0026", "&")
             try:
                 v = urljoin(url, v)
@@ -185,7 +195,7 @@ def images(d, url):
         if len(g) > max(2, 1.2 * len(mieux)):
             mieux = g
     if not mieux:  # une planche unique, dont l'image fait passer à la suivante
-        seules = [u for i, u in liees if (p := i.getparent()) is not None and (p.getparent() is None or len(p.getparent().findall(".//img")) == 1)]
+        seules = [u for i, u in liees if (p := i.getparent()) is not None and (p.getparent() is None or _seul(p.getparent(), "img"))]
         mieux = seules if len(seules) == 1 else []
     return mieux
 
@@ -198,7 +208,7 @@ async def pages(client, src, url):
     if fichier:
         raise Illisible("cette adresse donne un fichier, pas un chapitre")
     l = images(_brut(b, t), ou)
-    if len(l) < 2 and nuage.adresse():  # la page se construit peut-être toute seule, une fois ouverte dans un navigateur
+    if len(l) < 2 and nuage.pour(src):  # la page se construit peut-être toute seule, une fois ouverte dans un navigateur
         b, ou, _, t = await sites._ouvrir(client, src, url, True)
         l = images(_brut(b, t), ou)
     if not l:
@@ -245,6 +255,8 @@ async def _image(client, src, url, venue):
                         b += m
                         if len(b) > PAGE:
                             raise Illisible("une page de ce chapitre est anormalement grosse")
+                        if time.monotonic() - debut > 240:
+                            raise httpx.ReadTimeout("page trop lente")
                 break
             e = _sorte(b) if b else None
             await enligne.rendre_compte(client, url, bool(e), len(b), round((time.monotonic() - debut) * 1000), cache)
@@ -341,7 +353,7 @@ def _meta(d, *noms):
 
 def titre_propre(t):
     """« Lire Machin Truc Scan VF en ligne | MonSite » donne « Machin Truc »."""
-    t = re.sub(r"\s+", " ", t or "").strip()
+    t = re.sub(r"\s+", " ", (t or "")[:2000]).strip()[:300]
     if (c := RE_BAVARD.sub("", t)) and mots(c):
         t = c
     m = RE_TXT.search(t)
@@ -400,6 +412,12 @@ def _la_serie(d, url):
     return None
 
 
+def _nom_sur(t, n):
+    """Un titre écrit par un site devient un nom de fichier : ni dossier, ni nom caché."""
+    from .fichiers import nom_sur
+    return nom_sur(t[:n], 180).lstrip(".") or "Livre"
+
+
 def _nom_piece(n):
     return f"Ch. {int(n):03}" if n == int(n) else f"Ch. {n:05.1f}"
 
@@ -416,7 +434,7 @@ def _pieces_fichiers(l, titre):
     sons = [u for f, u in l if f in EXT_AUDIO and f != "m4b"]
     r = []
     if len(sons) > 1:
-        r.append({"nom": titre[:100] + ".zip", "numero": None, "titre": f"{len(sons)} pistes", "sorte": "pistes", "adresses": sons[:1500]})
+        r.append({"nom": _nom_sur(titre, 100) + ".zip", "numero": None, "titre": f"{len(sons)} pistes", "sorte": "pistes", "adresses": sons[:1500]})
     vus = {}
     for f, u in l:
         if f == "torrent" or len(sons) > 1 and u in sons:
@@ -438,7 +456,7 @@ async def lire(client, src, url):
     if x := await enligne.lire(client, url):
         return x
     for rendu in (False, True):
-        if rendu and not nuage.adresse():
+        if rendu and not nuage.pour(src):
             break
         b, ou, fichier, t = await sites._ouvrir(client, src, url, rendu)
         if fichier:
@@ -475,7 +493,7 @@ async def lire(client, src, url):
         if l and (len(l) > 1 or len(im) < 3):
             return {**r, "sorte": "chapitres", "pieces": [piece_chapitre(c, p.hostname) for c in l]}
         if len(im) > 2:
-            return {**r, "sorte": "chapitres", "seul": True, "pieces": [{**piece_chapitre({"n": 1, "titre": "", "url": ou}, p.hostname), "nom": r["titre"][:100].replace("/", " ") + ".cbz", "numero": None}]}
+            return {**r, "sorte": "chapitres", "seul": True, "pieces": [{**piece_chapitre({"n": 1, "titre": "", "url": ou}, p.hostname), "nom": _nom_sur(r["titre"], 100) + ".cbz", "numero": None}]}
         x = {"titre": r["titre"], "auteur": "", "page": ou, "fichiers": [], "taille": None}
         await sites._suivre(client, src, x)
         if fi := [y for y in x["fichiers"] if y[0] != "torrent"]:
