@@ -1,8 +1,8 @@
-import { S, NOMS, h, api, annoncer, majuscule, icone, image, fenetre, cadre, couleur, teindre, teinteDe, retour, aller, lire, num, mesure, pluriel, dateFr, taille, modere, admin, moi, chezGrimmory } from "./outils.js";
+import { S, NOMS, h, api, annoncer, majuscule, icone, image, vignette, charger, fenetre, cadre, couleur, teindre, teinteDe, retour, aller, lire, num, mesure, pluriel, dateFr, taille, modere, admin, moi, chezGrimmory } from "./outils.js";
 import { lireBiblio, lireLectures, biblio, etatDe, poserEtat, etageres, poserEtageres, oublierBiblio, aDemander, allerSerie, chezMoi, oeuvreDe } from "./biblio.js";
 import { formulaire, champ } from "./compte.js";
 import { avanceDe } from "./cartes.js";
-import { duo } from "./envies.js";
+import { duo, envieDe } from "./envies.js";
 import { changerCouverture, changerIdentite } from "./identite.js";
 import { envoyer } from "./liseuses.js";
 import { boutonHors } from "./hors.js";
@@ -55,17 +55,33 @@ async function vueLivre(e) {
   let bouton = null; const poche = (d, genre, serie) => bouton ||= boutonHors({ id, titre: d.titre, serie: serie || "", numero: d.numero, genre, image: d.image });  // le même bouton à chaque dessin : il suit son téléchargement
   const id = e.id, titre = h("div"), actions = h("div", { class: "agir" }), face = h("div", { class: "face" }), recit = h("div", { class: "recit" }), bas = h("section", { class: "bloc", hidden: true }), autour = h("div", { class: "autour" });
   const j = cadre("livre", h("div", { class: "page" }, retour(), h("article", { class: "fiche" }, h("div", { class: "cote" }, face), h("div", { class: "propos" }, titre, actions, recit, bas)), autour)), vivant = () => j === S.jeton;
-  let x = biblio()?.par.get(id), plus = null, tousVus = false; if (x) { couleur(x.genre); peindre(); } else couleur(null);
+  let x = biblio()?.par.get(id), plus = null, tousVus = false, dernier = ""; const vu = () => JSON.stringify([plus, etatDe(id), envieDe({ x: x || { id } })]);  // tout ce que la page montre
+  if (x) { couleur(x.genre); peindre(); } else couleur(null);
   Promise.all([lireBiblio(), lireLectures()]).then(() => { if (vivant() && !x && (x = biblio()?.par.get(id))) peindre(); }).catch(() => {});
   try { plus = await api("livre/" + id); } catch (y) { if (vivant()) { if (!x) recit.replaceChildren(h("p", { class: "dit ko" }, majuscule(y.message))); else annoncer(majuscule(y.message), true); } return; }
   if (!vivant()) return;
   poserEtat([id], { statut: plus.statut, part: plus.part, note: plus.note }); peindre();
-  lireBiblio().catch(() => {}).then(() => { if (vivant()) alentours(autour, oeuvreDe({ s: x?.s, x: { ...x, titre: plus.titre, genre: plus.genre, auteur: plus.auteurs.join(", ") }, genres: plus.genres, resume: plus.resume }), j, chezMoi); });
-  async function relire() { plus = await api("livre/" + id); await lireBiblio(true); x = biblio()?.par.get(id) || x; if (vivant()) { face.replaceChildren(); peindre(); } }
+  const entourer = () => alentours(autour, oeuvreDe({ s: x?.s, x: { ...x, titre: plus.titre, genre: plus.genre, auteur: plus.auteurs.join(", ") }, genres: plus.genres, resume: plus.resume }), chezMoi);
+  lireBiblio().catch(() => {}).then(() => { if (vivant()) entourer(); });
+  /* de retour ici, la page est celle qu'on a quittée : elle ne se redessine que si quelque chose a changé */
+  S.ecran.pret = true; S.ecran.revenir = async () => {
+    if (!autour.firstChild) entourer(); try { const n = await api("livre/" + id); if (!vivant()) return; plus = n; } catch { return; }
+    poserEtat([id], { statut: plus.statut, part: plus.part, note: plus.note }); if (vu() !== dernier) peindre();
+  };
+  async function relire(garder) {
+    plus = await api("livre/" + id); await lireBiblio(true); x = biblio()?.par.get(id) || x;
+    if (!vivant()) return S.ecran?.revenir?.();  // déjà ailleurs : la page où l'on est se met à jour
+    if (garder !== true) face.replaceChildren(); peindre();
+  }
+  /* la couverture change sous les yeux, sans redessiner la page ; la dernière demandée gagne */
+  let tour = 0; const page = { refaire: relire, relire: () => relire(true).catch(() => {}), montrer: src => {
+    const n = ++tour, la = src.startsWith("/api/couverture/");
+    charger(la ? vignette(src, "grande") : src).then(i => { if (n !== tour || !vivant()) return; const a = face.querySelector("img,.sans-image"); a ? a.replaceWith(i) : face.prepend(i); if (la) teinteDe(src).then(c => { if (c && n === tour && vivant()) teindre(c); }); }, () => {});
+  } };
   function peindre() {
-    const d = plus || x, genre = d.genre, audio = genre === "audio", serie = plus ? plus.serie : x?.s?.nom, etat = etatDe(id), auteurs = plus ? plus.auteurs : [x.auteur].filter(Boolean), la = x?.s ? x.s.livres : [], rang = la.findIndex(y => y.id === id), lisible = plus ? !!plus.lit : x?.lisible;
+    if (plus) dernier = vu(); const d = plus || x, genre = d.genre, audio = genre === "audio", serie = plus ? plus.serie : x?.s?.nom, etat = etatDe(id), auteurs = plus ? plus.auteurs : [x.auteur].filter(Boolean), la = x?.s ? x.s.livres : [], rang = la.findIndex(y => y.id === id), lisible = plus ? !!plus.lit : x?.lisible;
     if (!face.querySelector("img,.sans-image")) { face.prepend(image(d.image, serie ? `${serie} ${num(d.numero)}` : d.titre, true, "grande", auteurs[0])); face.classList.toggle("carree", audio); teinteDe(d.image).then(c => { if (c && vivant()) teindre(c); }); }
-    if (plus && admin() && !face.querySelector(".changer")) face.append(h("button", { type: "button", class: "changer", onclick: () => changerCouverture(plus, relire) }, icone("appareil"), "Changer la couverture"));
+    if (plus && admin() && !face.querySelector(".changer")) face.append(h("button", { type: "button", class: "changer", onclick: () => changerCouverture(plus, page) }, icone("appareil"), "Changer la couverture"));
     face.querySelector(".avance")?.remove(); face.querySelector(".lu")?.remove(); if (etat.statut === "lu") face.append(h("i", { class: "lu", title: "Lu" }, icone("coche"))); else if (etat.part > 0) face.append(avanceDe(etat.part));
     const propre = serie && d.titre && !d.titre.toLowerCase().startsWith(serie.toLowerCase()) ? d.titre : "";
     titre.replaceChildren(h("h1", { translate: "no" }, serie ? serie : d.titre), h("p", { class: "auteurs" }, serie && `${mesure(d.titre)} ${num(d.numero)}`, serie && propre && ` : ${propre}`, serie && auteurs.length > 0 && ", par ", signatures(auteurs, { genre, refs: x?.s?.oeuvre?.refs })),
@@ -90,14 +106,14 @@ async function vueLivre(e) {
     }
     function gerer() {
       if (!plus || !modere()) return [];
-      const partir = async (mot, f) => { const m = await f(); oublierBiblio(); annoncer(mot || m); history.length > 1 ? history.back() : aller({ vue: "collection" }); };
-      return [admin() && { signe: "appareil", nom: "Changer la couverture", f: () => changerCouverture(plus, relire) }, admin() && { signe: "loupe", nom: "Changer l'identification", detail: "Quand Tomarr l'a pris pour un autre", f: () => changerIdentite(plus, relire) }, { signe: "corriger", nom: "Corriger la fiche", detail: "Titre, série, auteur, résumé", f: () => corriger(plus, relire) },
+      const partir = async (mot, f) => { const m = await f(); S.ecran.pret = false; oublierBiblio(); annoncer(mot || m); history.length > 1 ? history.back() : aller({ vue: "collection" }); };
+      return [admin() && { signe: "appareil", nom: "Changer la couverture", f: () => changerCouverture(plus, page) }, admin() && { signe: "loupe", nom: "Changer l'identification", detail: "Quand Tomarr l'a pris pour un autre", f: () => changerIdentite(plus, page) }, { signe: "corriger", nom: "Corriger la fiche", detail: "Titre, série, auteur, résumé", f: () => corriger(plus, relire) },
         plus.recu && { signe: "croix", nom: "Ce n'est pas le bon livre", detail: "Il ne reviendra pas, un autre est cherché", sur: "Le supprimer et en chercher un autre ?", f: () => partir("", async () => (await api(`livre/${id}/mauvais`, "POST")).cherche ? "Supprimé. Tomarr en cherche un autre, et ne reprendra pas celui-là." : "Supprimé, il ne reviendra pas.") },
         admin() && { signe: "corbeille", nom: "Supprimer ce livre", sur: "Supprimer aussi le fichier, pour de bon ?", f: () => partir(`${nom} supprimé`, () => api("livre/" + id, "DELETE")) }].filter(Boolean);
     }
     if (!plus) return;
-    const texte = h("p", { class: "resume court" }, plus.resume), suite = h("button", { type: "button", class: "lien", hidden: true, onclick: () => { texte.classList.toggle("court"); suite.textContent = texte.classList.contains("court") ? "Lire la suite" : "Réduire"; } }, "Lire la suite");
-    recit.replaceChildren(...(plus.resume ? [texte, suite] : [])); requestAnimationFrame(() => { suite.hidden = texte.scrollHeight <= texte.clientHeight + 4; });
+    const long = !!recit.querySelector(".resume:not(.court)"), texte = h("p", { class: "resume" + (long ? "" : " court") }, plus.resume), suite = h("button", { type: "button", class: "lien", hidden: !long, onclick: () => { texte.classList.toggle("court"); suite.textContent = texte.classList.contains("court") ? "Lire la suite" : "Réduire"; } }, long ? "Réduire" : "Lire la suite");
+    recit.replaceChildren(...(plus.resume ? [texte, suite] : [])); requestAnimationFrame(() => { suite.hidden = !long && texte.scrollHeight <= texte.clientHeight + 4; });
     const infos = [["Éditeur", plus.editeur], ["Parution", plus.date && /^\d{4}-\d\d-\d\d$/.test(plus.date) && !plus.date.endsWith("-01-01") ? dateFr(plus.date) : plus.date?.slice(0, 4)], ["Genres", plus.genres?.slice(0, 6).join(", ")], ["ISBN", plus.isbn], ["Fichier", `${FORMATS[plus.format] || plus.format.toUpperCase()}, ${taille((plus.poids || 0) * 1000)}`], ["Demandé par", !moi().seul && plus.demandeurs?.join(", ")]].filter(i => i[1]), ouvert = recit.querySelector("details")?.open;
     recit.append(...[h("details", { class: "pli", open: !!ouvert }, h("summary", {}, "Détails"), h("dl", { class: "infos" }, infos.map(([a, b]) => [h("dt", {}, a), h("dd", {}, b)]))), (lu || etat.note > 0) && h("div", { class: "ma-note" }, h("span", {}, "Ta note"), note())].filter(Boolean));
     peindreTomes();
@@ -112,7 +128,6 @@ async function vueLivre(e) {
         h("span", { class: "dos" }, y ? image(y.image, num(n)) : h("span", { class: "trou" }, icone(reste.includes(n) ? "plus" : "coche")), y && (e.statut === "lu" ? h("i", { class: "lu" }, icone("coche")) : e.part > 0 && avanceDe(e.part))), h("b", {}, num(n))); };
     bas.replaceChildren(h("div", { class: "bloc-tete" }, h("h2", {}, pluriel(s.livres.length, mot)), dire && h("span", { class: "dit" }, dire), h("button", { type: "button", class: "lien", onclick: () => allerSerie(s) }, "Voir la série")), h("div", { class: "tomes" + (manque.length ? " partiel" : "") + (s.genre === "audio" ? " carres" : "") }, l.slice(debut, fin).map(carte)), ...(court ? [montrerTout(`Montrer les ${pluriel(l.length, mot)}`, () => { tousVus = true; peindreTomes(); })] : []));
   }
-  S.ecran.revenir = null;
 }
 function corriger(d, fini) {
   const c = { titre: champ("Titre", d.titre, { large: true }), serie: champ("Série", d.serie || ""), numero: champ("Tome", d.numero ?? "", { inputmode: "decimal" }), auteurs: champ("Auteurs", d.auteurs.join(", "), { large: true }, "Séparés par des virgules."), editeur: champ("Éditeur", d.editeur), date: champ("Parution", d.date, { placeholder: "2024 ou 2024-05-31" }), isbn: champ("ISBN", d.isbn, { inputmode: "numeric" }), langue: champ("Langue", d.langue, { placeholder: "fr" }), genres: champ("Genres", (d.genres || []).join(", "), { large: true }) };
