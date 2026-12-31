@@ -49,8 +49,21 @@ export function couler(m, l, carte, pas = 48) {
   const g = new IntersectionObserver(x => { if (!m.isConnected && n > pas) return g.disconnect(); if (!x.some(y => y.isIntersecting)) return; g.disconnect(); m.append(...l.slice(n, n + pas).map(carte)); n += pas; if (n < l.length) g.observe(m.lastChild); }, { rootMargin: "1200px 0px" });
   g.observe(m.lastChild); return m;
 }
+/* où l'on en est dans une rangée : le premier livre en vue, et sa place à l'écran. Redessinée, la rangée le remet au même endroit, même si un autre est arrivé avant lui */
+const noms = new WeakMap(), nomDe = y => String(y?.id ?? y?.livre?.id ?? y?.oeuvre?.id ?? y?.nom ?? ""), bord = e => e.getBoundingClientRect().left;
+const repere = p => { const e = p.scrollLeft > 8 && [...p.children].find(c => noms.get(c) && bord(c) - bord(p) > -60); return { x: p.scrollLeft, n: p.children.length, nom: e && noms.get(e), d: e && bord(e) - bord(p) }; };
+function remettre(p, { x, n, nom, d }) {
+  if (x <= 8) return; p.jusqua?.(n); const e = nom && [...p.children].find(c => noms.get(c) === nom);
+  p.scrollTo({ left: e ? p.scrollLeft + bord(e) - bord(p) - d : x, behavior: "instant" });
+}
 /* une longue liste déjà connue : elle se pose par paquets */
 export function derouler(p, l, carte, bout, pas = 24) {
-  p.replaceChildren(...l.slice(0, pas).map(carte), ...(bout ? [bout] : []));
-  sansFin(p, n => { const x = l.slice(n * pas, (n + 1) * pas); return x.length ? x.map(carte) : null; }, bout);
+  const la = repere(p); let n = 0; const paquet = () => { const y = l.slice(n, n + pas).map(z => { const e = carte(z); noms.set(e, nomDe(z)); return e; }); n += y.length; return y.length ? y : null; };
+  p.replaceChildren(...(paquet() || []), ...(bout ? [bout] : [])); sansFin(p, paquet, bout);
+  p.jusqua = k => { while (p.children.length < k) { const y = paquet(); if (!y) break; bout?.parentNode === p ? bout.before(...y) : p.append(...y); } }; remettre(p, la);
+}
+/* une page qui se redessine en entier rend à chaque rangée la place qu'elle avait */
+export function memesRangs(noeud, f) {
+  const titre = p => p.closest("section")?.querySelector("h2")?.textContent, rangs = () => [...noeud.querySelectorAll(".piste")], avant = new Map(rangs().map(p => [titre(p), repere(p)]));
+  f(); for (const p of rangs()) if (avant.has(titre(p))) remettre(p, avant.get(titre(p)));
 }
