@@ -1,26 +1,26 @@
 #!/bin/sh
-# Installe Tomarr, et si tu veux tout ce qui va avec, déjà relié. Une seule commande suffit :
+# Installe Tomarr, seul ou avec Grimmory, qBittorrent et Prowlarr déjà reliés :
 #   curl -fsSL https://raw.githubusercontent.com/sovajri7/tomarr/main/installer.sh | sh
 # Depuis le dossier de Tomarr :
-#   ./installer.sh              pose les questions, puis installe ; relancé plus tard, il redémarre tout avec les mêmes réglages
-#   ./installer.sh tout         Tomarr, Grimmory, qBittorrent et Prowlarr, sans poser de question
+#   ./installer.sh              installation avec questions ; relancé plus tard, redémarre tout avec les mêmes réglages
+#   ./installer.sh tout         Tomarr, Grimmory, qBittorrent et Prowlarr, sans question
 #   ./installer.sh grimmory     Tomarr et Grimmory
 #   ./installer.sh seul         Tomarr seul
-#   ./installer.sh flaresolverr ajoute FlareSolverr, pour les sites protégés par Cloudflare (de même : qbittorrent, prowlarr, module)
-#   ./installer.sh maj          met tout à jour
-#   ./installer.sh sauvegarde   met les réglages et les comptes à l'abri dans le dossier « sauvegardes »
-# On peut le relancer sans risque : il ne remplace jamais un réglage ni un mot de passe déjà choisi.
-# Installs Tomarr, and if you like everything that goes with it, already connected. One command is enough:
+#   ./installer.sh flaresolverr ajoute FlareSolverr (de même : qbittorrent, prowlarr, module)
+#   ./installer.sh maj          mise à jour de toutes les applications
+#   ./installer.sh sauvegarde   copie des réglages et des comptes dans le dossier « sauvegardes »
+# Un réglage ou un mot de passe existant n'est jamais remplacé.
+# Installs Tomarr, alone or with Grimmory, qBittorrent and Prowlarr already connected:
 #   curl -fsSL https://raw.githubusercontent.com/sovajri7/tomarr/main/installer.sh | sh
 # From Tomarr's folder:
-#   ./installer.sh              asks its questions, then installs; run later, it restarts everything with the same settings
-#   ./installer.sh tout         Tomarr, Grimmory, qBittorrent and Prowlarr, without any question
+#   ./installer.sh              installation with questions; run later, restarts everything with the same settings
+#   ./installer.sh tout         Tomarr, Grimmory, qBittorrent and Prowlarr, without questions
 #   ./installer.sh grimmory     Tomarr and Grimmory
 #   ./installer.sh seul         Tomarr alone
-#   ./installer.sh flaresolverr adds FlareSolverr, for sites protected by Cloudflare (likewise: qbittorrent, prowlarr, module)
-#   ./installer.sh maj          updates everything
-#   ./installer.sh sauvegarde   puts settings and accounts in a safe place, in the "sauvegardes" folder
-# You can run it again without risk: it never replaces a setting or a password already chosen.
+#   ./installer.sh flaresolverr adds FlareSolverr (likewise: qbittorrent, prowlarr, module)
+#   ./installer.sh maj          update of every application
+#   ./installer.sh sauvegarde   copy of settings and accounts in the "sauvegardes" folder
+# An existing setting or password is never replaced.
 set -eu
 DEPOT=https://github.com/sovajri7/tomarr
 
@@ -57,64 +57,64 @@ port() {
   p=$(lire "$2"); p=${p:-$3}; voulu=$p
   while ! libre "$p"; do p=$((p + 1)); done
   ecrire "$2" "$p"
-  [ "$p" = "$voulu" ] || dire "$(m "Le port $voulu est déjà pris : $1 utilisera le $p." "Port $voulu is already taken: $1 will use $p.")"
+  [ "$p" = "$voulu" ] || dire "$(m "Port $voulu occupé : $1 utilise le port $p." "Port $voulu in use: $1 uses port $p.")"
 }
 
 # les dossiers d'un Grimmory déjà installé : Tomarr doit voir les mêmes livres et le même dépôt
 reprendre_grimmory() {
   depot=$(montages "$1" | sed -n 's/^\/bookdrop|//p')
-  [ -n "$depot" ] || { dire "$(m "Grimmory ($1) n'a pas de dossier de dépôt « /bookdrop » : ajoute-le à son installation, sinon Tomarr ne pourra rien y ranger." "Grimmory ($1) has no “/bookdrop” folder: add it to its setup, otherwise Tomarr can't file anything there.")"; return 0; }
+  [ -n "$depot" ] || { dire "$(m "Grimmory ($1) ne monte pas de dossier « /bookdrop ». L'ajouter à son installation, sinon Tomarr ne peut rien y ranger." "Grimmory ($1) has no “/bookdrop” folder. Add it to its setup, otherwise Tomarr cannot import anything.")"; return 0; }
   ecrire BOOKDROP "$depot"
   for v in USER_ID:PUID GROUP_ID:PGID; do
     x=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$1" | sed -n "s/^${v%%:*}=\([0-9][0-9]*\)$/\1/p"); [ -z "$x" ] || ecrire "${v##*:}" "$x"
   done
   livres=$(montages "$1" | grep -vE '^/(bookdrop|app(/.*)?|config|data|etc/.*|tmp)\|' || true)
   case "$(printf '%s\n' "$livres" | grep -c '|' || true)" in
-    0) dire "$(m "Je n'ai pas trouvé les livres de Grimmory : indique leur dossier dans .env (LIVRES)." "Grimmory's books were not found: set their folder in .env (LIVRES).")" ;;
+    0) dire "$(m "Dossier des livres de Grimmory introuvable. L'indiquer dans .env (LIVRES)." "Grimmory's books folder not found. Set it in .env (LIVRES).")" ;;
     1) ecrire LIVRES "${livres#*|}" ;;
     *) # plusieurs dossiers : chacun est monté sous le nom que lui donne Grimmory
       ecrire LIVRES ./donnees/livres
-      { dire "# Écrit par installer.sh : les dossiers de livres de ton Grimmory, en lecture seule." "services:" "  tomarr:" "    volumes:"
+      { dire "# Écrit par installer.sh : dossiers de livres de Grimmory, en lecture seule." "services:" "  tomarr:" "    volumes:"
         printf '%s\n' "$livres" | while IFS='|' read -r la source; do mkdir -p "donnees/livres$la"; printf '      - "%s:/bibliotheque%s:ro"\n' "$source" "$la"; done; } > compose.dossiers.yml ;;
   esac
-  dire "$(m "Grimmory est déjà là ($1) : Tomarr reprend ses dossiers." "Grimmory is already here ($1): Tomarr uses its folders.")"
+  dire "$(m "Grimmory détecté ($1) : ses dossiers sont réutilisés." "Grimmory detected ($1): its folders are reused.")"
 }
 reprendre_qbittorrent() {
   l=$(montages "$1" | grep -vE '^/(config|etc/.*|tmp)\|' || true)
   x=$(printf '%s\n' "$l" | grep -iE '^[^|]*(down|torrent|telech|data)' | head -n 1 || true); [ -n "$x" ] || x=$(printf '%s\n' "$l" | head -n 1)
-  [ -n "$x" ] || { dire "$(m "Je n'ai pas trouvé le dossier de qBittorrent : indique-le dans .env (TELECHARGEMENTS)." "qBittorrent's folder was not found: set it in .env (TELECHARGEMENTS).")"; return 0; }
+  [ -n "$x" ] || { dire "$(m "Dossier de qBittorrent introuvable. L'indiquer dans .env (TELECHARGEMENTS)." "qBittorrent folder not found. Set it in .env (TELECHARGEMENTS).")"; return 0; }
   ecrire TELECHARGEMENTS "${x#*|}"; ecrire QBITTORRENT_DOSSIER "${x%%|*}"
-  dire "$(m "qBittorrent est déjà là ($1) : Tomarr reprend son dossier. Il te demandera ses identifiants." "qBittorrent is already here ($1): Tomarr uses its folder. It will ask you for its login.")"
+  dire "$(m "qBittorrent détecté ($1) : son dossier est réutilisé. Ses identifiants sont à saisir dans Tomarr." "qBittorrent detected ($1): its folder is reused. Enter its credentials in Tomarr.")"
 }
 
 # ---------- mettre à jour, sauvegarder ----------
-telecharger() { curl -fsSL "$DEPOT/archive/refs/heads/main.tar.gz" | tar xz --strip-components=1 -C "$1" || stop "$(m "Le téléchargement de Tomarr a échoué. Vérifie ta connexion, puis relance." "Tomarr could not be downloaded. Check your connection, then run this again.")"; }
+telecharger() { curl -fsSL "$DEPOT/archive/refs/heads/main.tar.gz" | tar xz --strip-components=1 -C "$1" || stop "$(m "Échec du téléchargement de Tomarr. Vérifier la connexion, puis relancer." "Tomarr download failed. Check the connection, then run again.")"; }
 maj() {
-  [ -f .env ] || stop "$(m "Tomarr n'est pas encore installé ici : lance ./installer.sh" "Tomarr isn't installed here yet: run ./installer.sh")"
-  if [ -d .git ]; then git pull --ff-only || stop "$(m "Tu as modifié des fichiers de Tomarr : range tes changements (git stash), puis relance." "You changed some of Tomarr's files: put your changes aside (git stash), then run this again.")"; else telecharger .; fi
-  docker compose pull --ignore-buildable || dire "$(m "Certaines applications n'ont pas pu être mises à jour : relance plus tard." "Some applications could not be updated: try again later.")"
-  ! contient "$(lire COMPOSE_FILE)" compose.module.yml || docker compose build --pull -q grimmory || dire "$(m "Le module de Grimmory n'a pas pu être refait : relance plus tard." "The Grimmory module could not be rebuilt: try again later.")"
+  [ -f .env ] || stop "$(m "Tomarr n'est pas installé dans ce dossier. Lancer ./installer.sh" "Tomarr is not installed in this folder. Run ./installer.sh")"
+  if [ -d .git ]; then git pull --ff-only || stop "$(m "Des fichiers de Tomarr ont été modifiés. Mettre les changements de côté (git stash), puis relancer." "Some Tomarr files were modified. Put the changes aside (git stash), then run again.")"; else telecharger .; fi
+  docker compose pull --ignore-buildable || dire "$(m "Mise à jour incomplète : certaines images n'ont pas été téléchargées. Relancer plus tard." "Incomplete update: some images were not downloaded. Try again later.")"
+  ! contient "$(lire COMPOSE_FILE)" compose.module.yml || docker compose build --pull -q grimmory || dire "$(m "Échec de la construction du module Grimmory. Relancer plus tard." "Grimmory module build failed. Try again later.")"
 }
 sauvegarder() {
-  [ -f .env ] || stop "$(m "Tomarr n'est pas encore installé ici : lance ./installer.sh" "Tomarr isn't installed here yet: run ./installer.sh")"
+  [ -f .env ] || stop "$(m "Tomarr n'est pas installé dans ce dossier. Lancer ./installer.sh" "Tomarr is not installed in this folder. Run ./installer.sh")"
   umask 077; mkdir -p sauvegardes; f="sauvegardes/tomarr-$(date +%Y-%m-%d-%Hh%M).tgz"
   liste=".env"; for x in compose.dossiers.yml donnees/tomarr donnees/grimmory donnees/mariadb donnees/qbittorrent donnees/prowlarr; do [ ! -e "$x" ] || liste="$liste $x"; done
-  dire "$(m "Tout s'arrête le temps de la copie…" "Everything stops during the copy…")"
+  dire "$(m "Applications arrêtées pendant la copie…" "Applications stopped during the copy…")"
   trap 'docker compose start >/dev/null 2>&1' EXIT
   docker compose stop >/dev/null 2>&1
   # shellcheck disable=SC2086
-  tar czf "$f" $liste || { rm -f "$f"; stop "$(m "La copie a échoué. Relance avec sudo si certains fichiers ne t'appartiennent pas." "The copy failed. Run this again with sudo if some files are not yours.")"; }
-  dire "$(m "Sauvegarde faite : $(pwd)/$f" "Backup done: $(pwd)/$f")" "$(m "Elle contient tes mots de passe : garde-la pour toi. Tes livres n'y sont pas." "It contains your passwords: keep it to yourself. Your books are not in it.")"
+  tar czf "$f" $liste || { rm -f "$f"; stop "$(m "Échec de la copie. Relancer avec sudo si certains fichiers appartiennent à un autre utilisateur." "Copy failed. Run again with sudo if some files belong to another user.")"; }
+  dire "$(m "Sauvegarde créée : $(pwd)/$f" "Backup created: $(pwd)/$f")" "$(m "Elle contient des mots de passe. Les livres n'y sont pas." "It contains passwords. The books are not included.")"
 }
 
 # ---------- l'installation ----------
 verifier_docker() {
   if ! command -v docker >/dev/null 2>&1; then
-    dire "$(m "Tomarr a besoin de Docker, qui n'est pas installé sur cette machine." "Tomarr needs Docker, which is not installed on this machine.")"
-    if [ "$(id -u)" = 0 ] && [ "$(uname -s)" = Linux ] && clavier && oui "$(demander "$(m "L'installer maintenant avec le script officiel de Docker ? (o/n)" "Install it now with Docker's official script? (y/n)")" n)"; then curl -fsSL https://get.docker.com | sh; else stop "$(m "Installe-le, puis relance : https://docs.docker.com/get-docker/" "Install it, then run this again: https://docs.docker.com/get-docker/")"; fi
+    dire "$(m "Docker n'est pas installé sur cette machine." "Docker is not installed on this machine.")"
+    if [ "$(id -u)" = 0 ] && [ "$(uname -s)" = Linux ] && clavier && oui "$(demander "$(m "Installer Docker avec son script officiel ? (o/n)" "Install Docker with its official script? (y/n)")" n)"; then curl -fsSL https://get.docker.com | sh; else stop "$(m "Installer Docker, puis relancer : https://docs.docker.com/get-docker/" "Install Docker, then run again: https://docs.docker.com/get-docker/")"; fi
   fi
-  docker compose version >/dev/null 2>&1 || stop "$(m "Il manque Docker Compose : https://docs.docker.com/compose/install/" "Docker Compose is missing: https://docs.docker.com/compose/install/")"
-  docker info >/dev/null 2>&1 || stop "$(m "Docker ne répond pas. S'il est bien démarré, relance avec sudo." "Docker isn't responding. If it is running, try again with sudo.")"
+  docker compose version >/dev/null 2>&1 || stop "$(m "Docker Compose est absent : https://docs.docker.com/compose/install/" "Docker Compose is missing: https://docs.docker.com/compose/install/")"
+  docker info >/dev/null 2>&1 || stop "$(m "Docker ne répond pas. S'il est démarré, relancer avec sudo." "Docker is not responding. If it is running, run again with sudo.")"
 }
 
 principal() {
@@ -124,7 +124,7 @@ principal() {
   if [ ! -f "$dossier/installer.sh" ] || [ ! -f "$dossier/tomarr/installation.py" ]; then
     dossier=${TOMARR_DOSSIER:-tomarr}
     if [ ! -f "$dossier/tomarr/installation.py" ]; then
-      [ ! -e "$dossier" ] || [ -z "$(ls -A "$dossier")" ] || stop "$(m "Le dossier « $dossier » existe déjà et n'est pas celui de Tomarr. Place-toi ailleurs, puis relance." "The folder “$dossier” already exists and isn't Tomarr's. Go somewhere else, then run this again.")"
+      [ ! -e "$dossier" ] || [ -z "$(ls -A "$dossier")" ] || stop "$(m "Le dossier « $dossier » existe déjà et n'est pas celui de Tomarr. Relancer depuis un autre dossier." "The folder “$dossier” already exists and is not Tomarr's. Run again from another folder.")"
       dire "$(m "Téléchargement de Tomarr dans « $dossier »…" "Downloading Tomarr into “$dossier”…")"; mkdir -p "$dossier"; telecharger "$dossier"
     fi
     cd "$dossier"; if clavier; then exec sh ./installer.sh "$@" < /dev/tty; else exec sh ./installer.sh "$@"; fi
@@ -142,7 +142,7 @@ principal() {
       seul) veut="$veut:seul" ;;
       module) veut="$veut:grimmory:module" ;;
       grimmory | qbittorrent | prowlarr | flaresolverr) veut="$veut:$a" ;;
-      *) stop "$(m "Je ne connais pas « $a ». Au choix : tout, grimmory, seul, qbittorrent, prowlarr, flaresolverr, module, maj, sauvegarde." "“$a” is unknown. Choose from: tout (everything), grimmory, seul (Tomarr alone), qbittorrent, prowlarr, flaresolverr, module, maj (update), sauvegarde (backup).")" ;;
+      *) stop "$(m "Option inconnue : « $a ». Options : tout, grimmory, seul, qbittorrent, prowlarr, flaresolverr, module, maj, sauvegarde." "Unknown option: “$a”. Options: tout (everything), grimmory, seul (Tomarr alone), qbittorrent, prowlarr, flaresolverr, module, maj (update), sauvegarde (backup).")" ;;
     esac
   done
 
@@ -151,8 +151,8 @@ principal() {
   if [ ! -f .env ]; then
     premiere=oui
     if [ -z "$veut" ]; then
-      ! clavier || dire "" "$(m "Que veux-tu installer ?" "What do you want to install?")" "$(m "  1  Tout, déjà relié : Tomarr, Grimmory pour lire et ranger, qBittorrent et Prowlarr pour télécharger" "  1  Everything, already connected: Tomarr, Grimmory for the library, qBittorrent and Prowlarr to download")" "$(m "  2  Tomarr et Grimmory" "  2  Tomarr and Grimmory")" "$(m "  3  Tomarr seul" "  3  Tomarr alone")" "$(m "Ce qui tourne déjà sur cette machine est repris, pas réinstallé." "What already runs on this machine is reused, not installed again.")" ""
-      case "$(demander "$(m "Ton choix" "Your choice")" 1)" in 1) veut=:grimmory:qbittorrent:prowlarr ;; 2) veut=:grimmory ;; 3) veut=:seul ;; *) stop "$(m "Réponds 1, 2 ou 3." "Answer 1, 2 or 3.")" ;; esac
+      ! clavier || dire "" "$(m "Applications à installer :" "Applications to install:")" "$(m "  1  Tomarr, Grimmory, qBittorrent et Prowlarr" "  1  Tomarr, Grimmory, qBittorrent and Prowlarr")" "$(m "  2  Tomarr et Grimmory" "  2  Tomarr and Grimmory")" "$(m "  3  Tomarr seul" "  3  Tomarr alone")" "$(m "Les applications déjà présentes sur cette machine sont réutilisées." "Applications already present on this machine are reused.")" ""
+      case "$(demander "$(m "Choix" "Choice")" 1)" in 1) veut=:grimmory:qbittorrent:prowlarr ;; 2) veut=:grimmory ;; 3) veut=:seul ;; *) stop "$(m "Réponse attendue : 1, 2 ou 3." "Expected answer: 1, 2 or 3.")" ;; esac
     fi
     cp .env.example .env
     moi=$(id -u); groupe=$(id -g)
@@ -166,9 +166,9 @@ principal() {
     g=$(trouver 'grimmory|booklore'); q=$(trouver 'qbittorrent'); i=$(trouver 'prowlarr|jackett')
     if [ -n "$g" ]; then reprendre_grimmory "$g"; veut=$(printf '%s' "$veut" | sed 's/:grimmory//g; s/:module//g'); fi
     if [ -n "$q" ]; then reprendre_qbittorrent "$q"; veut=$(printf '%s' "$veut" | sed 's/:qbittorrent//g'); fi
-    if [ -n "$i" ] && contient "$veut" prowlarr; then dire "$(m "$i est déjà là : tu le relieras dans Tomarr avec sa clé API." "$i is already here: you will connect it in Tomarr with its API key.")"; veut=$(printf '%s' "$veut" | sed 's/:prowlarr//g'); fi
+    if [ -n "$i" ] && contient "$veut" prowlarr; then dire "$(m "$i détecté : à relier dans Tomarr avec sa clé API." "$i detected: connect it in Tomarr with its API key.")"; veut=$(printf '%s' "$veut" | sed 's/:prowlarr//g'); fi
     if [ -z "$g" ] && clavier; then
-      l=$(demander "$(m "Dans quel dossier garder tes livres ?" "Which folder should hold your books?")" "$(lire LIVRES)"); case "$l" in "~"*) l="$HOME${l#"~"}" ;; esac
+      l=$(demander "$(m "Dossier des livres" "Books folder")" "$(lire LIVRES)"); case "$l" in "~"*) l="$HOME${l#"~"}" ;; esac
       case "$l" in /* | ./*) ;; *) l="./$l" ;; esac; ecrire LIVRES "$l"
     fi
   fi
@@ -206,20 +206,20 @@ principal() {
     for g in "$@"; do creer "$livres/$g"; done
   fi
 
-  dire "" "$(m "Préparation, quelques minutes la première fois…" "Preparing, a few minutes the first time…")"
+  dire "" "$(m "Téléchargement et démarrage, quelques minutes la première fois…" "Downloading and starting, a few minutes the first time…")"
   # l'image toute prête, sinon une construction sur place, sinon celle qui est déjà là
-  docker compose pull -q tomarr 2>/dev/null || docker compose build -q tomarr || docker image inspect ghcr.io/sovajri7/tomarr:latest >/dev/null 2>&1 || stop "$(m "Tomarr n'a pas pu être préparé. Vérifie ta connexion, puis relance." "Tomarr could not be prepared. Check your connection, then run this again.")"
+  docker compose pull -q tomarr 2>/dev/null || docker compose build -q tomarr || docker image inspect ghcr.io/sovajri7/tomarr:latest >/dev/null 2>&1 || stop "$(m "Image de Tomarr indisponible. Vérifier la connexion, puis relancer." "Tomarr image unavailable. Check the connection, then run again.")"
   if a qbittorrent && [ ! -f donnees/qbittorrent/qBittorrent/qBittorrent.conf ]; then
-    QBITTORRENT_MDP=$(lire QBITTORRENT_MDP) docker compose run --rm --no-deps -T -e QBITTORRENT_MDP -e TOMARR_LANGUE -v "$(pwd)/donnees/qbittorrent:/qbit" tomarr python -m tomarr.installation qbittorrent /qbit || stop "$(m "La configuration de qBittorrent n'a pas pu être écrite." "qBittorrent's settings could not be written.")"
+    QBITTORRENT_MDP=$(lire QBITTORRENT_MDP) docker compose run --rm --no-deps -T -e QBITTORRENT_MDP -e TOMARR_LANGUE -v "$(pwd)/donnees/qbittorrent:/qbit" tomarr python -m tomarr.installation qbittorrent /qbit || stop "$(m "Échec de l'écriture de la configuration de qBittorrent." "qBittorrent configuration could not be written.")"
   fi
   # une grosse image mal arrivée se reprend là où elle en était
-  k=1; until docker compose up -d --remove-orphans; do k=$((k + 1)); [ $k -le 3 ] || stop "$(m "Docker n'a pas pu tout démarrer : le message ci-dessus dit pourquoi. Corrige, puis relance ./installer.sh" "Docker could not start everything: the message above says why. Fix it, then run ./installer.sh again")"; dire "$(m "Nouvel essai…" "Trying again…")"; sleep 3; done
-  k=0; until [ "$(docker inspect -f '{{.State.Health.Status}}' tomarr 2>/dev/null)" = healthy ]; do k=$((k + 1)); [ $k -lt 45 ] || stop "$(m "Tomarr ne démarre pas. Son journal dit pourquoi : docker logs tomarr" "Tomarr isn't starting. Its log says why: docker logs tomarr")"; sleep 2; done
+  k=1; until docker compose up -d --remove-orphans; do k=$((k + 1)); [ $k -le 3 ] || stop "$(m "Échec du démarrage, voir le message ci-dessus. Corriger, puis relancer ./installer.sh" "Start failed, see the message above. Fix it, then run ./installer.sh again")"; dire "$(m "Nouvel essai…" "Trying again…")"; sleep 3; done
+  k=0; until [ "$(docker inspect -f '{{.State.Health.Status}}' tomarr 2>/dev/null)" = healthy ]; do k=$((k + 1)); [ $k -lt 45 ] || stop "$(m "Tomarr ne démarre pas. Journal : docker logs tomarr" "Tomarr is not starting. Log: docker logs tomarr")"; sleep 2; done
 
-  dire "" "$(m "C'est prêt. Ouvre Tomarr : http://$hote:$(lire TOMARR_PORT)" "It's ready. Open Tomarr: http://$hote:$(lire TOMARR_PORT)")"
-  [ -z "$premiere" ] || dire "$(m "Fais-le tout de suite et choisis ton mot de passe : la première personne qui l'ouvre en devient propriétaire." "Do it right away and choose your password: the first person to open it becomes its owner.")" "$(m "Il te guide ensuite pour la suite, étape par étape." "It then guides you, step by step.")"
+  dire "" "$(m "Installation terminée. Tomarr : http://$hote:$(lire TOMARR_PORT)" "Installation complete. Tomarr: http://$hote:$(lire TOMARR_PORT)")"
+  [ -z "$premiere" ] || dire "$(m "Créer le compte administrateur dès maintenant : c'est le premier compte créé." "Create the administrator account now: it is the first account created.")" "$(m "Un assistant guide ensuite la configuration." "An assistant then guides the configuration.")"
   if a grimmory || a qbittorrent || a prowlarr; then
-    dire "" "$(m "Le reste marche avec, sans que tu aies à l'ouvrir :" "The rest works with it, you don't have to open it:")"
+    dire "" "$(m "Autres applications :" "Other applications:")"
     ! a grimmory || dire "  Grimmory     http://$hote:$(lire GRIMMORY_PORT)"
     ! a qbittorrent || dire "$(m "  qBittorrent  http://$hote:$(lire QBITTORRENT_PORT)   utilisateur admin, mot de passe dans .env (QBITTORRENT_MDP)" "  qBittorrent  http://$hote:$(lire QBITTORRENT_PORT)   user admin, password in .env (QBITTORRENT_MDP)")"
     ! a prowlarr || dire "  Prowlarr     http://$hote:$(lire PROWLARR_PORT)"
