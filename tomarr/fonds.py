@@ -2,13 +2,14 @@
 C'est lui qui permet de feuilleter un rayon sans jamais en voir le bout, et de chercher un conseil parmi des milliers de vrais livres."""
 import collections
 import json
+import logging
 import math
 import re
 import threading
 import time
 
 from . import adultes, base
-from .texte import RE_AILLEURS, VEDETTES, cle_serie, debut, mots, nommes, norm, ordonner
+from .texte import RE_AILLEURS, VEDETTES, cle_serie, debut, mots, nommes, norm, ordonner, sans_cris, sans_habit, sans_reclame
 
 PAR = 40
 # En plus des éditeurs du calendrier, relus tous les deux jours : ceux-là le sont toutes les trois semaines, pour la profondeur des rayons.
@@ -25,6 +26,7 @@ delcourt comics;hi comics;bliss comics;akileos;urban indies;panini marvel deluxe
 # La BD n'a qu'un seul rayon chez Apple : c'est le résumé qui dit de quoi elle parle.
 THEMES = {k: re.compile(v, re.I) for k, v in {
     "aventure": r"aventur|exp[ée]dition|p[ée]riple|pirate|tr[ée]sor|corsaire|explorat|jungle", "sf": r"science[- ]?fiction|futuriste|\bplan[èe]te|vaisseau|spatial|robot|galax|extraterrestre|apocalyp|andro[iï]de|cyber|colonie humaine|dystopi",
+    "heros": r"super-?\s?h[ée]ros|\bmarvel\b|\bavengers\b|\bx-?men\b|\bbatman\b|\bsuperman\b|spider-?man|justice league|\bgotham\b|wonder woman|\bdeadpool\b|wolverine|\bvenom\b|daredevil|dc comics|captain america|iron man|\bthor\b|\bhulk\b|green lantern|teen titans",
     "policier": r"\bpolici|enqu[êe]t|meurtr|assassin|d[ée]tective|commissaire|inspecteur|\bpolar\b|gangster|tueurs?\b|mafia|braquage", "histoire": r"moyen.?[âa]ge|m[ée]di[ée]val|napol[ée]on|r[ée]volution fran|\b(?:xv|xvi|xvii|xviii|xix)e? si[èe]cle|\b1[0-8]\d\d\b|renaissance|croisade|roi de france|la reine|empereur",
     "humour": r"\bgags?\b|humour|hilar|\bdr[ôo]les?\b|loufoque|absurde|d[ée]sopilant|\brires?\b", "jeunesse": r"d[èe]s (?:\d|six|sept|huit|neuf|dix) ans|jeunes lecteurs|cour de r[ée]cr[ée]|coll[ée]gien|[ée]coli[èe]r|\bcopains\b|les enfants",
     "western": r"western|far.?west|cow.?boy|sh[ée]rif|apache|comanche|sioux|hors-la-loi|guerre de s[ée]cession", "fantasy": r"\bfantasy\b|dragon|\belfes?\b|sorci[èe]r|magicien|\bmagie\b|\borcs?\b|\bnains?\b|troll", "espionnage": r"espion|services? secrets?|\bcia\b|\bkgb\b|complot|agent secret|conspiration|\bdgse\b",
@@ -33,6 +35,7 @@ THEMES = {k: re.compile(v, re.I) for k, v in {
     "vie": r"autobiograph|r[ée]cit intime|son enfance|souvenirs|maladie|deuil|t[ée]moigne|famille", "romans": r"adapt(?:ation|[ée]e?)\b.{0,60}\b(?:roman|chef|livre|[œo]uvre)|d'apr[èe]s (?:le roman|l'[œo]uvre)|roman (?:culte|[ée]ponyme)", "amour": r"amoureu|histoire d'amour|passion amoureuse|\bcouple\b|coup de foudre|romance"}.items()}
 RE_NON = re.compile(r"\b(?:extraits?|gratuit|coloriages?|cahier de vacances|agenda|coffret|pack|bundle|fiches? de lecture|annales|corrig[ée]s|chapitre \d+)\b|histoire de la (?:bande dessin|bd)|\bbac\b|\b(?:cap|bts|dcg|dscg|but) \d?", re.I)
 
+journal = logging.getLogger("tomarr")
 _index = {"cle": None, "par": {}, "l": []}
 _verrou = threading.Lock()
 
@@ -42,13 +45,69 @@ def retenir(l):
     n = 0
     with base.ensemble():
         for o in l:
-            if o["source"] != "Apple Books" or not o.get("rayon") or o.get("gratuit") or o["langue"] != "fr" or not o["image"] or RE_NON.search(o["titre"]) or not (re.search(r"/97[89]\d{10}", o["image"]) or o["avis"] >= 10):
+            if o["source"] != "Apple Books" or not o.get("rayon") or o.get("gratuit") or o.get("copie") or o["langue"] != "fr" or not o["image"] or RE_NON.search(o["titre"]) or not (re.search(r"/97[89]\d{10}", o["image"]) or o["avis"] >= 10):
                 continue
-            themes = " ".join(k for k, m in THEMES.items() if m.search(f"{o['titre']} {o['resume']}")) if o["genre"] == "bd" else ""
+            themes = _themes(o)
             base.executer("INSERT INTO fonds VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET texte=excluded.texte, avis=excluded.avis, date=excluded.date, oeuvre=excluded.oeuvre, themes=excluded.themes, rayon=excluded.rayon, genre=excluded.genre, vu=excluded.vu",
                           o["id"], o["genre"], str(o["rayon"]), cle_serie(o["serie"] or o["titre"]), o["numero"], o["avis"], o["date"] or "", themes, json.dumps({**o, "resume": debut(o["resume"], 500)}, ensure_ascii=False), time.time(), _texte(o))
             n += 1
     return n
+
+
+def _themes(o):
+    return " ".join(k for k, m in THEMES.items() if m.search(f"{o['titre']} {o['serie'] or ''} {o['resume']}")) if o["genre"] in ("bd", "comic") else ""
+
+
+# « Profil - Zola : Germinal », « Phèdre (Analyse de l'œuvre) » : cela se cherche pour l'école, cela ne se découvre pas
+RE_FICHE = re.compile(r"\bfiches? (?:de lecture|philosophe|r[ée]visions?)|\banalyses? (?:compl[èe]te )?(?:de l['’]|d['’])(?:œ|oe)uvres?|\bprofil (?:d['’]une (?:œ|oe)uvre|[-–:])|\bbac (?:fran[cç]ais|philo|\d{4})|\bquestionnaire de lecture|\b[ée]dition prescrite", re.I)
+RE_FICHISTE = re.compile(r"petit ?litteraire|bright ?summaries|\bame de l oeuvre|\bpaideia\b|encyclopaedia universalis|sparknotes|cliffsnotes")
+
+
+def fiche(o):
+    return o["genre"] == "livre" and bool(RE_FICHE.search(o["titre"]) or any(RE_FICHISTE.search(norm(a)) for a in o["auteurs"]))
+
+
+def edite(o):
+    """Publié par une maison d'édition, ni recopié, ni fiche de lecture."""
+    return not o.get("copie") and not fiche(o)
+
+
+async def purger():
+    """Une seule fois : dit de quoi parlent les comics déjà là, remet en minuscules les titres qui crient, et retire les textes recopiés entrés avant que l'on sache les reconnaître. Leur prix n'était pas gardé, on le redemande à Apple par paquets."""
+    from . import sources
+    if base.lire("fonds purgé"):
+        return
+    with base.ensemble():
+        for x in base.sql("SELECT id, oeuvre FROM fonds WHERE genre='comic'"):
+            base.executer("UPDATE fonds SET themes=? WHERE id=?", _themes(json.loads(x["oeuvre"])), x["id"])
+        for x in base.sql("SELECT id, oeuvre FROM fonds"):
+            o = json.loads(x["oeuvre"])
+            k = {c: calme for c in ("titre", "serie") if (calme := sans_cris(o.get(c))) != o.get(c)}
+            if k:
+                base.executer("UPDATE fonds SET oeuvre=? WHERE id=?", json.dumps({**o, **k}, ensure_ascii=False), x["id"])
+    l = [x["id"].split(":")[-1] for x in base.sql("SELECT id, oeuvre FROM fonds WHERE genre='livre'") if not sources.RE_ISBN_IMAGE.search(json.loads(x["oeuvre"])["image"] or "")]
+    for k in range(0, len(l), 150):
+        await sources.calme()
+        j = await sources._demander("https://itunes.apple.com/lookup", params={"id": ",".join(l[k:k + 150]), **sources.ici()})
+        with base.ensemble():
+            for r in j["results"]:
+                if r.get("trackId") and sources._recopie(r.get("price"), r.get("artworkUrl100")):
+                    base.executer("DELETE FROM fonds WHERE id=?", f"apple:{r['trackId']}")
+    base.ecrire("fonds purgé", True)
+
+
+def nettoyer():
+    """Une seule fois : ôte le « (e-book) » des titres entrés avant que l'on sache l'enlever."""
+    if base.lire("fonds nettoyé"):
+        return
+    with base.ensemble():
+        for x in base.sql("SELECT id, oeuvre FROM fonds WHERE oeuvre LIKE '%book%'"):
+            o = json.loads(x["oeuvre"])
+            k = {c: net for c in ("titre", "serie") if o.get(c) and (net := sans_reclame(o[c])) != o[c]}
+            if k:
+                o.update(k)
+                base.executer("UPDATE fonds SET cle=?, texte=?, oeuvre=? WHERE id=?", cle_serie(o["serie"] or o["titre"]), _texte(o), json.dumps(o, ensure_ascii=False), x["id"])
+    base.ecrire("fonds nettoyé", True)
 
 
 def _texte(o):
@@ -115,13 +174,14 @@ def proches(o, rayons, n=60, large=1800):
     """Des mêmes rayons, ou des mêmes thèmes pour une BD : d'abord ce dont le résumé parle de la même chose et ce qui a été beaucoup lu. Un titre par auteur, deux au plus."""
     texte = lambda x: {m for m in norm(f"{x['titre']} {x['resume']}").split() if len(m) > 4}
     themes, rares = set(), {}
-    if o["genre"] == "bd":
-        tomes = [x["themes"].split() for x in base.sql("SELECT themes FROM fonds WHERE genre='bd' AND cle=?", cle_serie(o["serie"] or o["titre"]))]
-        themes = _dominants(tomes) or {k for k, m in THEMES.items() if m.search(f"{o['titre']} {o['resume']}")}
-        vus = collections.Counter(k for x in _lignes() if x[0] == "bd" for k in x[2])
+    dessin = o["genre"] in ("bd", "comic")
+    if dessin:
+        tomes = [x["themes"].split() for x in base.sql("SELECT themes FROM fonds WHERE genre=? AND cle=?", o["genre"], cle_serie(o["serie"] or o["titre"]))]
+        themes = _dominants(tomes) or set(_themes(o).split())
+        vus = collections.Counter(k for x in _lignes() if x[0] == o["genre"] for k in x[2])
         rares = {k: math.log(1 + sum(vus.values()) / v) for k, v in vus.items()}  # « western » en dit plus long que « famille »
     norme = lambda s: math.sqrt(sum(rares.get(k, 1) ** 2 for k in s)) or 1
-    l = [x for x in _lignes() if x[0] == o["genre"] and (o["genre"] == "comic" or (not themes or themes & x[2] if o["genre"] == "bd" else x[1] in rayons))][:large]
+    l = [x for x in _lignes() if x[0] == o["genre"] and ((not themes or themes & x[2]) and ("heros" in themes) == ("heros" in x[2]) if dessin else x[1] in rayons)][:large]
     par_id, lot = {x[5]: x for x in l}, prendre(l)
     sacs, siens, freq = [texte(x) for x in lot], texte(o), collections.Counter()
     for s in sacs:
@@ -131,7 +191,7 @@ def proches(o, rayons, n=60, large=1800):
     for k, (x, s) in enumerate(zip(lot, sacs)):
         x0 = par_id[x["id"].removeprefix("serie:")]
         memes = 4 * sum(rares.get(k, 1) ** 2 for k in themes & x0[2]) / norme(themes) / norme(x0[2]) if themes else 0
-        notes.append((min(3, sum(poids[m] for m in s if m in poids) / math.sqrt(len(s) + 20)) + memes + 1.6 * (rayons or {}).get(x0[1], 0) + 0.7 * math.log10(x0[3] + 1), k))
+        notes.append((min(3, sum(poids[m] for m in s if m in poids) / math.sqrt(len(s) + 20)) + memes + 1.6 * (rayons or {}).get(x0[1], 0) + (1.1 if dessin else 0.7) * math.log10(x0[3] + 1), k))
     r, par, eux = [], collections.Counter(), {norm(a) for a in o["auteurs"]}
     for _, k in sorted(notes, reverse=True):
         qui = {norm(a) for a in lot[k]["auteurs"]}
@@ -145,33 +205,55 @@ def proches(o, rayons, n=60, large=1800):
 
 def _dominants(l):
     """Les thèmes d'une série : un seul tome où passe un dragon n'en fait pas de la fantasy."""
+    if len(l) == 1:
+        return set(l[0])
     n = collections.Counter(k for x in l for k in set(x))
     return {k for k, v in n.items() if v >= len(l) / 3}
 
 
 def _lignes():
-    """Un livre par ligne, une série aussi : (genre, rayon, thèmes, avis de lecteurs, date, id, est une série)."""
-    def vieux():
-        return _index["cle"] is None or _index["cle"][0] != base.version("fonds") and time.time() - _index["cle"][1] > 60
-    # Un seul le relit à la fois ; en attendant, les autres se servent de celui d'avant. À huit ensemble, ils mettaient une demi-minute au lieu d'une demi-seconde.
-    if not vieux() or not _verrou.acquire(blocking=_index["cle"] is None):
-        return _index["l"]
+    """Un livre par ligne, une série aussi : (genre, rayon, thèmes, notoriété, date, id, est une série). La notoriété : les avis des lecteurs, et pour une BD le nombre d'albums, car une série ratée s'arrête au deuxième.
+    Le fonds grossit sans arrêt, et le relire prend une seconde : cela se fait à côté, et l'on se sert de l'ancien en attendant. Seul le tout premier passage attend."""
+    vieux = lambda: _index["cle"] is None or _index["cle"][0] != base.version("fonds")
+    if vieux() and (_index["cle"] is None or not _index["l"]):  # rien à montrer encore
+        with _verrou:
+            if vieux():
+                _relire()
+    elif vieux() and time.time() > _index["cle"][1] and _verrou.acquire(blocking=False):
+        threading.Thread(target=_relire_a_cote, daemon=True, name="fonds").start()
+    return _index["l"]
+
+
+def _relire_a_cote():
     try:
-        if not vieux():
-            return _index["l"]
-        v, groupes = base.version("fonds"), {}
-        # tout d'un bloc : ligne par ligne, chaque lecture rendait la main aux autres et attendait son tour, 36 000 fois
-        for l in json.loads(base.sql("SELECT json_group_array(json_object('id', id, 'genre', genre, 'rayon', rayon, 'cle', cle, 'numero', numero, 'avis', avis, 'date', date, 'themes', themes)) l FROM fonds WHERE date<=? AND genre<>'audio'", time.strftime("%Y-%m-%d"))[0]["l"]):
-            groupes.setdefault((l["genre"], l["cle"]), []).append(l)
-        r = []
-        for (genre, _), lot in groupes.items():
-            tete = min(lot, key=lambda l: (l["numero"] is None, l["numero"] or 0))
-            r.append((genre, tete["rayon"], _dominants([l["themes"].split() for l in lot]), max(l["avis"] for l in lot), max(l["date"] for l in lot), tete["id"], tete["numero"] is not None))
-        r.sort(key=lambda x: (x[3], x[4]), reverse=True)  # les plus lus d'abord, puis les plus récents
-        _index.update(cle=(v, time.time()), l=r, par={})
-        return r
+        _relire()
+    except Exception:
+        journal.exception("relecture du fonds")
+        _index["cle"] = (_index["cle"][0], time.time() + 60)
     finally:
         _verrou.release()
+
+
+def _relire():
+    """Remplace l'index par ce que dit la base maintenant."""
+    t0, v, groupes = time.monotonic(), base.version("fonds"), {}
+    # tout d'un bloc : ligne par ligne, chaque lecture rendait la main aux autres et attendait son tour, 36 000 fois
+    for l in json.loads(base.sql("SELECT json_group_array(json_object('id', id, 'genre', genre, 'rayon', rayon, 'cle', cle, 'numero', numero, 'avis', avis, 'date', date, 'themes', themes)) l FROM fonds WHERE date<=? AND genre<>'audio'", time.strftime("%Y-%m-%d"))[0]["l"]):
+        groupes.setdefault((l["genre"], l["cle"]), []).append(l)
+    r = []
+    for (genre, cle), lot in groupes.items():
+        if (nu := sans_habit(cle)) != cle and (genre, nu) in groupes and (genre != "livre" or "integrale" not in cle):
+            continue  # l'intégrale d'une série, l'édition abrégée d'un livre que la liste montre déjà
+        tete = min(lot, key=lambda l: (l["numero"] is None, l["numero"] or 0))
+        r.append((genre, tete["rayon"], _dominants([l["themes"].split() for l in lot]), max(l["avis"] for l in lot) + (4 * len({l["numero"] for l in lot} - {None}) if genre in ("bd", "comic") else 0), max(l["date"] for l in lot), tete["id"], tete["numero"] is not None))
+    r.sort(key=lambda x: (x[3], x[4]), reverse=True)  # les plus lus d'abord, puis les plus récents
+    _index.update(l=r, par={}, cle=(v, time.time() + max(60, 400 * (time.monotonic() - t0))))  # plus c'est long, moins c'est souvent
+
+
+def chauffer():
+    """Au démarrage, avant la première visite."""
+    vedettes()
+    _lignes()
 
 
 def nombre():
@@ -180,11 +262,12 @@ def nombre():
 
 def feuilleter(genre="livre", rayons=None, theme=None, page=1, par=PAR):
     """Une page du fonds : (œuvres, y en a-t-il d'autres)."""
-    l = _lignes()
+    _lignes()
+    par_, l = _index["par"], _index["l"]  # dans cet ordre : une relecture entre les deux ne laisse pas l'ancienne liste dans le nouvel index
     cle = (genre, tuple(sorted(rayons)) if rayons else None, theme)
-    if cle not in _index["par"]:
-        _index["par"][cle] = [x for x in l if x[0] == genre and (not rayons or x[1] in rayons) and (not theme or theme in x[2])]
-    l = _index["par"][cle]
+    if cle not in par_:
+        par_[cle] = [x for x in l if x[0] == genre and (not rayons or x[1] in rayons) and (not theme or theme in x[2])]
+    l = par_[cle]
     return prendre(l[(page - 1) * par:page * par]), len(l) > page * par
 
 
