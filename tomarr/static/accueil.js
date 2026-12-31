@@ -1,5 +1,5 @@
 import { LOC } from "./langue.js";
-import { S, GENRES, lue, moi, modere, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, image, teinteDe, tirages, versGenre, oublierEcrans, partout, fixe, fichier, pluriel, enVue } from "./outils.js";
+import { S, GENRES, lue, moi, modere, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, image, teinteDe, tirages, versGenre, oublierEcrans, partout, fixe, pluriel, enVue } from "./outils.js";
 import { choixGenre, piste, sansFin, derouler } from "./etal.js";
 import { lireEnvies, voirListe } from "./envies.js";
 import { jourDe, nomSortie, ouvrirSortie, dansCombien } from "./calendrier.js";
@@ -222,7 +222,7 @@ function appels(place) {
 /* ---------- tout en bas : le logo, ce qu'il y a ici, GitHub et Ko-fi ---------- */
 function fin() {
   const site = (signe, nom, url) => h("a", { class: signe, href: url, target: "_blank", rel: "noopener noreferrer", title: nom, "aria-label": nom }, icone(signe)), chiffres = h("p", {});
-  const e = h("footer", { class: "fin-accueil" }, h("div", { class: "livre-ouvert", "aria-hidden": "true" }, h("img", { src: fichier("logo.svg"), alt: "" })), chiffres,
+  const e = h("footer", { class: "fin-accueil" }, h("div", { class: "livre-ouvert", "aria-hidden": "true" }, icone("tomarr")), chiffres,
     S.etat.soutien !== false && h("div", { class: "sites-tomarr" }, site("github", "Tomarr sur GitHub", "https://github.com/sovajri7/tomarr"), site("kofi", "Un café sur Ko-fi", "https://ko-fi.com/sovajri")));
   enVue(e, () => lireCollection().then(b => { chiffres.textContent = [pluriel(b.livres.length, "livre"), b.series.length && pluriel(b.series.length, "série")].filter(Boolean).join(" et "); }).catch(() => {}));
   return e;
