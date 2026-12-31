@@ -1,10 +1,14 @@
 """Base SQLite : réglages, sessions, cache et téléchargements."""
+import hashlib
+import hmac
 import json
 import os
 import re
+import secrets
 import sqlite3
 import threading
 import time
+import zlib
 from pathlib import Path
 
 from .texte import FORMATS, RE_FACTICE
@@ -52,6 +56,7 @@ COLONNES = {
     "auteurs": {"par": "TEXT NOT NULL DEFAULT '[]'"},
     "fonds": {"texte": "TEXT NOT NULL DEFAULT ''"},
     "souhaits": {"cache": "INTEGER NOT NULL DEFAULT 0"},
+    "veilles": {"sur": "INTEGER NOT NULL DEFAULT 1"},
 }
 
 
@@ -112,6 +117,9 @@ def cx():
             CREATE TABLE IF NOT EXISTS envies(
                 utilisateur INTEGER NOT NULL, cle TEXT NOT NULL, aime REAL NOT NULL DEFAULT 0, liste REAL NOT NULL DEFAULT 0, oeuvre TEXT NOT NULL,
                 PRIMARY KEY(utilisateur, cle));
+            CREATE TABLE IF NOT EXISTS listes(
+                id INTEGER PRIMARY KEY AUTOINCREMENT, utilisateur INTEGER NOT NULL, nom TEXT NOT NULL, mot TEXT NOT NULL DEFAULT '', public INTEGER NOT NULL DEFAULT 0,
+                cree REAL NOT NULL, modifie REAL NOT NULL, oeuvres TEXT NOT NULL DEFAULT '[]');
             CREATE TABLE IF NOT EXISTS liseuses(
                 id INTEGER PRIMARY KEY AUTOINCREMENT, utilisateur INTEGER NOT NULL, nom TEXT NOT NULL, sorte TEXT NOT NULL, jeton TEXT NOT NULL UNIQUE,
                 adresse TEXT NOT NULL DEFAULT '', leger INTEGER NOT NULL DEFAULT 1, cree REAL NOT NULL, vu REAL NOT NULL DEFAULT 0);
@@ -125,6 +133,7 @@ def cx():
             CREATE TABLE IF NOT EXISTS veilles(
                 id INTEGER PRIMARY KEY AUTOINCREMENT, cree REAL NOT NULL, url TEXT NOT NULL UNIQUE, nom TEXT NOT NULL, oeuvre TEXT NOT NULL, vus TEXT NOT NULL DEFAULT '[]',
                 prochain REAL NOT NULL, vu REAL NOT NULL DEFAULT 0, message TEXT NOT NULL DEFAULT '');
+            CREATE TABLE IF NOT EXISTS formes(cle TEXT PRIMARY KEY, forme REAL NOT NULL) WITHOUT ROWID;
             CREATE TABLE IF NOT EXISTS soins(cle TEXT PRIMARY KEY, version TEXT NOT NULL DEFAULT '', quand REAL NOT NULL, dit TEXT NOT NULL DEFAULT '');
             CREATE TABLE IF NOT EXISTS fonds(
                 id TEXT PRIMARY KEY, genre TEXT NOT NULL, rayon TEXT NOT NULL, cle TEXT NOT NULL, numero REAL, avis INTEGER NOT NULL, date TEXT NOT NULL,
@@ -165,6 +174,15 @@ def sans_factices():
                     executer(f"UPDATE {table} SET {c}=? WHERE rowid=?", v, l["k"])
                     n += 1
     return n
+
+
+def sceau(texte):
+    """La signature d'un texte par cette maison. Sa clé est tirée une fois, et ne se montre jamais."""
+    if not (k := lire("cle_images")):
+        with _verrou:
+            if not (k := lire("cle_images")):
+                ecrire("cle_images", k := secrets.token_hex(24))
+    return hmac.new(k.encode(), texte.encode(errors="replace"), hashlib.sha256).hexdigest()[:32]
 
 
 def ensemble():
@@ -228,9 +246,37 @@ def ecrire(cle, valeur):
 GARDE = 21 * 86400  # une réponse de catalogue sert encore trois semaines après son terme, si le catalogue ne répond plus
 
 
+def _serrer(t):
+    """Une longue réponse de catalogue se garde comprimée : elle prend huit fois moins de place."""
+    return zlib.compress(t.encode("utf-8", "surrogatepass")) if len(t) > 2000 else t
+
+
+def _rouvrir(v):
+    return json.loads(zlib.decompress(v) if isinstance(v, bytes) else v)
+
+
 def cache_lire(cle, perime=False):
     l = sql("SELECT valeur FROM cache WHERE cle=? AND expire>?", cle, 0 if perime else time.time())
-    return json.loads(l[0]["valeur"]) if l else None
+    return _rouvrir(l[0]["valeur"]) if l else None
+
+
+def cache_tout(famille, perime=False):
+    """[(clé, valeur)] de tout ce que le cache garde sous ce mot."""
+    return [(l["cle"], _rouvrir(l["valeur"])) for l in sql("SELECT cle, valeur FROM cache WHERE cle>=? AND cle<? AND expire>?", famille + " ", famille + "!", 0 if perime else time.time())]
+
+
+def cache_serrer():
+    """Comprime ce qui était gardé tel quel, puis rend la place au disque."""
+    with _verrou:
+        cles = [l["cle"] for l in sql("SELECT cle FROM cache WHERE typeof(valeur)='text'")]
+        for k in range(0, len(cles), 200):
+            cx().execute("BEGIN")
+            for c in cles[k:k + 200]:
+                v = cx().execute("SELECT valeur FROM cache WHERE cle=?", (c,)).fetchone()["valeur"]
+                if len(v) > 2000:
+                    cx().execute("UPDATE cache SET valeur=? WHERE cle=?", (_serrer(v), c))
+            cx().execute("COMMIT")
+        cx().execute("VACUUM")
 
 
 _menage = [0]
@@ -241,4 +287,4 @@ def cache_ecrire(cle, valeur, duree):
         _menage[0] = time.time()
         executer("DELETE FROM cache WHERE expire<? AND (expire<? OR NOT (cle LIKE 'GET http%' OR cle LIKE 'POST http%' OR cle LIKE 'bnf %'))", time.time(), time.time() - GARDE)
     executer("INSERT INTO cache VALUES(?,?,?) ON CONFLICT(cle) DO UPDATE SET valeur=excluded.valeur, expire=excluded.expire",
-             cle, json.dumps(valeur, ensure_ascii=False), time.time() + duree)
+             cle, _serrer(json.dumps(valeur, ensure_ascii=False)), time.time() + duree)
