@@ -691,6 +691,8 @@ async def prendre(d, v, reste, connu, ouvert, remplace=None):
     vv = await indexeurs.recuperer(v["id"])
     c, fichiers, seul = vv["contenu"], None, None
     prevus = couvre(v, reste, connu, ouvert, next(iter(reste), None) if len(reste) == 1 else None) if o["est_serie"] else {None}
+    if not prevus and c["fichiers"] is None:
+        return set()  # rien ne dit ce qu'elle contient
     if c["fichiers"] is not None:
         voulus = (EXT_AUDIO if o["genre"] == "audio" else EXT_BD + EXT_IMAGE + ("pdf", "epub") if o["genre"] in DESSINES else EXT_LIVRE + ("cbz", "cbr", "zip", "rar"))
         utiles = [f for f in c["fichiers"] if not f["bourrage"] and f["nom"].rsplit(".", 1)[-1].lower() in voulus + ("zip", "rar", "7z")]
@@ -857,6 +859,23 @@ async def traiter(i):
             cible -= eu
         return cible
 
+    async def regarder(l, cible, c):
+        """Des versions au nom de la série qui ne disent pas ce qu'elles contiennent : la liste de leurs fichiers le dit, et on n'y prend que les tomes voulus."""
+        for v in sorted((v for v in l if v["correspond"] and v["tome"] == "inconnu" and not v["tomes"] and not v["chapitres"] and not v.get("direct") and acceptable(v, c, vus)), key=lambda v: -v.get("rang", v["note"]))[:3]:
+            if not cible or prises[0] >= MAX_PRISES:
+                break
+            vus.add(signature(v))
+            try:
+                eu = await prendre(d, v, cible, connu, False)
+            except indexeurs.Erreur as e:
+                journal.info("version écartée (%s) : %s", e, v["titre"])
+                continue
+            if eu:
+                prises[0] += 1
+                pris.update(eu)
+                cible = cible - eu
+        return cible
+
     prises = [0]
     l, pannes = await versions(o)
     muet = bool(pannes) and not l
@@ -892,6 +911,8 @@ async def traiter(i):
                 reste = await tenter(l if not un_par_un else [v for v in l if len(_etendue(v)) < 2 and not v["integrale"]], reste, n, cl, prendre_seul)
         if un_par_un and reste:
             reste = await tenter(toute, reste, None, cl, prendre_seul)
+        if reste and prendre_seul and o["est_serie"] and not ouvert and o["genre"] != "audio":
+            reste = await regarder(toute, reste, cl)
 
     if not pris and not propose and (reste or ouvert) and (autre := autre or _proches(d, toute, reste, vus, c)):
         propose += autre
