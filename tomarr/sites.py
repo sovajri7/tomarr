@@ -1,6 +1,7 @@
 """N'importe quel site, par son adresse : Tomarr y trouve la case de recherche, lit la page de résultats, puis le lien du fichier, comme tu le ferais à la main.
 Rien n'est écrit ici pour un site en particulier. Un site qui demande un compte reste fermé ; un site derrière Cloudflare aussi, sauf si tu as ton FlareSolverr (voir nuage.py)."""
 import asyncio
+import itertools
 import re
 import time
 from urllib.parse import quote_plus, urlencode, urljoin, urlsplit
@@ -15,7 +16,7 @@ from .texte import EXT_AUDIO, EXT_BD, EXT_LIVRE, couverture, mots, norm
 
 FAMILLES = (EXT_LIVRE, EXT_BD, EXT_AUDIO, ("torrent",))
 _plans = {}  # adresse -> (quand, modèle d'adresse de recherche)
-MAXI = 4 << 20
+MAXI, LIENS = 4 << 20, 6000  # une page pèse moins que ça, et la plus longue des séries a deux mille chapitres
 ATTENTE = httpx.Timeout(12, connect=8)
 RE_EXT = re.compile(r"\.(%s)(?:\d?(?:\.[a-z]{3,8})?)?(?:$|[?#])" % "|".join(e for e in EXT_LIVRE + EXT_BD + EXT_AUDIO if e not in ("zip", "rar", "7z")), re.I)
 RE_PRENDRE = re.compile(r"t[ée]l[ée]charg|download|\b(?:epub|pdf|mobi|azw3|kindle|cb[zr]|m4b|mp3|torrent)\b", re.I)
@@ -23,8 +24,8 @@ RE_CASE = re.compile(r"^(?:q|s|query|search\w*|recherche\w*|rech|terms?|keywords
 RE_CHERCHER = re.compile(r"search|recherch|catalog|livres|ebooks|browse", re.I)
 RE_AUTEUR = re.compile(r"author|auteur|creator|byline|writer", re.I)
 RE_ROBOT = re.compile(r"just a moment|captcha|cf-chl|checking your browser|v[ée]rifi\w+ que vous|enable javascript and cookies", re.I)
-RE_TAILLE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(k|m|g)(?:i?[bo]|io)\b", re.I)
-RE_LANGUE = (("fr", re.compile(r"\b(?:fran[çc]ais|french|vf|langue\s*:?\s*fr)\b", re.I)), ("en", re.compile(r"\b(?:anglais|english|langue\s*:?\s*en)\b", re.I)))
+RE_TAILLE = re.compile(r"(?<!\d)(\d{1,9}(?:[.,]\d{1,9})?)\s{0,5}(k|m|g)(?:i?[bo]|io)\b", re.I)
+RE_LANGUE = (("fr", re.compile(r"\b(?:fran[çc]ais|french|vf|langue\s*+(?::\s*+)?fr)\b", re.I)), ("en", re.compile(r"\b(?:anglais|english|langue\s*+(?::\s*+)?en)\b", re.I)))
 RE_FORME = re.compile(r"\b(%s)\b" % "|".join(ORDRE), re.I)
 ESSAIS = ("victor hugo", "one piece", "le petit prince", "candide", "batman")
 
@@ -54,7 +55,7 @@ async def _permis(src, url):
 async def _navigateur(client, src, url):
     """La même page, lue par ton FlareSolverr."""
     try:
-        b, url, t = await nuage.lire(client, url)
+        b, url, t = await nuage.lire(client, url, src)
     except nuage.Panne as e:
         raise Illisible(str(e))
     await _permis(src, url)
@@ -65,7 +66,7 @@ async def _ouvrir(client, src, url, rendu=False):
     """La page à cette adresse, ou le fichier s'il s'agit déjà d'un livre : dans ce cas on ne lit que son étiquette. `rendu` : passer par un vrai navigateur."""
     for _ in range(6):
         await _permis(src, url)
-        if rendu or nuage.adresse() and nuage.inutile(url):
+        if rendu or nuage.pour(src) and nuage.inutile(url):
             return await _navigateur(client, src, url)
         async with client.stream("GET", url, timeout=ATTENTE, headers=nuage.entetes(url), auth=flux.acces(src, url) or httpx.USE_CLIENT_DEFAULT) as r:
             if r.is_redirect:
@@ -77,11 +78,13 @@ async def _ouvrir(client, src, url, rendu=False):
                 if "bittorrent" in t:
                     f = "torrent"
                 return None, url, (f, flux._nombre(r.headers.get("content-length"))), t
-            b = b""
+            b, debut = b"", time.monotonic()
             async for m in r.aiter_bytes():
                 b += m
                 if len(b) > MAXI:
                     break
+                if time.monotonic() - debut > 60:
+                    raise httpx.ReadTimeout("page trop lente")
         if nuage.protege(r, b):
             return await _navigateur(client, src, url)
         if r.status_code in (401, 403, 429, 503) or r.status_code < 400 and len(b) < 40000 and RE_ROBOT.search(b[:40000].decode("utf-8", "replace")):
@@ -93,11 +96,17 @@ async def _ouvrir(client, src, url, rendu=False):
 
 
 def _dit(e):
-    return re.sub(r"\s+", " ", " ".join(e.itertext())).strip()
+    """Le texte d'un morceau de page. Quatre mille lettres suffisent à juger un livre ; une page entière glissée dans un lien n'en est pas un."""
+    r, n = [], 0
+    for t in e.itertext():
+        r.append(t[:4000])
+        if (n := n + len(r[-1])) > 4000:
+            break
+    return re.sub(r"\s+", " ", " ".join(r)).strip()[:4000]
 
 
 def _liens(e, url):
-    for a in e.iter("a"):
+    for a in itertools.islice(e.iter("a"), LIENS):
         if any(x.tag in ("nav", "footer") for x in a.iterancestors()):  # ce qui est écrit sur toutes les pages du site n'est jamais un livre
             continue
         h = (a.get("href") or "").strip()
@@ -210,12 +219,12 @@ def _bloc(e, autres):
 def _auteur(b, titre):
     if m := b.xpath(".//meta[@name='author' or @property='book:author']/@content"):
         return m[0].strip()[:70]
-    for x in sorted((x for x in b.iter() if isinstance(x.tag, str)), key=lambda x: not (x.get("itemprop") or x.get("rel"))):
+    for x in sorted((x for x in itertools.islice(b.iter(), 20000) if isinstance(x.tag, str)), key=lambda x: not (x.get("itemprop") or x.get("rel"))):
         if isinstance(x.tag, str) and x.tag not in ("html", "body") and RE_AUTEUR.search(" ".join([x.get("class") or "", x.get("itemprop") or "", x.get("rel") or "", x.get("href") or "" if x.tag == "a" else ""])):
             t = re.sub(r"^\s*(?:de|auteurs?|authors?)\s*:?\s+|^.*?\b(?:par|by)\s+", "", _dit(x), flags=re.I)
             if 2 < len(t) < 70 and norm(t) != norm(titre):
                 return t
-    m = re.search(r"\b(?:[Pp]ar|[Bb]y|[Aa]uteurs? ?:|[Aa]uthors? ?:)\s+((?:[A-ZÉÈÀÂÎÔÇ][\w.'’-]*\s?(?:de |von |van |du |la )?){1,5})", " | ".join(s.strip() for s in b.itertext() if s.strip()).replace(titre, " "))
+    m = re.search(r"\b(?:[Pp]ar|[Bb]y|[Aa]uteurs? ?:|[Aa]uthors? ?:)\s+((?:[A-ZÉÈÀÂÎÔÇ][\w.'’-]*\s?(?:de |von |van |du |la )?){1,5})", " | ".join(s.strip()[:500] for s in itertools.islice(b.itertext(), 400) if s.strip())[:8000].replace(titre, " "))
     return m[1].strip() if m else ""
 
 
@@ -235,8 +244,9 @@ def resultats(d, url, texte):
         t = _nom(a)
         if len(t) > 1 and any(m in norm(t).split() for m in mots(texte)):
             l.append((a, u.split("#")[0], t))
+    l = l[:400]
     if not l:  # le titre n'est pas un lien : seul le fichier l'est
-        for a, u in _liens(d, url):
+        for a, u in itertools.islice(_liens(d, url), 1500):
             if u.startswith("magnet:") or RE_EXT.search(u) or RE_PRENDRE.search(_dit(a)):
                 e = a
                 while (e := e.getparent()) is not None and e.tag not in ("body", "html", "main"):
