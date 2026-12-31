@@ -1,37 +1,44 @@
-# Le module facultatif pour Grimmory
+# Module Grimmory
 
-Il fait deux choses, sans rien modifier dans les fichiers de Grimmory :
+Module facultatif. Il ajoute deux fonctions à Grimmory, sans modifier ses fichiers :
 
-* il ajoute un lien « Tomarr » dans le menu de gauche de Grimmory, pour les administrateurs ;
-* il ouvre et enregistre beaucoup plus vite les mangas et les BD. Grimmory 3.7.0 rouvre toute l'archive une fois par page ([ticket 3479](https://github.com/grimmory-tools/grimmory/issues/3479)) : le module ne l'ouvre qu'une fois.
+* un lien « Tomarr » dans le menu de gauche, pour les administrateurs ;
+* une ouverture et un enregistrement plus rapides des CBZ et CBR. Grimmory 3.7.0 rouvre l'archive pour chaque page ([ticket 3479](https://github.com/grimmory-tools/grimmory/issues/3479)), le module l'ouvre une seule fois.
 
-## L'installer
+## Installation
 
-Avec l'installation complète, une seule commande depuis la racine du dépôt :
+Avec l'installation complète, depuis la racine du dépôt :
 
 ```bash
 ./installer.sh module
 ```
 
-Pour un Grimmory déjà en place, construis l'image, puis remplace `grimmory/grimmory:latest` par `grimmory-tomarr` dans ton fichier compose et ajoute la variable `TOMARR_ADRESSE` (l'adresse de Tomarr telle que tu l'ouvres dans ton navigateur) :
+Avec un Grimmory existant :
+
+1. Construire l'image :
 
 ```bash
 docker build --pull -t grimmory-tomarr grimmory
 ```
 
-Si ton fichier compose fixe lui-même `JAVA_TOOL_OPTIONS`, ajoute à la fin de cette ligne ` -javaagent:/app/ouverture-rapide.jar`, sinon le module n'est pas chargé.
+2. Dans le fichier compose, remplacer `grimmory/grimmory:latest` par `grimmory-tomarr` et ajouter la variable `TOMARR_ADRESSE` (URL de Tomarr dans le navigateur).
+3. Si le fichier compose définit `JAVA_TOOL_OPTIONS`, ajouter ` -javaagent:/app/ouverture-rapide.jar` à la fin de sa valeur.
 
-## Quand Grimmory se met à jour
+## Mise à jour
 
-Relance la même construction : elle part de la dernière version de Grimmory. Au démarrage, le module regarde ce qui a changé et le dit dans le journal du conteneur (`docker logs tomarr-grimmory`, lignes `[ouverture-rapide]`) :
+Relancer la construction : elle part de la dernière version de Grimmory. L'état du module est écrit dans le journal du conteneur (`docker logs tomarr-grimmory`, lignes `[ouverture-rapide]`) :
 
-* rien n'a changé dans les parties qu'il accélère : il est actif ;
-* elles ont trop changé : il n'y touche pas, et Grimmory marche avec son code d'origine.
+* code de Grimmory inchangé : module actif ;
+* code de Grimmory trop différent : ouverture d'origine conservée.
 
-## Le retirer
+## Désinstallation
 
-Enlève `compose.module.yml` de la ligne `COMPOSE_FILE` du fichier `.env`, puis `docker compose up -d`.
+Retirer `compose.module.yml` de la ligne `COMPOSE_FILE` du fichier `.env`, puis :
+
+```bash
+docker compose up -d
+```
 
 ## Licence
 
-`src/CbxReaderService.java` et `src/CbxMetadataWriter.java` sont des versions modifiées de fichiers de [Grimmory](https://github.com/grimmory-tools/grimmory), publié sous licence AGPL-3.0. Tout ce dossier est donc sous cette même licence : voir [LICENSE](LICENSE).
+`src/CbxReaderService.java` et `src/CbxMetadataWriter.java` sont des versions modifiées de fichiers de [Grimmory](https://github.com/grimmory-tools/grimmory), publié sous licence AGPL-3.0. Ce dossier est sous la même licence : voir [LICENSE](LICENSE).
