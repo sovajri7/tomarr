@@ -19,7 +19,7 @@ export function auteur(nom, { genre, ref, photo = true } = {}, ...suite) {
 const mots = nom => sansAccent(nom).split(" ");
 /* « Eiichiro Oda » chez toi, « Eiichirou Oda » au catalogue : la même personne */
 const refDe = (nom, refs = {}) => refs[nom] ?? Object.entries(refs).find(([n]) => { const a = mots(nom), b = mots(n); return a.at(-1) === b.at(-1) && a[0].slice(0, 4) === b[0].slice(0, 4); })?.[1];
-export const auteurs = (noms, x = {}) => noms.slice(0, 5).map((a, i) => [i > 0 && (i > 2 ? ", " : " "), auteur(a, { genre: x.genre, ref: refDe(a, x.refs), photo: i < 3 })]);
+export const auteurs = (noms, x = {}) => noms.slice(0, 5).map((a, i, l) => [i > 0 && " ", auteur(a, { genre: x.genre, ref: refDe(a, x.refs), photo: i < 3 }, i > 1 && i < l.length - 1 && ",")]);
 
 /* ---------- autour d'un livre : les volumes sans numéro de la même série, ce qui lui ressemble, puis le reste de son auteur ----------
    `vers(o)` rend de quoi ouvrir autrement ce que l'on a déjà */
