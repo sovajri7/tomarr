@@ -1,7 +1,7 @@
 import { LOC } from "./langue.js";
 import { S, GENRES, racine, h, api, cadre, couleur, icone, image, majuscule, annoncer, aller, moi, num, pastille, teinteDe, jours, pluriel, mesure, oublierEcrans } from "./outils.js";
 import { piste, derouler, attente, memesRangs } from "./etal.js";
-import { deChezToi, avanceDe, mur } from "./cartes.js";
+import { deChezToi, avanceDe } from "./cartes.js";
 import { bacListe } from "./liste.js";
 import { vueProfil } from "./profil.js";
 
@@ -23,7 +23,7 @@ export function demanderPublic(suite) {
   racine.replaceChildren(h("main", { class: "question-public" }, h("div", {}, titre, h("p", {}, "Dans Communauté, on voit ce que lisent ceux qui le veulent bien."),
     h("div", { class: "deux-choix" }, choix(true, "Les montrer", "Ce que tu lis, tes notes et tes coups de cœur, pour ceux qui ont un compte ici."), choix(false, "Les garder pour moi", "Rien n'apparaît à ton nom.")), mot, h("p", { class: "dit" }, "Tu peux changer d'avis quand tu veux, dans ton profil."))));
   titre.focus({ preventScroll: true });
-  const poser = l => { piles[0].replaceChildren(...l.map(i => i ? image(i, "", false, "petite") : h("i"))); piles[1].replaceChildren(h("i"), h("i"), h("i")); }; poser([0, 0, 0]);
+  const poser = l => { piles[0].replaceChildren(...l.map(i => i ? h("span", {}, image(i, "", false, "petite")) : h("i"))); piles[1].replaceChildren(h("i"), h("i"), h("i")); }; poser([0, 0, 0]);
   api("communaute/choix").then(r => { if (r.images.length) poser(r.images); }).catch(() => {});  // sans couvertures, la question se pose quand même
 }
 /* une rangée : son titre, ses onglets, ses flèches */
@@ -93,7 +93,7 @@ function partagees(l, par) {
   return h("section", { class: "rangee", "aria-label": "Listes partagées" }, h("div", { class: "rangee-tete" }, h("h2", {}, h("span", {}, icone("signet"), "Listes partagées")), e), p);
 }
 const faits = (p, combien = 4) => [p.encours && `${p.encours} en cours`, p.lus && pluriel(p.lus, "terminé"), p.notes && pluriel(p.notes, "note"), p.aimes && pluriel(p.aimes, "coup de cœur", "coups de cœur"), p.listes && pluriel(p.listes, "liste")].filter(Boolean).slice(0, combien).join(", ") || "Rien d'ouvert pour l'instant";
-const lui = p => h("button", { type: "button", class: "lui", onclick: () => versLui(p) }, tete(p, "grande"), h("span", {}, h("b", { translate: p.id === moi().id ? null : "no" }, toiOu(p)), h("small", p.mot && { translate: "no" }, p.mot || faits(p, 2))), h("span", { class: "ses-livres", "aria-hidden": "true" }, p.images.map(i => image(i, "", false, "mini"))));
+const lui = p => h("button", { type: "button", class: "lui", onclick: () => versLui(p) }, tete(p, "grande"), h("span", {}, h("b", { translate: p.id === moi().id ? null : "no" }, toiOu(p)), h("small", p.mot && { translate: "no" }, p.mot || faits(p, 2))), h("span", { class: "ses-livres", "aria-hidden": "true" }, p.images.map(i => h("span", {}, image(i, "", false, "mini")))));
 
 /* des livres vus par la tranche, à la couleur de leur catégorie */
 export function dosDe(genres) {
