@@ -19,7 +19,7 @@ import httpx
 from lxml import etree
 
 from . import allege, base, controle
-from .texte import (DESSINES, RE_TOME, RE_TOME_CHAPITRES, nettoyer, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, couverture, est_chapitre, norm, numero_fichier, titre_du_fichier)
+from .texte import (au_titre, DESSINES, RE_TOME, RE_TOME_CHAPITRES, nettoyer, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, couverture, en_trop, est_chapitre, norm, numero_fichier, titre_du_fichier, titres_propres, tome_nomme)
 
 journal = logging.getLogger("tomarr")
 ARCHIVES = ("zip", "rar", "7z", "cbz", "cbr", "cb7")
@@ -560,7 +560,20 @@ def _pistes_par_livre(pistes, o, tomes):
 
 
 def grouper(chemins, o, tomes=()):
-    """Range les fichiers téléchargés en livres : [(numero, chapitre, type, [chemins])]."""
+    """Range les fichiers téléchargés en livres : [(numero, chapitre, type, [chemins])]. Un titre écrit dans un nom vaut mieux que son numéro."""
+    l = _grouper(chemins, o, tomes)
+    s, a = o.get("serie") or "", o.get("auteurs")
+    if len(l) < 2 or not o.get("est_serie") or o["genre"] == "audio" or not (titres := titres_propres(tomes, s, a)):
+        return l
+
+    def nom(e, src):
+        x = src[0].parent.name if e == "images" else src[0].stem
+        return x if tome_nomme(x, tomes, s, a, titres) is not None else f"{x} - {controle.titre_dedans(src[0], e)}"  # un nom qui ne dit rien : le titre écrit dans le livre
+    dits = au_titre({k: (nom(*x[2:]), x[0]) for k, x in enumerate(l) if not x[1]}, tomes, s, a)
+    return [(dits.get(k, x[0]), *x[1:]) for k, x in enumerate(l)]
+
+
+def _grouper(chemins, o, tomes):
     genre, serie = o["genre"], o.get("serie") or ""
     if genre == "audio":
         pistes = sorted((p for p in chemins if ext(p) in EXT_AUDIO), key=ordre)
@@ -584,7 +597,8 @@ def grouper(chemins, o, tomes=()):
     livres = [p for p in chemins if ext(p) in voulus and utile(p)]
     if livres:
         # Le même livre en plusieurs formats : on garde le meilleur.
-        pref = {e: i for i, e in enumerate(("cbz", "cbr", "cb7", "zip", "rar", "7z", "epub", "pdf") if genre in DESSINES else ("epub", "azw3", "azw", "mobi", "fb2", "pdf"))}
+        preferes = ("cbz", "cbr", "cb7", "zip", "rar", "7z", "epub", "pdf") if genre in DESSINES else ("epub", "azw3", "azw", "mobi", "fb2", "pdf")
+        pref = {e: i for i, e in enumerate(preferes)}
         par = {}
         for p in livres:
             c = (p.parent if len({q.stem for q in livres}) == len(livres) else "", norm(p.stem))
@@ -593,7 +607,8 @@ def grouper(chemins, o, tomes=()):
         choisis = sorted(par.values(), key=ordre)
         if genre == "livre" and len(choisis) > 1 and len({ext(p) for p in livres}) == len(livres):
             choisis = [min(livres, key=lambda p: pref.get(ext(p), 99))]
-        return [(numero_fichier(p.name, serie, genre), est_chapitre(p.name), ext(p), [p]) for p in choisis]
+        trop = en_trop([(p, p.name, numero_fichier(p.name, serie, genre)) for p in choisis], preferes)
+        return [(numero_fichier(p.name, serie, genre), est_chapitre(p.name), ext(p), [p]) for p in choisis if p not in trop]
     images = [p for p in chemins if ext(p) in EXT_IMAGE and utile(p)]
     if images and genre in DESSINES:
         racine = Path(os.path.commonpath([str(p.parent) for p in images]))
@@ -673,6 +688,8 @@ def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depos
                 dit, pourquoi = controle.preuve(src, e, o, tomes, m, chap)
                 tort = pourquoi if dit == "non" else None
                 doute = "" if not exigeant else pourquoi if dit == "doute" else "" if sur or dit == "oui" else "rien dans ce fichier ne prouve que c'est la bonne série"
+            if juge and not tort and not doute and not chap and not m.get("neutre"):
+                doute = controle.autre_tome(src[0], e, o, tomes, m)
             if tort:
                 if juge(tort):
                     soucis.append(f"{src[0].name} n'a pas été rangé : {tort}")
