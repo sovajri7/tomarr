@@ -62,7 +62,7 @@ function lien(l, garder) {
 }
 
 /* ---------- mes goûts ---------- */
-const toutOublier = () => { oublierRayons(); oublierEcrans(); oublierBiblio(); oublierCalendrier(); };
+const toutOublier = () => { oublierRayons(); oublierEcrans(); oublierBiblio(); oublierCalendrier(true); };
 export function pageGouts(zone, u, relire) {
   const e = u.ecran, genres = cases("Ce que je lis", GENRES.slice(1).map(([id, n]) => [id, n, id, id]), e.sans, async (id, b) => {
     const la = e.sans.includes(id), sans = la ? e.sans.filter(y => y !== id) : [...e.sans, id]; if (sans.length === GENRES.length - 1) return annoncer("Garde au moins une catégorie", true);
