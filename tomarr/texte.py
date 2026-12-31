@@ -1,7 +1,8 @@
 """Lecture des titres : tomes, langue, format, et note de correspondance."""
 import difflib
-import math
 import functools
+import html
+import math
 import re
 import unicodedata
 
@@ -106,6 +107,29 @@ def numero_du_nom(s, noms):
         debut = r"[\W_]+".join(map(re.escape, re.findall(r"\w+", m[1])))
         s = re.sub(rf"(?<![^\W_]){debut}[\W_]+(?:n[°ºo]?|nr|\#)?[\W_]*0*{m[2]}(?!\d)", lambda _: f"{vrai[1]} No {vrai[2]}", s, flags=re.I)
     return s
+
+
+# « repos.Mise en congé » : deux paragraphes que la page d'origine séparait, et que rien ne sépare plus
+RE_COLLE = re.compile(r"(?:(?<=[\da-zà-öø-ÿœ»”)])|(?<=[\da-zà-öø-ÿœ»”)] ))([.!?…]+(?:\s?[»”)])?)(?=[«“]|[A-ZÀ-ÖØ-ÞŒ][a-zà-öø-ÿœ'’ ])")
+
+
+def decoller(s):
+    return RE_COLLE.sub(r"\1 ", s or "")
+
+
+def dos(s):
+    """Le résumé d'un livre sans ses balises, un paragraphe par ligne."""
+    s = html.unescape(re.sub(r"<br\s*/?>|</(?:p|div|li|h\d)>", "\n", s or "", flags=re.I))
+    s = re.sub(r"[ \t\xa0]+", " ", decoller(re.sub(r"<[^>]+>", "", s)))
+    return re.sub(r"\n{3,}", "\n\n", re.sub(r" ?\n ?", "\n", s)).strip()
+
+
+def debut(s, n):
+    """Le début d'un texte, coupé entre deux mots."""
+    if len(s or "") <= n:
+        return s or ""
+    t = s[:n].rsplit(None, 1)[0]
+    return (t if len(t) > n - 40 else s[:n]).rstrip(" ,;:.…") + "…"
 
 
 def nettoyer(s):
@@ -489,9 +513,13 @@ def _plume(a):
     return frozenset() if RE_PERSONNE.match(a) else frozenset(re.sub(r"(.)\1", r"\1", re.sub(r"ou|oh(?![aeiou])", "o", m)) for m in (*a.split(), a.replace(" ", "")) if len(m) > 2)
 
 
+def plumes(l):
+    return set().union(*map(_plume, l or ()))
+
+
 def memes_plumes(a, b):
     """Quelqu'un signe-t-il des deux côtés ? Vrai aussi quand on ne sait pas : sans auteur connu, le nom de la série décide seul."""
-    x, y = set().union(*map(_plume, a or ())), set().union(*map(_plume, b or ()))
+    x, y = plumes(a), plumes(b)
     return not x or not y or bool(x & y)
 
 
