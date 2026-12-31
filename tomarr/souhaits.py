@@ -185,6 +185,18 @@ def retirer(i: int):
     return {"ok": True}
 
 
+def signer(d, par):
+    """L'admin corrige qui a fait une demande. Un compte ordinaire la retrouve dans les siennes, ou ne l'y voit plus."""
+    gens = {p["id"]: p for p in comptes.toutes()}
+    par = [i for i in dict.fromkeys(par) if i in gens]
+    demandes.maj(d["id"], par=par)
+    for i in set(d["par"]) - set(par):
+        base.executer("DELETE FROM souhaits WHERE demande=? AND utilisateur=? AND etat='accepte'", d["id"], i)
+    for i in par:
+        if gens[i]["niveau"] < comptes.MODERER and not base.sql("SELECT 1 FROM souhaits WHERE demande=? AND utilisateur=?", d["id"], i):
+            _creer(gens[i], d["oeuvre"], d["choix"], d["voulus"], d["suivre"], "accepte", d["id"])
+
+
 def nommer():
     """Une fonction qui change des numéros de comptes en noms. Un compte supprimé n'en a plus."""
     noms = {p["id"]: p["nom"] for p in comptes.toutes()}
