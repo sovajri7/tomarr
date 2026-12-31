@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from . import adultes, avoir, base, bibliotheque, comptes, couvertures, demandes, envies, fonds, grimmory, logos, rayons, soin, souhaits, sources
+from . import adultes, avoir, base, bibliotheque, comptes, couvertures, demandes, envies, fonds, grimmory, logos, pose, rayons, soin, souhaits, sources
 from .departements import COMMUNS, COURTS, DEPARTEMENTS, LISTES, MELANGES
 from .texte import cle_serie, norm
 
@@ -167,12 +167,19 @@ def en_main(i, edition=""):
     return _couvertures.get((i, edition))
 
 
+def _entiere(i, edition):
+    """L'image de départ : celle que l'on vient de choisir, sinon celle de Grimmory."""
+    if edition == pose.version(i) and (b := pose.image(i)):
+        return b
+    with grimmory.Client() as c:
+        return c.couverture(i) or b""
+
+
 def couverture(i, edition="", grande=False):
     """(type, contenu) de la couverture d'un de tes livres, demandée à Grimmory puis gardée un mois. `grande` : pour la page du livre, sans la garder."""
     if grande:
         try:
-            with grimmory.Client() as c:
-                b = couvertures.reduire(c.couverture(i) or b"", 1000)
+            b = couvertures.reduire(_entiere(i, edition), 1000)
         except grimmory.Erreur:
             return None
         return (t, b) if (t := logos.nature(b)) else None
@@ -181,8 +188,7 @@ def couverture(i, edition="", grande=False):
     v = base.cache_lire(f"couverture2 {i} {edition}")
     if v is None:
         try:
-            with grimmory.Client() as c:
-                b = couvertures.reduire(c.couverture(i) or b"", 480)
+            b = couvertures.reduire(_entiere(i, edition), 480)
         except grimmory.Erreur:
             return None  # Grimmory redémarre : on redemandera
         t = logos.nature(b)
