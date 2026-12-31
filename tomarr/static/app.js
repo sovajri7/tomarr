@@ -18,6 +18,7 @@ import "./compte.js";
 import "./liseuses.js";
 import "./lien.js";
 import "./deposer.js";
+import "./manuel.js";
 import "./premiers.js";
 import { horsLigne, verifierHors } from "./hors.js";
 import { suivre, arreter } from "./telechargements.js";
