@@ -1,6 +1,6 @@
 import { S, GENRES, NOMS, PARLEES, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, admin, cherchePour, mesure, lettre, isbnDe, lue } from "./outils.js";
 import { tranches, mur, ecarter, avanceDe, lecture, livre, lireVite as lireLa } from "./cartes.js";
-import { allees, choixGenre, piste, derouler, couler, attente } from "./etal.js";
+import { allees, choixGenre, piste, derouler, couler, attente, memesRangs } from "./etal.js";
 import { lireEnvies, oublierEnvies, envies, envieDe, gestes, duo, suivreEnvies } from "./envies.js";
 import { demander } from "./demander.js";
 import { chercherAilleurs, desAuteurs } from "./recherche.js";
@@ -133,11 +133,11 @@ export function unLivre(x, court, note) {
   if (!court) return avecGestes({ x }, c, ...corps); c.append(...corps.filter(Boolean)); return c;
 }
 /* un mur qui se remplit par paquets : deux mille couvertures d'un coup figeraient un téléphone */
-function grandMur(place, l, carte, carres) {
+function grandMur(place, l, carte, carres, deja = 0) {
   const m = mur([], carres), pied = h("div", { class: "mur-pied" }); let n = 0;
   const plus = () => { if (n >= l.length) return; m.append(...l.slice(n, n + 72).map(carte)); n += 72; if (n >= l.length) { g.disconnect(); pied.remove(); } };
   const g = new IntersectionObserver(v => { if (v.some(x => x.isIntersecting)) { plus(); if (n < l.length) { g.unobserve(pied); g.observe(pied); } } }, { rootMargin: "1200px 0px" });
-  place.replaceChildren(m, pied); plus(); if (n < l.length) g.observe(pied);
+  place.replaceChildren(m, pied); do plus(); while (n < Math.min(deja, l.length)); if (n < l.length) g.observe(pied);
 }
 
 /* ---------- la bibliothèque : reprendre, les derniers ajouts, les mieux notés, puis tout, par genre comme dans Découvrir ---------- */
@@ -187,7 +187,7 @@ async function vueCollection(e) {
     vitrine.hidden = !simple; vitrine.replaceChildren(...(simple ? [forme.reprend && rang("lectures", Array.from({ length: 4 }, () => h("span", { class: "lecture creuse" }))), rang("", attente(12))].filter(Boolean) : []));
     if (!simple) place.replaceChildren(h("div", { class: "mur" }, attente(21)));
   }
-  function peindre() {
+  function peindre(deja) {
     const rangs = etageres(), deEtagere = f[0] === "e" && f !== "encours", etagere = deEtagere ? rangs.find(t => "e" + t.id === f) : null; if (deEtagere && !etagere) f = "";
     const lus = new Map(), lu = s => lus.get(s) || lus.set(s, lectureDe(s)).get(s), aussi = [];
     const etatL = x => { const y = etatDe(x.id); return y.statut === "lu" ? "lu" : y.statut === "encours" || y.part > 0 ? "encours" : ""; }, ouEnEst = x => x.livres ? lu(x).etat : etatL(x);
@@ -238,14 +238,16 @@ async function vueCollection(e) {
     const tete = etagere && h("p", { class: "etagere-tete" }, h("button", { type: "button", class: "lien", onclick: () => nouvelleEtagere(etagere, () => peindre()) }, "Renommer ou supprimer l'étagère"));
     const dehors = aussi.filter(x => dela(x.oeuvre)), zone = h("div", {});
     if (!l.length && !dehors.length) return place.replaceChildren(...[tete, h("div", { class: "vide" }, h("p", {}, etagere ? "Cette étagère est vide. Ouvre un livre ou une série, puis « Étagères »." : f === "liste" ? "Ta liste est vide. Touche le signet d'une couverture pour l'y ajouter." : f === "aime" ? "Touche le cœur d'une couverture pour la retrouver ici." : actifs || coin ? "Rien ne correspond à ces choix." : B.pret ? "Rien ici pour l'instant." : "Grimmory ne répond pas encore, la bibliothèque arrive."), actifs > 0 && h("button", { type: "button", class: "bouton doux", onclick: () => { plus = {}; retenir("biblio-plus", ""); peindre(); } }, "Effacer les filtres"))].filter(Boolean));
-    if (tranche && !vue.hidden) zone.append(h("ul", { class: "rayonnage" }, l.filter(x => x.livres).map(ligne))); else if (l.length) grandMur(zone, l, carte(tri), g === "audio");
+    if (tranche && !vue.hidden) zone.append(h("ul", { class: "rayonnage" }, l.filter(x => x.livres).map(ligne))); else if (l.length) grandMur(zone, l, carte(tri), g === "audio", deja);
     place.replaceChildren(...[tete, l.length && zone, dehors.length && h("section", { class: "groupe" }, h("div", { class: "groupe-tete" }, h("h2", {}, "Pas encore dans la bibliothèque")), mur(dehors.map(x => livre({ ...x.oeuvre, aime: !!x.aime, liste: !!x.liste })), g === "audio"))].filter(Boolean));
   }
   const lireVitrine = async () => { const r = await api("alire").catch(() => null); if (r) { reprises = r.reprendre; derniers = r.neufs; vitrineLue = true; } };
-  S.ecran.revenir = async () => { await Promise.all([lireBiblio(), lireLectures(), lireEnvies(), lireVitrine()]).catch(() => {}); if (S.ecran?.vue === "collection" && signature !== empreinte()) { const y = scrollY; peindre(); signature = empreinte(); scrollTo(0, y); } };  // de retour d'un livre : ce qui a été lu se voit
+  S.ecran.revenir = async () => { await Promise.all([lireBiblio(), lireLectures(), lireEnvies(), lireVitrine()]).catch(() => {}); if (S.ecran?.vue === "collection") rafraichir(); };  // de retour d'un livre : ce qui a été lu se voit
+  /* rien ne se déplace : le mur garde sa longueur, chaque rangée sa place */
+  const rafraichir = () => { if (signature === empreinte()) return; const y = scrollY; memesRangs(vitrine, () => peindre(place.querySelector(".mur")?.children.length)); signature = empreinte(); if (y) scrollTo(0, y); };
   let signature = ""; const empreinte = () => JSON.stringify([L?.livres, etageres(), quandB, envies().map(x => [x.cle, x.aime, x.liste]), reprises.map(x => [x.id, x.avance]), derniers.map(x => x.id)]);
   if (B && L && vitrineLue) { peindre(); signature = empreinte(); } else attendre();
-  try { await Promise.all([lireBiblio(), lireLectures().catch(() => null), lireEnvies().catch(() => null), lireVitrine()]); if (j === S.jeton && signature !== empreinte()) { const y = scrollY; peindre(); signature = empreinte(); if (y) scrollTo(0, y); } } catch (x) { dit.className = "dit ko"; dit.textContent = majuscule(x.message); }
+  try { await Promise.all([lireBiblio(), lireLectures().catch(() => null), lireEnvies().catch(() => null), lireVitrine()]); if (j === S.jeton) rafraichir(); } catch (x) { dit.className = "dit ko"; dit.textContent = majuscule(x.message); }
 }
 
 /* ---------- une série à soi : reprendre, voir ses tomes, demander ceux qui manquent ---------- */
@@ -277,8 +279,9 @@ async function vueSerie(e) {
     const rangs = [...m].sort((a, b) => a[0] - b[0]), { debut, fin, court } = autourDe(tomes, rangs.length, rangs.findIndex(x => x[0] === t?.numero), tousVus, { carte: innerWidth > 720 ? 128 : 104, lignes: 3, avant: false });
     tomes.replaceChildren(h("div", { class: "bloc-tete" }, h("h2", {}, pluriel(s.livres.length, unite(s))), manque.length > 0 && h("span", { class: "dit" }, (manque.length > 1 ? `il en manque ${manque.length}` : `il manque ${tirages(manque)}`) + (!reste.length ? ", déjà demandé" + (manque.length > 1 ? "s" : "") : "")), manque.length > 0 && s.oeuvre && h("button", { type: "button", class: "lien", onclick: () => demander(s.oeuvre, { apres: relire }) }, !reste.length ? "Modifier la demande" : manque.length > 1 ? "Les demander" : "Le demander")), h("div", { class: "mur serre" + (audio ? " carres" : "") }, rangs.slice(debut, fin).map(x => x[1])), ...(court ? [montrerTout(`Montrer les ${pluriel(rangs.length, unite(s))}`, () => { tousVus = true; peindre(); })] : []));
   }
-  S.ecran.revenir = () => { lireLectures(true).then(() => { if (S.ecran?.noeud.isConnected && S.ecran.vue === "serie") { s = B?.tomes.get(k) || s; peindre(); } }).catch(() => {}); };
-  peindre(); alentours(autour, oeuvreDe({ s }), j, chezMoi); lireLectures(quandL < Date.now() - 6e4).then(() => { if (j === S.jeton) peindre(); }).catch(() => {});
+  const vu = () => JSON.stringify([s.livres.map(x => [x.id, x.image, etatDe(x.id)]), s.manque, s.demande, envieDe({ s })]);
+  S.ecran.revenir = () => { const avant = vu(); lireLectures(true).then(() => { if (S.ecran?.noeud.isConnected && S.ecran.vue === "serie") { s = B?.tomes.get(k) || s; if (vu() !== avant) peindre(); } }).catch(() => {}); };
+  peindre(); alentours(autour, oeuvreDe({ s }), chezMoi); lireLectures(quandL < Date.now() - 6e4).then(() => { if (j === S.jeton) peindre(); }).catch(() => {});
 }
 
 /* ---------- ce que je cherche est chez moi ? la réponse vient pendant qu'on tape ---------- */
