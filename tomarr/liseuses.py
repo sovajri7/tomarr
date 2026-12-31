@@ -85,8 +85,10 @@ def nom_appli(req):
     s = re.sub(r"[^\x20-\x7e]", "", req.headers.get("user-agent") or "")[:300]
     if n := next((n for m, n in APPLIS if m in s.lower()), None):
         return n
-    m = re.match(r"([A-Za-z][\w%+ .-]{1,30})/\S+ CFNetwork", s)  # sur iPhone et iPad, une application dit son nom d'abord
-    return unquote(m[1]).strip()[:30] if m else "Application"
+    if m := re.match(r"([A-Za-z][\w%+ .-]{1,30})/\S+ CFNetwork", s):  # sur iPhone et iPad, une application dit son nom d'abord
+        n = unquote(m[1]).strip()[:30]
+        return n[:1].upper() + n[1:]
+    return "Application iPhone" if re.search(r"iphone|ipad|\bios\b|darwin", s, re.I) else "Application Android" if re.search(r"android|okhttp|dalvik", s, re.I) else "Application"
 
 
 def _appli(u, req):
@@ -95,6 +97,9 @@ def _appli(u, req):
     marque = f"auto:{u['id']}:{norm(nom)}"  # pas une empreinte : aucun mot de passe ne peut y répondre
     with _tour:
         l = base.sql("SELECT * FROM liseuses WHERE jeton=?", marque)
+        if not l and nom.startswith("Application "):  # venue avant que Tomarr sache dire pour quel appareil : c'est la même
+            base.executer("UPDATE liseuses SET nom=?, jeton=? WHERE jeton=?", nom, marque, f"auto:{u['id']}:application")
+            l = base.sql("SELECT * FROM liseuses WHERE jeton=?", marque)
         if not l:
             if base.sql("SELECT count(*) n FROM liseuses WHERE utilisateur=?", u["id"])[0]["n"] >= MAXI:
                 return {"id": 0, "nom": nom, "sorte": "appli", "leger": 0, "vu": time.time()}
