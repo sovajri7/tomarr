@@ -59,6 +59,7 @@ def maj(i, **k):
 
 
 def liste():
+    from . import comparer
     r, depots = [], grimmory.par_telechargement()
     manque = {l["telechargement"]: l["n"] for l in base.sql("SELECT telechargement, count(*) n FROM colis WHERE fait=0 GROUP BY telechargement")}
     for l in base.sql("SELECT * FROM telechargements ORDER BY id DESC LIMIT 200"):
@@ -68,7 +69,7 @@ def liste():
         v["direct"] = bool(v.pop("direct", None))  # une adresse de flux peut porter une clé : elle reste ici
         r.append({"id": l["id"], "cree": l["cree"], "etat": l["etat"], "progres": l["progres"], "message": l["message"],
                   "titre": o["oeuvre"]["titre"], "serie": o["oeuvre"].get("serie"), "genre": o["oeuvre"]["genre"], "numero": o["numero"],
-                  "image": t.get("image") or o["oeuvre"].get("image"), "version": v, "sortie": json.loads(l["sortie"]), "demande": l["demande"], "depots": depots.get(l["id"], []),
+                  "image": t.get("image") or o["oeuvre"].get("image"), "version": v, "sortie": json.loads(l["sortie"]), "demande": l["demande"], "depots": comparer.tien(depots.get(l["id"], []), o),
                   "attendus": json.loads(l["attendus"]), "muet": bool(l["muet"]), "remplace": l["remplace"] != "{}", "maj": l["maj"], "manque": manque.get(l["id"], 0) if l["etat"] == "termine" else 0})
     return r
 
