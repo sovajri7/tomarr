@@ -134,21 +134,41 @@ def _pareils(a, b):
         return False
 
 
+def _semblables(a, b):
+    """Deux traces, (longueur, pages), sont-elles celles du même contenu ?"""
+    (n, s), (m, t) = a, b
+    return bool(s) and abs(m - n) <= (0.1 * n if len(s) > 1 else 0) and len(s & t) >= 0.75 * max(len(s), len(t))
+
+
+def _memes(p, autre):
+    """Les deux fichiers tels qu'ils sont à cet instant : une trace a pu être prise pendant qu'un livre changeait de place."""
+    try:
+        return not autre.samefile(p) and _somme(p) == _somme(autre)
+    except OSError:
+        return False
+
+
 def copie(f, p, r):
     """Le livre dont celui-ci est la copie, ou None."""
     s, n = frozenset(r.get("s") or ()), r.get("n") or 0
     if not s or len(s) > 1 and n < 4 or len(s) == 1 and n < 100_000:
         return None
     la = {str(x["id"]): x for x in bibliotheque._etat.get("fiches") or []}
-    for i, (m, t) in _traces().items():
-        if i != str(f["id"]) and i in la and abs(m - n) <= (0.1 * n if len(s) > 1 else 0) and len(s & t) >= 0.75 * max(len(s), len(t)):
+    for i, t in _traces().items():
+        if i != str(f["id"]) and i in la and _semblables((n, s), t):
             try:
                 autre = lecture.chemin(la[i])
             except lecture.Erreur:
                 continue
-            if autre != p and (len(s) == 1 or _pareils(p, autre)):
+            if autre != p and (_memes(p, autre) if len(s) == 1 else _pareils(p, autre)):
                 return la[i]
     return None
+
+
+def _encore(i, autre):
+    """L'un des deux a pu être remplacé depuis : une copie n'en est une que tant que les deux se ressemblent."""
+    a, b = (_traces().get(str(x)) for x in (i, autre))
+    return bool(a and b) and _semblables(a, b)
 
 
 # ---------- juger un livre ----------
@@ -197,7 +217,7 @@ def a_voir():
     for l in base.sql("SELECT cle, dit FROM soins WHERE cle LIKE 'ronde %' AND dit LIKE '%\"mal\"%' ORDER BY quand"):
         f, d = fiches.get(l["cle"][6:]), json.loads(l["dit"])
         autre = fiches.get(str(d.get("autre")))
-        if not f or d.get("garde") or d["mal"] == "copie" and not autre:
+        if not f or d.get("garde") or d["mal"] == "copie" and not (autre and _encore(f["id"], autre["id"])):
             continue
         r.append({**_carte(f), "mal": d["mal"], "dit": d.get("dit") or "", "pages": len(d.get("pages") or ()), "autre": _carte(autre) if autre else None})
     return r
