@@ -11,7 +11,7 @@ import time
 import httpx
 
 from . import base, bibliotheque, couvertures, enligne, grimmory, indexeurs, lecture, logos, sources
-from .texte import DESSINES, cle_serie, couverture
+from .texte import DESSINES, cle_serie, couverture, plumes
 
 journal = logging.getLogger("uvicorn.error")
 RE_CHAPITRE = re.compile(r"- Chapitre \d")
@@ -51,6 +51,7 @@ def reveiller():
 
 # ---------- manga ou webtoon ----------
 _sortes = {"l": None}
+VUE, SIGNEE = "2", "2 signée"  # retrouvée par son nom, ou par son nom et ses auteurs : cette dernière ne bouge plus
 
 
 def webtoons():
@@ -61,21 +62,31 @@ def webtoons():
 
 
 def noter_sorte(o):
-    if o.get("genre") in ("manga", "webtoon") and o.get("serie") and (o["genre"] == "webtoon" or not _lire("sorte " + cle_serie(o["serie"]))[1]):
-        _noter("sorte " + cle_serie(o["serie"]), dit=o["genre"])
+    if o.get("genre") in ("manga", "webtoon") and o.get("serie"):
+        version, quand, _ = _lire(c := "sorte " + cle_serie(o["serie"]))
+        if not quand or o["genre"] == "webtoon" and version != SIGNEE:
+            _noter(c, VUE, o["genre"])
 
 
 async def _trier(livres):
-    """Un webtoon rangé chez les mangas : AniList sait d'où vient chaque série."""
-    series = {cle_serie(f["serie"]): f["serie"] for f in livres if f["serie"] and grimmory.categorie(f["bib_id"], f["bib"]) in (None, "manga")}
-    l = [x for x in series.items() if not _lire("sorte " + x[0])[1]]
-    for k, nom in l[:8]:
+    """Un webtoon rangé chez les mangas : AniList sait d'où vient chaque série. « Monster » d'Urasawa est aussi l'autre nom d'un webtoon :
+    entre plusieurs séries du même nom, la bonne est celle que signent les mêmes personnes."""
+    series = {}
+    for f in livres:
+        if f["serie"] and grimmory.categorie(f["bib_id"], f["bib"]) in (None, "manga"):
+            series.setdefault(cle_serie(f["serie"]), (f["serie"], set()))[1].update(plumes(f.get("auteurs")))
+    l = [(k, *x) for k, x in series.items() if _lire("sorte " + k)[0] not in (VUE, SIGNEE)]
+    for k, nom, siens in l[:8]:
         try:
             r = await sources.anilist(nom, limite=8)
         except (httpx.HTTPError, KeyError, TypeError):  # il est débordé : on redemandera au prochain tour
             return False
-        o = next((o for o in r if k in {cle_serie(n) for n in [o["serie"] or o["titre"], *o["alias"]]}), None)
-        _noter("sorte " + k, dit=o["genre"] if o else "?")
+        meme = [o for o in r if k in {cle_serie(n) for n in [o["serie"] or o["titre"], *o["alias"]]}]
+        if o := next((o for o in meme if siens & plumes(o["auteurs"])), None):
+            _noter("sorte " + k, SIGNEE, o["genre"])
+        else:  # personne en commun : ce que l'on savait déjà, sinon celle dont c'est le vrai nom, sinon la première
+            o = next((o for o in meme if k == cle_serie(o["serie"] or o["titre"])), meme[0] if meme else None)
+            _noter("sorte " + k, VUE, _lire("sorte " + k)[2] or (o["genre"] if o else "?"))
         await asyncio.sleep(2.5)
     return len(l) > 8
 
