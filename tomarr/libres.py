@@ -4,6 +4,7 @@ import hashlib
 import re
 import ssl
 import tempfile
+import time
 import zipfile
 from urllib.parse import quote, unquote
 
@@ -206,6 +207,12 @@ def permis(url):
     return u.scheme == "https" and ("." + u.host).endswith(HOTES)
 
 
+def traine(debut, n):
+    """Moins de deux kilo-octets par seconde pendant dix minutes : ce téléchargement ne finira jamais, et il tient la place d'un autre."""
+    if (s := time.monotonic() - debut) > 600 and n < 2000 * s:
+        raise ValueError("ce site est trop lent, le téléchargement n'avance plus")
+
+
 async def telecharger(client, url, cible, avance, src=None):
     """Télécharge un fichier de ces bibliothèques ou d'une source que tu as ajoutée (`src`), et de nulle part ailleurs."""
     sienne = src if src and src["type"] in flux.TYPES else None
@@ -246,10 +253,12 @@ async def telecharger(client, url, cible, avance, src=None):
             n = eu if suite else 0
             total = n + int(r.headers["content-length"]) if r.headers.get("content-length") else 0
             with open(cible, "ab" if suite else "wb") as f:
+                debut, deja = time.monotonic(), n
                 async for b in r.aiter_bytes(1 << 18):
                     n += len(b)
                     if n > MAXI:
                         raise ValueError("fichier trop gros")
+                    traine(debut, n - deja)
                     f.write(b)
                     avance(n, total)
             if total and n < total and "content-encoding" not in r.headers:
@@ -277,10 +286,12 @@ async def _assembler(client, l, cible, avance):
                 r.raise_for_status()
                 if "html" in r.headers.get("content-type", ""):
                     raise ValueError("le site a renvoyé une page web au lieu d'un chapitre")
+                debut = time.monotonic()
                 async for b in r.aiter_bytes(1 << 18):
                     n += len(b)
                     if recus + n > MAXI:
                         raise ValueError("fichier trop gros")
+                    traine(debut, n)
                     f.write(b)
                     avance(recus + n, (recus + n) * len(l) // (k + 1))
                 return n
