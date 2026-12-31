@@ -11,7 +11,7 @@ import time
 
 from . import adultes, affinites, auteurs, avoir, base, bibliotheque, classement, comptes, demandes, envies, fonds, gouts, palmares, relais
 from .sources import JOUR, calme
-from .texte import cle_serie, norm
+from .texte import cle_serie, debut, norm
 
 journal = logging.getLogger("tomarr")
 MAXI = 600
@@ -211,7 +211,7 @@ def _meler(lots, part):
         o, _, raison, dou = l.pop(k)
         pris[g] += 1
         derniers = [*derniers, dou][-4:]
-        r.append({**o, "resume": o["resume"][:500], "raison": raison})
+        r.append({**o, "resume": debut(o["resume"], 500), "raison": raison})
     return r
 
 
