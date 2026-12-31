@@ -201,6 +201,13 @@ def image_sure(u):
         return None
 
 
+def nom_appris(o):
+    """La même œuvre, sous le nom qu'elle porte en France quand Tomarr l'a appris en ouvrant sa fiche."""
+    if o["source"] == "AniList" and (nom := base.cache_lire("nom " + o["id"])) and nom != o["serie"]:
+        return {**o, "alias": [o["serie"], *o["alias"]], "serie": nom, "titre": nom}
+    return o
+
+
 def nettoyer(o):
     """L'œuvre telle que le navigateur la renvoie, ramenée à ce qu'une œuvre peut être : rien de trop long, rien d'étranger."""
     if not isinstance(o, dict):
@@ -275,6 +282,8 @@ def couper_titre(titre):
         st = (m["t"] or m["t2"] or m["t3"] or "").strip()
         if norm(st) == norm(s) or RE_TOME_TITRE.match("x " + st):
             st = ""
+        if len(st) > 60 and st[0].islower():  # « Série : Vrai titre - Tome 6: une aventure de… Saga de… » : ce qui suit le numéro est une réclame
+            s, _, st = s.partition(" : ")
         return s, int(m["n"] or m["n2"] or m["n3"]), st
     return None, None, RE_VARIANTE.sub("", t) or t
 
@@ -499,6 +508,11 @@ async def anilist(q=None, pays=None, limite=24):
 
 
 # ---------- BnF ----------
+def _dessin_de(f, nom, noms):
+    """Manga, webtoon, comic ou BD ? La langue d'origine le dit, quand la notice la donne."""
+    return {"jpn": "manga", "kor": "webtoon", "chi": "webtoon"}.get(f.get("origine")) or ("comic" if comics.est_comic(nom + " " + (f["titre"] or ""), noms, f["resume"] or "") else "bd")
+
+
 def _fiche_bnf(rec):
     d = collections.defaultdict(list)
     for f in rec:
@@ -524,7 +538,7 @@ def _fiche_bnf(rec):
     cadre = {v for f in d.get("686", []) for k, v in f if k == "a"}
     bd = True if "805" in cadre or any(k == "a" and "t" in v[4:8] for f in d.get("105", []) for k, v in f) else False if "803" in cadre else None
     return {"bd": bd, "serie": serie, "numero": n, "titre": titre, "isbn13": next((x for f in d.get("010", []) for k, v in f if k == "a" and (x := isbn13(v))), None),
-            "editeur": un("210", "c") or un("214", "c"), "annee": int(an[1]) if an else None, "langue": un("101", "a"),
+            "editeur": un("210", "c") or un("214", "c"), "annee": int(an[1]) if an else None, "langue": un("101", "a"), "origine": un("101", "c"),
             "pages": int(p[1]) if p else None, "resume": propre(un("330", "a")), "auteurs": noms,
             "mention": " ".join(v for f in d.get("205", []) for k, v in f) + " " + (un("200", "e") or ""), "support": un("200", "b") or ""}
 
@@ -588,6 +602,8 @@ async def _bnf(cql, cle, maxi, duree):
             entier = False
         else:
             l += s[1]
+    if not l:  # certaines nuits, la BnF répond « aucune notice » pour des séries qu'elle décrit : ce zéro-là n'efface rien, et se vérifie le lendemain
+        l, duree = base.cache_lire(cle, True) or [], min(duree, JOUR)
     base.cache_ecrire(cle, l, duree if entier else 600)
     return l
 
@@ -641,18 +657,29 @@ def _du_meme(f, auteurs, dessin):
     return bool(dessin and f.get("bd")) or bool(f.get("auteurs")) and _memes_auteurs(f, {"auteurs": auteurs or []})
 
 
+def questions(noms, maxi=5):
+    """Les noms à demander, le moins possible : « Frieren » trouve aussi « Frieren: Beyond Journey's End », et « Bucket List of the Dead » trouve « Zom 100: Bucket List of the Dead »."""
+    l = [(n, set(mots(n))) for n in noms if norm(n) and mots(n)]
+    r = []
+    for n, m in l:
+        court = min((x for x in l if x[1] <= m), key=lambda x: len(x[1]))[0]
+        if court not in r:
+            r.append(court)
+    return r[:maxi]
+
+
 async def tomes_serie(noms, auteurs, duree=7 * JOUR, total=None, dessin=None):
     """Tous les tomes français d'une série, avec ISBN, titre et résumé. `total` : ce qu'une série terminée devrait compter."""
     noms, fam = [n for n in dict.fromkeys(noms) if n and mots(n)], noms_famille(auteurs)[:2]
 
     async def lire(titres, de=()):
         try:
-            return await bnf(titres, de, duree=duree) if titres else []
+            return [situee(f, noms) for f in await bnf(titres, de, duree=duree)] if titres else []
         except (httpx.HTTPError, ElementTree.ParseError):
             return []
-    t = _choisir_tomes(await lire(noms[:3], fam), noms, dessin, auteurs) if fam else {}
+    t = _choisir_tomes(await lire(questions(noms), fam), noms, dessin, auteurs) if fam else {}
     if not t:  # le nom de l'auteur s'écrit parfois autrement : on le vérifie nous-mêmes, un nom de série après l'autre
-        longs = [n for n in noms[:3] if len(mots(n)) > 1 or len(norm(n)) > 5]
+        longs = [n for n in questions(noms) if len(mots(n)) > 1 or len(norm(n)) > 5]
         l = await lire(longs)
         if len(l) >= 450 and len(longs) > 1:  # trop de réponses pour tenir dans une seule
             l = [f for n in longs for f in await lire([n])]
@@ -670,6 +697,28 @@ async def tomes_serie(noms, auteurs, duree=7 * JOUR, total=None, dessin=None):
 
 
 _fonds = set()
+
+
+RE_TITRE_TOME = re.compile(r"^(.*\w)\W+tome\W*(\d{1,3})$", re.I)
+
+
+def situee(f, noms):
+    """Une notice qui range mal sa série : « L'Avant poste - Tome 1 » dans le titre, ou « Bungô stray dogs » dans un champ et « Beast » dans un autre."""
+    if not f["serie"] and f["numero"] is None and (m := RE_TITRE_TOME.match(f["titre"] or "")):
+        return {**f, "serie": m[1], "numero": int(m[2]), "titre": ""}
+    if f["serie"] and f["mention"].strip() and cle_serie(f["serie"]) not in (cles := {cle_serie(n): n for n in noms}) and (n := cles.get(cle_serie(f"{f['serie']} {f['mention']}"))):
+        return {**f, "serie": n, "mention": ""}
+    return f
+
+
+def trous(nums):
+    """Les numéros sautés par les catalogues : entre le 16 et le 18, il y a un 17. Rien après le dernier connu, ni avant un numéro perdu loin des autres."""
+    l, r, avant = sorted({int(n) for n in nums if n and n >= 1 and n == int(n)}), [], 0
+    for n in l:
+        if n - avant <= 3:
+            r += range(avant + 1, n)
+        avant = n
+    return r
 
 
 def tome(n):
@@ -801,6 +850,7 @@ async def fiche(o, frais=False, patience=None):
                       "image": a.get("image") or image_isbn(b.get("isbn13"))})
     if o["etat"] == "Terminée" and (o["total"] or 0) > 1 and sum(t["numero"] <= o["total"] for t in tomes) >= o["total"] * 0.6:
         tomes = [t for t in tomes if t["numero"] <= o["total"]]  # « Akira » en couleur compte 14 tomes, « Akira » en compte 6
+    tomes = sorted([*tomes, *map(tome, trous(t["numero"] for t in tomes))], key=lambda t: t["numero"])
     jour = time.strftime("%Y-%m-%d")
     dernier = max((t["numero"] for t in tomes if t["date"] and t["date"] <= jour), default=0)
     for t in tomes:  # une réédition annoncée ne rend pas « à venir » un tome sorti depuis longtemps
@@ -1129,8 +1179,8 @@ def _assembler(qs, num, genre, rep, fini):
                 continue
             vus.add(cle_serie(nom))
             noms = [" ".join(reversed(a.split(", "))) for a in f["auteurs"]]
-            g = "livre" if genre == "livre" or genre == "tout" and not f.get("bd") else "comic" if comics.est_comic(nom + " " + (f["titre"] or ""), noms, f["resume"] or "") else "bd"
-            if f.get("bd") if g == "livre" else g == "bd" and not f.get("bd"):  # « La Saga des Orcadiens » n'est pas une BD, « Blacksad » n'est pas un roman
+            g = "livre" if genre == "livre" or genre == "tout" and not f.get("bd") else _dessin_de(f, nom, noms)
+            if f.get("bd") if g == "livre" else g not in ("livre", "comic") and not f.get("bd"):  # « La Saga des Orcadiens » n'est pas une BD, « Blacksad » n'est pas un roman
                 continue
             ap.append(oeuvre(id="bnf:" + f["isbn13"], source="BnF", genre=g, serie=f["serie"], titre=nom, est_serie=bool(f["serie"]),
                              auteurs=[" ".join(reversed(a.split(", "))) for a in f["auteurs"][:2]], annee=f["annee"], editeur=f["editeur"],
@@ -1154,7 +1204,7 @@ async def _isbn_bnf(i, champ="isbn"):
     for f in l[:1]:
         i = f["isbn13"] or i
         aut = [" ".join(reversed(a.split(", "))) for a in f["auteurs"][:2]]
-        return oeuvre(id="bnf:" + i, source="BnF", genre="bd" if f["bd"] else "livre", serie=f["serie"], numero=f["numero"], titre=f["titre"] or (f"{f['serie']} - Tome {f['numero']}" if f["numero"] is not None else f["serie"] or ""),
+        return oeuvre(id="bnf:" + i, source="BnF", genre=_dessin_de(f, f["serie"] or f["titre"] or "", aut) if f["bd"] else "livre", serie=f["serie"], numero=f["numero"], titre=f["titre"] or (f"{f['serie']} - Tome {f['numero']}" if f["numero"] is not None else f["serie"] or ""),
                       auteurs=aut, annee=f["annee"], editeur=f["editeur"], resume=f["resume"], isbn13=isbn13(i), pages=f["pages"], image=image_isbn(i), langue={"fre": "fr", "eng": "en", None: "fr"}.get(f["langue"], "autre"))
     return None
 
