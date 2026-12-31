@@ -57,10 +57,14 @@ def lire(octets):
         fichiers = [{"index": 0, "nom": nom, "taille": info[b"length"], "bourrage": False}]
     else:
         fichiers = []
+    if len(fichiers) > 60_000 or any(not isinstance(f["taille"], int) or f["taille"] < 0 or any(len(m) > 500 for m in f["nom"].split("/")) for f in fichiers):
+        raise ValueError("torrent illisible")  # aucun disque n'accepte un nom pareil
     return {"hash": h, "nom": nom, "fichiers": fichiers}
 
 
 def hash_magnet(lien):
+    if re.search(r"[\s\x00-\x1f\x7f]", lien) or len(lien) > 8000:
+        raise ValueError("lien magnet illisible")
     for x in parse_qs(urlparse(lien).query).get("xt", []):
         if m := re.fullmatch(r"urn:btih:([0-9a-fA-F]{40})", x):
             return m[1].lower()
