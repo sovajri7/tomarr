@@ -25,11 +25,21 @@ _session = {"cle": None, "jeton": None, "refus": None}
 
 
 class Erreur(Exception):
-    pass
+    def __init__(self, texte="", code=0):
+        super().__init__(texte)
+        self.code = code
 
 
 class Refus(Erreur):
     """Mauvais identifiants : insister bloquerait le compte un quart d'heure."""
+
+
+class Absent(Erreur):
+    """Il ne répond pas pour l'instant : la même demande passera plus tard."""
+
+
+class Lent(Absent):
+    """Il a reçu la demande et n'a pas répondu à temps : il l'a peut-être faite."""
 
 
 def actif():
@@ -67,9 +77,9 @@ class Client:
             try:
                 r = self.c.post(self.url + "/api/v1/auth/login", json={"username": self.r["utilisateur"], "password": self.r["mdp"]})
             except (httpx.HTTPError, httpx.InvalidURL):
-                raise Erreur("Grimmory est injoignable, vérifie l'adresse")
+                raise Absent("Grimmory est injoignable, vérifie l'adresse")
             if r.status_code == 429:
-                raise Erreur("Grimmory bloque la connexion un quart d'heure après trop d'essais")
+                raise Absent("Grimmory bloque la connexion un quart d'heure après trop d'essais")
             if r.status_code in (400, 401, 403):
                 self.s["refus"] = self.cle
                 raise Refus("identifiants Grimmory refusés")
@@ -98,21 +108,23 @@ class Client:
         for tentative in (1, 2):
             try:
                 r = self.c.request(methode, self.url + "/api/v1" + chemin, timeout=patience, headers={"Authorization": f"Bearer {jeton}"}, **kw)
+            except httpx.ConnectTimeout:
+                raise Absent("Grimmory ne répond plus")
             except httpx.TimeoutException:
-                raise Erreur("Grimmory met trop de temps à répondre")
+                raise Lent("Grimmory met trop de temps à répondre")
             except httpx.HTTPError:
-                raise Erreur("Grimmory ne répond plus")
+                raise Absent("Grimmory ne répond plus")
             if r.status_code != 401 or tentative == 2:
                 break
             jeton = self._entrer(vieux=jeton)  # la session a expiré
         if r.status_code == 403:
-            raise Erreur("le compte Grimmory n'a pas ce droit")
+            raise Erreur("le compte Grimmory n'a pas ce droit", 403)
         if r.status_code >= 400:
             try:
                 detail = str(r.json().get("message") or "")[:200]
             except (ValueError, AttributeError):
                 detail = ""
-            raise Erreur(f"Grimmory refuse l'opération ({detail or f'erreur {r.status_code}'})")
+            raise Erreur(f"Grimmory refuse l'opération ({detail or f'erreur {r.status_code}'})", r.status_code)
         if brut:
             return r.content or None
         return r.json() if r.content else None
@@ -375,6 +387,15 @@ RAYONNAGE = {"manga": (_MANGA, _BD, _COMIC), "webtoon": (r"webtoons?", _MANGA, _
 
 
 # ---------- décider ----------
+def jumeaux(o, m, livres):
+    """Les livres que ce fichier répéterait : le même tome de la même série, ou le même livre."""
+    support = avoir.famille(o["genre"])
+    if m.get("serie") and m.get("numero") is not None:
+        return [l for l in _memes([m["serie"], *avoir.noms_de(o)], livres, support, o) if numero(l) == m["numero"]]
+    mots = {x for a in m.get("auteurs") or [] for x in norm(a).split() if len(x) > 2}
+    return [l for l in livres if famille(l) == support and (m.get("isbn13") and l["isbn"] == m["isbn13"] or norm(l["titre"]) == norm(m["titre_fiche"]) and (not mots or mots & {x for a in l["auteurs"] for x in norm(a).split()}))]
+
+
 def juger(o, m, livres, nature="tome"):
     """Faut-il ranger ce fichier ? Rend None pour oui, sinon la raison de te laisser choisir."""
     dessin, support = o["genre"] in DESSINES, avoir.famille(o["genre"])
@@ -393,11 +414,7 @@ def juger(o, m, livres, nature="tome"):
         if (total or 0) > 1 and m["numero"] > total and set(range(1, int(total) + 1)) <= eus:
             return f"Ta série est déjà complète en {int(total)} tomes, c'est une autre édition."
         return None
-    mots = {x for a in m.get("auteurs") or [] for x in norm(a).split() if len(x) > 2}
-    for l in livres:
-        if famille(l) == support and (m.get("isbn13") and l["isbn"] == m["isbn13"] or norm(l["titre"]) == norm(m["titre_fiche"]) and (not mots or mots & {x for a in l["auteurs"] for x in norm(a).split()})):
-            return "Tu as déjà ce livre dans Grimmory."
-    return None
+    return "Tu as déjà ce livre dans Grimmory." if jumeaux(o, m, livres) else None
 
 
 def _destination(o, bibs, r):
@@ -453,7 +470,17 @@ def par_telechargement():
     return r
 
 
+def fiche_du_depot(l, d):
+    """Ce que Tomarr croit que ce fichier est. `l` : sa ligne dans « depots », `d` : l'œuvre et les tomes de son téléchargement."""
+    n = l["numero"]  # SQLite rend 7.0 : c'est le tome 7
+    m = fichiers.infos_pour(d["oeuvre"], d["tomes"], int(n) if n is not None and n == int(n) else n, l["nature"].startswith("chapitre"), l["nom"])
+    m["chapitre"] = l["nature"].startswith("chapitre")
+    return m
+
+
 MEME_NOM = "Un fichier du même nom est déjà dans Grimmory."
+MEME_LOT = "Deux fichiers de ce lot portent le même numéro, et l'autre est déjà rangé."
+REPETE = ("Tu as déjà", "Deux fichiers de ce lot", MEME_NOM)  # les questions où deux exemplaires se comparent
 
 
 def _couverture(tomes, n, fiche, nom):
@@ -513,18 +540,22 @@ def passer():
             d = json.loads(l["oeuvre"])
             o = d["oeuvre"]
             try:
-                n = l["numero"]  # SQLite rend 7.0 : c'est le tome 7
-                m = fichiers.infos_pour(o, d["tomes"], int(n) if n is not None and n == int(n) else n, l["nature"].startswith("chapitre"), l["nom"])
-                m["chapitre"] = l["nature"].startswith("chapitre")
+                n, m = l["numero"], fiche_du_depot(l, d)
                 if o["genre"] in DESSINES:
                     m["editeur"] = _editeur(m.get("editeur"), [t.get("editeur") for t in d["tomes"]])
                 if o.get("etat") != "Terminée" or o.get("total") == 1:
                     m["total"] = None  # le compte d'une série en cours change tous les trois mois
-                vieux = json.loads(l["remplace"]).get("" if n is None else f"{n:g}")
+                vieux = json.loads(l["remplace"]).get("" if n is None else f"{n:g}") or l["livre"]  # la version que celle-ci remplace, choisie par Tomarr ou par toi
                 raison = None if l["etat"] == "force" else juger(o, m, [x for x in livres if x["id"] != vieux] if vieux else livres, l["nature"])
                 if raison:
                     if raison.startswith(DEJA) and n is not None and base.sql("SELECT 1 FROM depots WHERE telechargement=? AND numero=? AND nom<>? AND etat='range'", l["telechargement"], n, l["nom"]):
-                        raison = f"Deux fichiers de ce lot portent le numéro {n:g}, et l'autre est déjà rangé."  # une deuxième partie, une édition spéciale : à toi de voir
+                        from .comparer import moins_bon
+                        if moins_bon(base.BOOKDROP / l["nom"], jumeaux(o, m, livres), o["genre"]):  # mot pour mot le même livre, dans un format moins bon : il n'y a rien à te demander
+                            c.jeter(e["id"])
+                            _maj(l["nom"], etat="jete", message="")
+                            journal.info("%s : le même texte est déjà rangé dans un meilleur format, ce fichier est retiré du dépôt", l["nom"])
+                            continue
+                        raison = MEME_LOT  # une deuxième partie, une édition spéciale : à toi de voir
                     elif raison.startswith(DEJA) and l["demande"] and l["signature"]:  # Tomarr l'a pris tout seul, et pour rien : il n'y a rien à te demander
                         c.jeter(e["id"])
                         _maj(l["nom"], etat="jete", message="")
@@ -576,12 +607,12 @@ def _relever(c, vieux, m, avant):
     return "Rangé, mais l'exemplaire d'avant est encore là : supprime-le dans Grimmory."
 
 
-def trancher(nom, geste):
-    """Ta décision sur un fichier laissé de côté : le ranger quand même, ou le supprimer du dépôt."""
+def trancher(nom, geste, livre=None, numero=None):
+    """Ta décision sur un fichier laissé de côté : le ranger quand même, le ranger à la place du tien (`livre`), ou le supprimer du dépôt. `numero` : le tome que Tomarr n'avait pas su lire."""
     if not base.sql("SELECT 1 FROM depots WHERE nom=? AND etat IN ('choix','erreur')", nom):
         raise Erreur("ce fichier n'attend plus de décision")
-    if geste == "ranger":
-        return _maj(nom, etat="force", essais=0, message="")
+    if geste in ("ranger", "remplacer"):
+        return _maj(nom, etat="force", essais=0, message="", livre=livre if geste == "remplacer" else None, **({"numero": numero, "nature": "tome"} if numero is not None else {}))
     with Client() as c:
         e = next((e for e in c.attente() if e["fileName"] == nom), None)
         if e:
