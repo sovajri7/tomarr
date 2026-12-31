@@ -1,5 +1,5 @@
-import { S, NOMS, h, api, annoncer, majuscule, icone, image, vignette, charger, fenetre, cadre, couleur, teindre, teinteDe, retour, aller, lire, num, mesure, pluriel, dateFr, taille, modere, admin, moi, chezGrimmory } from "./outils.js";
-import { lireBiblio, lireLectures, biblio, etatDe, poserEtat, etageres, poserEtageres, oublierBiblio, aDemander, allerSerie, chezMoi, oeuvreDe } from "./biblio.js";
+import { S, NOMS, h, api, annoncer, majuscule, icone, image, vignette, charger, asseoir, fenetre, cadre, couleur, teindre, teinteDe, retour, aller, lire, num, mesure, pluriel, dateFr, taille, modere, admin, moi, chezGrimmory } from "./outils.js";
+import { lireBiblio, lireLectures, biblio, etatDe, poserEtat, etageres, mesEtageres, poserEtageres, oublierBiblio, aDemander, allerSerie, chezMoi, oeuvreDe } from "./biblio.js";
 import { formulaire, champ } from "./compte.js";
 import { avanceDe } from "./cartes.js";
 import { duo, envieDe } from "./envies.js";
@@ -9,6 +9,7 @@ import { boutonHors } from "./hors.js";
 import { plus as boutonPlus } from "./menu.js";
 import { demander } from "./demander.js";
 import { luIci } from "./communaute.js";
+import { classer } from "./liste.js";
 import { auteurs as signatures, alentours, autourDe, montrerTout } from "./autour.js";
 
 /* ---------- lu, pas lu, en pause : un geste, gardé partout ---------- */
@@ -76,7 +77,7 @@ async function vueLivre(e) {
   /* la couverture change sous les yeux, sans redessiner la page ; la dernière demandée gagne */
   let tour = 0; const page = { refaire: relire, relire: () => relire(true).catch(() => {}), montrer: src => {
     const n = ++tour, la = src.startsWith("/api/couverture/");
-    charger(la ? vignette(src, "grande") : src).then(i => { if (n !== tour || !vivant()) return; const a = face.querySelector("img,.sans-image"); a ? a.replaceWith(i) : face.prepend(i); if (la) teinteDe(src).then(c => { if (c && n === tour && vivant()) teindre(c); }); }, () => {});
+    charger(la ? vignette(src, "grande") : src).then(i => { if (n !== tour || !vivant()) return; const a = face.querySelector("img,.sans-image"); a ? a.replaceWith(i) : face.prepend(i); asseoir(i); if (la) teinteDe(src).then(c => { if (c && n === tour && vivant()) teindre(c); }); }, () => {});
   } };
   function peindre() {
     if (plus) dernier = vu(); const d = plus || x, genre = d.genre, audio = genre === "audio", serie = plus ? plus.serie : x?.s?.nom, etat = etatDe(id), auteurs = plus ? plus.auteurs : [x.auteur].filter(Boolean), la = x?.s ? x.s.livres : [], rang = la.findIndex(y => y.id === id), lisible = plus ? !!plus.lit : x?.lisible;
@@ -98,10 +99,11 @@ async function vueLivre(e) {
         { signe: "coche", nom: lu ? "Marquer comme non lu" : "Marquer comme lu", f: faire(async () => { await marquer([id], lu ? "nonlu" : "lu"); annoncer(lu ? "Marqué comme non lu" : "Marqué comme lu"); }) },
         avant.length > 1 && { signe: "coche", nom: "Tout marquer lu jusqu'ici", detail: "Celui-ci et tous ceux d'avant", f: faire(async () => { await marquer(avant, "lu"); annoncer(`Tout est lu jusqu'au ${num(d.numero)}`); }) },
         entame && { signe: "recharger", nom: "Recommencer du début", f: faire(async () => { await marquer([id], "nonlu"); annoncer("La lecture repartira du début"); }) },
-        plus && moi().public && { signe: "foule", nom: plus.discret ? "Montrer dans la communauté" : "Cacher de la communauté", f: async () => { await api("communaute/cacher", "PUT", { livre: id, oui: !plus.discret }); plus.discret = !plus.discret; annoncer(plus.discret ? `${serie || d.titre} ne se voit plus` : `${serie || d.titre} se voit de nouveau`); } },
-        { signe: "etagere", nom: "Étagères", detail: rangs.length ? rangs.map(t => t.nom).join(", ") : "Le ranger sur une de tes étagères", f: () => choisirEtageres([id], nom, () => vivant() && peindre()) },
+        { signe: "listes", nom: "Ajouter à une liste", f: () => classer({ x: x || { id, titre: d.titre, s: null } }, serie || d.titre) },
+        mesEtageres().length > 0 && { signe: "etagere", nom: "Étagères", detail: rangs.map(t => t.nom).join(", ") || "Celles de Grimmory", f: () => choisirEtageres([id], nom, () => vivant() && peindre()) },
         !audio && { signe: "liseuse", nom: "Envoyer sur ma liseuse", f: () => envoyer([id], nom) },
         plus && { signe: "disque", nom: "Enregistrer le fichier", detail: `${FORMATS[plus.format] || plus.format.toUpperCase()}, ${taille((plus.poids || 0) * 1000)}, à garder hors de Tomarr`, href: `/api/livre/${id}/fichier`, download: "" },
+        plus && moi().public && { signe: "foule", nom: plus.discret ? "Montrer dans la communauté" : "Cacher de la communauté", f: async () => { await api("communaute/cacher", "PUT", { livre: id, oui: !plus.discret }); plus.discret = !plus.discret; annoncer(plus.discret ? `${serie || d.titre} ne se voit plus` : `${serie || d.titre} se voit de nouveau`); } },
         !tenir.length && chez, tenir.length > 0 && { signe: "reglages", nom: "Gérer ce livre", detail: "Couverture, fiche, suppression", volet: [...tenir.slice(0, 3), chez, ...tenir.slice(3)] }];
     }
     function gerer() {
