@@ -26,6 +26,7 @@
 * **Recherche** par titre, série, auteur, ISBN, EAN ou lien. Fiches : Apple Books, AniList, Audible, BnF, MangaDex, Open Library.
 * **Téléchargement** par torrent (qBittorrent avec Prowlarr, Jackett ou Torznab), catalogue OPDS, flux RSS ou site web.
 * **Choix de la version** selon la langue, le format, la qualité, la taille, les seeds et des mots-clés. Remplacement possible par une meilleure version.
+* **Recherche manuelle** : versions disponibles sur toutes les sources, contenu de chaque lot, choix des tomes à télécharger.
 * **Suivi** des séries et des auteurs, calendrier des sorties.
 * **Suggestions** d'après les lectures, les notes et les coups de cœur de chacun.
 * **Contrôle** des fichiers avant rangement : mauvais tome, page abîmée, doublon. En cas de doute, comparaison côte à côte.
@@ -333,14 +334,38 @@ La barre de recherche accepte un titre, une série, un auteur, un ISBN, un EAN, 
 2. Pour une série, choisir les tomes : tous, une sélection, ou aussi les prochains.
 3. Suivre l'avancement dans **Demandes**.
 
+![Demandes](images/demandes.jpg)
+
+| Onglet | Contenu |
+| --- | --- |
+| À décider | Questions en attente : autre langue, autre édition, version audio, titre voisin, fichier douteux |
+| En route | Téléchargements en cours |
+| En recherche | Demandes sans version disponible, avec la date du prochain essai |
+| Arrivés | Derniers livres rangés |
+| Suivis | Séries et auteurs suivis |
+
 Un lecteur voit ses propres demandes. Un modérateur ou un admin voit toutes les demandes, qui les a faites, et peut filtrer par personne.
 
 * Une demande sans résultat est relancée automatiquement.
+* Les tomes qui manquent aux catalogues sont déduits de la série et recherchés.
 * Une autre édition ou une autre langue est proposée quand la version demandée n'existe pas. Un refus est définitif.
 * Un fichier douteux n'est pas rangé. **Comparer** l'affiche à côté du livre présent : couverture, pages, longueur, début du texte.
 * Fichier incorrect : **Plus > Gérer ce livre > Ce n'est pas le bon livre**. Le fichier est supprimé et la recherche repart.
 
 ![Comparaison de deux fichiers](images/comparer.jpg)
+
+### Recherche manuelle
+
+**Demandes > Chercher à la main**. Réservée aux modérateurs et aux admins.
+
+![Recherche manuelle](images/recherche.jpg)
+
+* Les résultats de toutes les sources sont regroupés par œuvre. Filtre par langue et par catégorie, tri par pertinence, seeds, date ou taille.
+* Avec un numéro, par exemple `Les Misérables T3`, les versions qui contiennent ce tome sont affichées en premier.
+* **Choisir** affiche le contenu d'un lot. Le tome cherché est coché, les livres déjà présents sont signalés.
+* Chaque fichier est rangé sous la série et le tome qu'il contient, et non sous le tome cherché. Un lot de plusieurs séries est présenté série par série.
+
+![Contenu d'un lot](images/contenu.jpg)
 
 ### Ajout de fichiers
 
@@ -387,7 +412,7 @@ Catalogue OPDS : `http://<adresse IP>:7979/opds`, avec le nom et le mot de passe
 | Rôle | Droits |
 | --- | --- |
 | Lecteur | Lire et demander |
-| Modérateur | Lire, demander, valider les demandes, corriger les fiches |
+| Modérateur | Lire, demander, valider les demandes, chercher à la main, corriger les fiches |
 | Admin | Tous |
 
 L'inscription sans invitation et le nombre de demandes par personne se règlent au même endroit.
