@@ -9,7 +9,7 @@ from pathlib import Path
 
 import httpx
 
-from . import base, bibliotheque, controle, fichiers, grimmory, indexeurs, libres, planches, qbit, soin
+from . import adultes, base, bibliotheque, controle, fichiers, grimmory, indexeurs, libres, planches, qbit, soin
 from .texte import PARLEES
 
 journal = logging.getLogger("tomarr")
@@ -120,6 +120,23 @@ def _oublier_faux(l, v, torts):
         base.executer("DELETE FROM telechargements WHERE id=?", l["id"])
 
 
+def _dedans(dossier, nom):
+    """Ce fichier du dossier de réception, jamais ailleurs."""
+    p = dossier / nom
+    if Path(os.path.normpath(p)).parent != Path(os.path.normpath(dossier)):
+        raise ValueError("ce nom de fichier est refusé")
+    return p
+
+
+def _a_nous(p, racine):
+    """Un torrent peut contenir un lien vers un autre fichier du serveur. Il ne passe que s'il mène à un livre du même format, jamais dans les réglages de Tomarr."""
+    try:
+        vrai, chez = p.resolve(), racine.resolve()
+    except (OSError, RuntimeError):
+        return False
+    return vrai.is_relative_to(chez) or vrai.suffix.lower() == p.suffix.lower() and not vrai.is_relative_to(base.CONFIG.resolve())
+
+
 async def ranger(l, torrent, liste_fichiers):
     from . import demandes
     i, o, reussi, v, torts = l["id"], json.loads(l["oeuvre"]), False, json.loads(l["version"]), []
@@ -127,6 +144,8 @@ async def ranger(l, torrent, liste_fichiers):
     boucle = asyncio.get_running_loop()
     if (langue := json.loads(l["version"]).get("langue")) in PARLEES:
         o["oeuvre"].update(langue=langue, voulue=langue)  # la langue du fichier, pas celle de la fiche
+
+    adultes.retenir(o["oeuvre"])
 
     def depose(d):  # noté tout de suite : si la suite échoue, on ne refera pas ce livre
         detail.append(d)
@@ -143,6 +162,8 @@ async def ranger(l, torrent, liste_fichiers):
                 if racine in p.parents:
                     chemins.append(p)
         manquants = await asyncio.to_thread(lambda: [p for p in chemins if not p.is_file()])
+        if not manquants and await asyncio.to_thread(lambda: any(not _a_nous(p, racine) for p in chemins)):
+            raise fichiers.Erreur("ce téléchargement contient un lien vers un autre dossier du serveur : il est refusé")
         if manquants:
             raise fichiers.Erreur(f"fichier introuvable : {manquants[0]}. Vérifie les dossiers dans les réglages.")
 
@@ -176,8 +197,11 @@ async def ranger(l, torrent, liste_fichiers):
 LIEN = {"id": "lien", "type": "site", "url": "https://lien.invalid", "clair": True}  # une adresse collée : partout sur internet, jamais sur le réseau de la maison
 
 
+LIEN_SIMPLE = {**LIEN, "id": "lien-simple", "sans_navigateur": True}  # collée par quelqu'un d'autre qu'un admin : ton FlareSolverr n'y va pas
+
+
 def source(ident):
-    return LIEN if ident == "lien" else next((s for s in base.lire("indexeurs") if s["id"] == ident), None)
+    return next((s for s in (LIEN, LIEN_SIMPLE) if s["id"] == ident), None) or next((s for s in base.lire("indexeurs") if s["id"] == ident), None)
 
 
 async def recevoir_colis(l):
@@ -190,6 +214,8 @@ async def recevoir_colis(l):
     dossier, boucle, dernier, suite = fichiers.dossier_temp() / f"direct-{i}", asyncio.get_running_loop(), [0.0], 0
     vivant = lambda: bool(base.sql("SELECT 1 FROM telechargements WHERE id=? AND etat='telechargement'", i))
 
+    adultes.retenir(o["oeuvre"])
+
     def depose(d):
         d["voulu"] = True  # un chapitre choisi exprès se range, même pour un manga
         detail.append(d)
@@ -198,13 +224,13 @@ async def recevoir_colis(l):
 
     async def ranger_lot(lot):
         async with _places:
-            faits, maux = await asyncio.to_thread(fichiers.preparer, [dossier / c["nom"] for c in lot], o["oeuvre"], o["tomes"], o["numero"] if len(tout) == 1 else None, lambda f, t: None, list(detail), lambda d: boucle.call_soon_threadsafe(depose, d), _juge(l, v, torts), _exigeant(l, v, o["oeuvre"]))
+            faits, maux = await asyncio.to_thread(fichiers.preparer, [_dedans(dossier, c["nom"]) for c in lot], o["oeuvre"], o["tomes"], o["numero"] if len(tout) == 1 else None, lambda f, t: None, list(detail), lambda d: boucle.call_soon_threadsafe(depose, d), _juge(l, v, torts), _exigeant(l, v, o["oeuvre"]))
         await asyncio.sleep(0)
         sortie.extend(faits)
         soucis.extend(maux)
         for c in lot:
             base.executer("UPDATE colis SET fait=1 WHERE telechargement=? AND rang=?", i, c["rang"])
-            (dossier / c["nom"]).unlink(missing_ok=True)
+            _dedans(dossier, c["nom"]).unlink(missing_ok=True)
         maj(i, sortie=json.dumps(sortie, ensure_ascii=False))
         bibliotheque.rafraichir()
         grimmory.reveiller()
@@ -229,8 +255,8 @@ async def recevoir_colis(l):
                         maj(i, progres=round(min((k - 1 + min(part, 1)) / len(tout), 0.999), 4), message=ou or (f"{octets / 1e6:.0f} Mo reçus" if octets > 5e6 else ""))
                 avance(0, 0)
                 try:
-                    if not (dossier / c["nom"]).is_file():
-                        await planches.prendre(indexeurs.client(), src, json.loads(c["piece"]), dossier / c["nom"], avance)
+                    if not _dedans(dossier, c["nom"]).is_file():
+                        await planches.prendre(indexeurs.client(), src, json.loads(c["piece"]), _dedans(dossier, c["nom"]), avance)
                     lot.append(c)
                     suite = coupures = 0
                 except (httpx.HTTPError, ValueError) as e:
@@ -315,7 +341,7 @@ async def recevoir(l):
             while True:
                 avant = recu[0]
                 try:
-                    await libres.telecharger(indexeurs.client(), v["direct"], dossier / v["nom"], avance, src)
+                    await libres.telecharger(indexeurs.client(), v["direct"], _dedans(dossier, v["nom"]), avance, src)
                     break
                 except httpx.TransportError:
                     if recu[0] - avant < 5e6:  # coupé sans presque rien donner : inutile d'insister
