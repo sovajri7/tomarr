@@ -20,7 +20,7 @@ export function piste(classe = "") {
   const p = h("div", { class: "piste " + classe }), pousser = s => p.scrollBy({ left: s * Math.max(240, p.clientWidth - 160), behavior: "smooth" });
   const f = (s, nom) => h("button", { type: "button", class: "fleche", "aria-label": nom, onclick: () => pousser(s) }, icone(s < 0 ? "gauche" : "droite")), avant = f(-1, "Revenir en arrière"), apres = f(1, "Voir la suite"), e = h("span", { class: "fleches" }, avant, apres);
   /* quatre livres dans une rangée faite pour dix laisseraient un grand vide : ils se couchent, le titre à côté de la couverture */
-  const ranger = () => { const l = [...p.children], col = (classe.includes("grande") ? 192 : 156) * (+getComputedStyle(document.documentElement).getPropertyValue("--gr") || 1); p.classList.toggle("peu", l.length > 0 && l.length * col < p.clientWidth * .62 && l.every(x => x.classList.contains("livre"))); };
+  const ranger = () => { const l = [...p.children]; p.classList.toggle("trapu", l.some(x => x.dataset.g) && l.every(x => !x.dataset.g || ["bd", "webtoon"].includes(x.dataset.g))); const col = (classe.includes("grande") ? 192 : 156) * (+getComputedStyle(document.documentElement).getPropertyValue("--gr") || 1); p.classList.toggle("peu", l.length > 0 && l.length * col < p.clientWidth * .62 && l.every(x => x.classList.contains("livre"))); };
   const dire = () => { avant.disabled = p.scrollLeft < 8; apres.disabled = p.scrollLeft > p.scrollWidth - p.clientWidth - 8; e.hidden = avant.disabled && apres.disabled; };
   p.addEventListener("scroll", dire, { passive: true }); new ResizeObserver(() => { ranger(); dire(); }).observe(p); new MutationObserver(() => { ranger(); dire(); }).observe(p, { childList: true });
   return { p, e };
