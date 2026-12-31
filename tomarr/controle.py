@@ -6,7 +6,7 @@ import time
 import zipfile
 
 from . import homonymie, regles
-from .texte import DESSINES, EXT_IMAGE, PARLEES, EDITIONS, TECHNIQUES, VIDES, _auteur_vu, _autre_oeuvre, _d_affilee, _son, couverture, edition_dite, langue_de, mots, norm, parlants, titre_court
+from .texte import DESSINES, EXT_IMAGE, PARLEES, EDITIONS, TECHNIQUES, VIDES, _auteur_vu, _autre_oeuvre, _d_affilee, _son, couverture, edition_dite, langue_de, mots, norm, parlants, titre_court, titres_propres, tome_nomme
 
 PAGES = {"manga": 40, "bd": 16, "comic": 10}  # moins que cela : un extrait, un chapitre ou une annonce, pas un tome
 RE_EXTRAIT = re.compile(r"\bextraits?\b|\bsample\b|\bpreview\b", re.I)
@@ -91,6 +91,24 @@ def _trop_court(n, o, m, chapitre):
         return None
     mini = PAGES.get(o["genre"], 4) if o.get("est_serie") and m.get("numero") is not None else 4
     return None if n >= mini else f"il n'a que {n} page{'s' if n > 1 else ''}, ce n'est pas un tome entier"
+
+
+def titre_dedans(p, e):
+    """Le titre écrit dans un livre, ou rien."""
+    from . import apports
+    try:
+        return ((apports._de_epub if e == "epub" else apports._de_pdf)(p).get("titre") or "").strip() if e in ("epub", "pdf") else ""
+    except Exception:  # un livre sans fiche se juge sur son nom
+        return ""
+
+
+def autre_tome(p, e, o, tomes, m):
+    """Le titre écrit dans ce livre est celui d'un autre tome de la série : de quoi te poser la question. Un nom de fichier qui confirme le tome suffit."""
+    s, a, n = o.get("serie") or "", o.get("auteurs"), m.get("numero")
+    if n is None or not o.get("est_serie") or not titres_propres(tomes, s, a) or tome_nomme(p.stem, tomes, s, a) == n:
+        return ""
+    k = tome_nomme(t := titre_dedans(p, e), tomes, s, a)
+    return "" if k in (None, n) else f"son titre est « {t[:80]} », celui du tome {k:g}"
 
 
 # ---------- les preuves d'un volume dessiné ----------
@@ -186,6 +204,8 @@ def refus(src, e, o, tomes, m, chapitre=False):
     """Ce qui ne va pas dans ce fichier, en quelques mots, ou None. `src` : le fichier, ou ses images."""
     from . import fichiers
     try:
+        if not chapitre and m.get("numero") is not None and o.get("est_serie") and (n := tome_nomme(src[0].parent.name if e in ("images", "audio") else src[0].stem, tomes, o.get("serie") or "", o.get("auteurs"))) not in (None, m["numero"]):
+            return f"c'est le tome {n:g}, « {next(t['titre'] for t in tomes if t.get('numero') == n)} », pas le {m['numero']:g}"
         if e == "images":
             return _trop_court(len(src), o, m, chapitre)
         p = src[0]
