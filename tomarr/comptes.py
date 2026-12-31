@@ -25,7 +25,7 @@ SESSION = 60 * JOUR
 NIVEAUX = {"utilisateur": 1, "moderateur": 2, "admin": 3}
 TOUS, MODERER = 1, 2
 courant = ContextVar("courant", default=None)  # la personne pour qui on répond ; rien quand Tomarr travaille tout seul
-PREFS = {"theme": "sombre", "masquer": False, "ecartes": {}, "lecteurs": {}, "texte": {}, "photo": "", "accueil": [], "langue": "", "livres": "", "soutien": True, "ecran": {}, "public": False, "choix_public": False, "discrets": {}}  # « choix_public » : a répondu. À part, car la version 31 écrivait « public : non » avec n'importe quel autre réglage
+PREFS = {"theme": "sombre", "masquer": False, "ecartes": {}, "lecteurs": {}, "texte": {}, "photo": "", "accueil": [], "langue": "", "livres": "", "soutien": True, "ecran": {}, "public": False, "choix_public": False, "discrets": {}, "liste_publique": False, "mot": "", "vitrine": []}  # « choix_public » : a répondu. À part, car la version 31 écrivait « public : non » avec n'importe quel autre réglage
 # l'allure de Tomarr pour chacun : la première valeur est celle d'origine
 ECRAN = {"fond": ("", "rouge", "orange", "or", "vert", "turquoise", "bleu", "violet", "rose"), "taille": ("normale", "petite", "grande"), "sous": ("tout", "titre", "rien"),
          "depart": ("accueil", "decouvrir", "collection", "liste", "hors", "calendrier", "demandes", "communaute")}
@@ -42,13 +42,15 @@ DROITS = {
                      "GET /api/rayon/{ident}", "GET /api/auteur", "GET /api/recherche", "POST /api/fiche", "POST /api/autour", "GET /api/liens", "POST /api/ecarter", "GET /api/compte"), TOUS),
     **dict.fromkeys(("GET /api/accueil", "GET /api/accueil/plan", "PUT /api/accueil/plan", "POST /api/accueil/autre", "GET /api/quelire", "GET /api/gouts"), TOUS),
     # demander
-    "POST /api/demandes": TOUS, "GET /api/souhaits": TOUS, "DELETE /api/souhaits/{i}": TOUS,
+    "POST /api/demandes": TOUS, "GET /api/souhaits": TOUS, "POST /api/souhaits/vus": TOUS, "DELETE /api/souhaits/{i}": TOUS,
     # lire
     **dict.fromkeys(("GET /api/bibliotheque", "GET /api/lectures", "GET /api/reprendre", "GET /api/alire", "GET /api/livre/{i}", "GET /api/livre/{i}/pages", "GET /api/livre/{i}/doubles",
                      "GET /api/livre/{i}/page/{n}", "GET /api/livre/{i}/texte/{k}", "GET /api/livre/{i}/piece/{nom:path}", "GET /api/livre/{i}/son/{k}", "GET /api/livre/{i}/fichier", "PUT /api/livre/{i}/position", "PUT /api/livres/statut", "GET /api/envies", "PUT /api/envie", "GET /api/calendrier", "PUT /api/livre/{i}/note",
                      "POST /api/etageres", "PUT /api/etageres/{i}", "DELETE /api/etageres/{i}", "PUT /api/etageres/{i}/livres"), TOUS),
     # ce que les autres lisent
     **dict.fromkeys(("GET /api/communaute", "GET /api/communaute/choix", "GET /api/communaute/{i}", "PUT /api/communaute/cacher"), TOUS),
+    # ses listes, et celles que les autres partagent
+    **dict.fromkeys(("GET /api/listes", "POST /api/listes", "POST /api/listes/pour", "GET /api/listes/{i}", "PATCH /api/listes/{i}", "DELETE /api/listes/{i}", "PUT /api/listes/{i}/oeuvre", "PUT /api/listes/{i}/ordre"), TOUS),
     # ses liseuses
     **dict.fromkeys(("GET /api/liseuses", "POST /api/liseuses", "PATCH /api/liseuses/{i}", "DELETE /api/liseuses/{i}", "GET /api/liseuses/{i}/kobo", "POST /api/liseuses/{i}/cle", "POST /api/liseuses/{i}/envoyer",
                      "POST /api/liseuses/koreader", "GET /api/envois", "DELETE /api/envois/{i}"), TOUS),
@@ -160,7 +162,7 @@ def changer_mdp(i, mdp):
     sel, h = sceller(mdp)
     poser(i, sel=sel, hash=h)
     base.executer("DELETE FROM sessions WHERE utilisateur=?", i)
-    base.executer("DELETE FROM invitations WHERE pour=?", i)  # un lien demandé avant ne sert plus
+    base.executer("DELETE FROM invitations WHERE pour=? OR par=? AND role<>'utilisateur'", i, i)  # un lien demandé avant ne sert plus, et celui qui donne des pouvoirs non plus : un autre l'a peut-être préparé
     retrouve(i)
 
 
@@ -250,21 +252,62 @@ def choisir(**k):
 
 # ---------- entrer ----------
 _essais, _garde, _calcul = {}, threading.RLock(), threading.Semaphore(4)
+CLOUDFLARE = [ipaddress.ip_network(x) for x in """173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17
+    162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32""".split()]  # cloudflare.com/ips
+
+
+def _ip(x):
+    try:
+        a = ipaddress.ip_address(x.strip().strip("[]"))
+        return getattr(a, "ipv4_mapped", None) or a
+    except ValueError:
+        return None
 
 
 def adresse(req: Request):
-    """L'adresse du visiteur. Celle que donne Cloudflare n'est crue que si elle arrive par une machine de la maison."""
-    ip = req.client.host if req.client else "?"
+    """L'adresse du visiteur. Une liste d'adresses n'est crue que si une machine de la maison l'apporte, et par la fin : chaque relais y ajoute celui qui lui parle, le début n'est que ce que le visiteur a bien voulu écrire."""
+    a = _ip(req.client.host) if req.client else None
+    if a and not a.is_global:
+        a = next((x for x in map(_ip, reversed(",".join(req.headers.getlist("x-forwarded-for")).split(","))) if not x or x.is_global), None) or a
+        if any(a in r for r in CLOUDFLARE):  # le dernier relais est Cloudflare : lui sait qui a appelé, et personne n'écrit cet en-tête à sa place
+            a = _ip(req.headers.get("cf-connecting-ip", "")) or a
+    if not a:
+        return "?"
+    return str(ipaddress.ip_network((a, 64), strict=False).network_address) + "/64" if a.version == 6 else str(a)  # un abonné en IPv6 a des milliards d'adresses, mais un seul réseau
+
+
+# ---------- le tout premier compte ----------
+_code = {"v": None}
+MAISON = (".local", ".lan", ".home", ".internal", ".localdomain", ".home.arpa", ".ts.net")
+
+
+def dehors(req):
+    """Cette visite vient-elle d'internet ? Son adresse le dit, ou le nom public par lequel elle est arrivée."""
     try:
-        proche = ipaddress.ip_address(ip).is_private
+        a, h = _ip(adresse(req).split("/")[0]), (req.url.hostname or "").lower().rstrip(".")
     except ValueError:
-        proche = True
-    vrai = ((req.headers.get("cf-connecting-ip") or req.headers.get("x-forwarded-for", "").split(",")[0]).strip()[:60] or ip) if proche else ip
-    try:
-        a = ipaddress.ip_address(vrai)
-        return str(ipaddress.ip_network((a, 64), strict=False).network_address) + "/64" if a.version == 6 and not a.ipv4_mapped else vrai  # un abonné en IPv6 a des milliards d'adresses, mais un seul réseau
-    except ValueError:
-        return vrai
+        return True
+    ip = _ip(h)
+    return not a or a.is_global or (ip.is_global if ip else "." in h and not h.endswith(MAISON))
+
+
+def code_premier():
+    """Ce qu'il faut donner pour créer le premier compte depuis internet : le premier venu ne prend pas la place. Écrit dans le journal seulement, et neuf à chaque démarrage."""
+    if not _code["v"]:
+        c = "".join(secrets.choice("ABCDEFGHJKMNPQRSTUVWXYZ23456789") for _ in range(8))
+        _code["v"] = f"{c[:4]}-{c[4:]}"
+    return _code["v"]
+
+
+def premier(req, code):
+    """À la maison, le premier venu est le bon. Depuis internet, il doit avoir lu le journal."""
+    if not dehors(req):
+        return
+    cles = (f"premier {adresse(req)}", "premier")
+    freiner(cles, (8, 60))
+    if not secrets.compare_digest(re.sub(r"[^A-Z0-9]", "", code.upper()[:40]), code_premier().replace("-", "")):
+        raise HTTPException(403, "Ce n'est pas le bon code. Il est écrit dans le journal de Tomarr : docker logs tomarr")
+    lacher(cles)
 
 
 def _freiner(cles, maxi):
@@ -305,12 +348,32 @@ def lacher(cles):
             _essais.pop(c, None)
 
 
+def rendre(cles):
+    """Cet essai-là était bon, lui seul s'oublie. Les ratés d'avant comptent encore : entrer chez soi ne remet pas à zéro ce qu'on tente chez les autres."""
+    with _garde:
+        for c in cles:
+            if _essais.get(c):
+                _essais[c].pop()
+
+
+def _lieux(u):
+    return {k: t for k, t in (base.cache_lire(f"lieux {u['id']}") or {}).items() if t > time.time() - 90 * JOUR}
+
+
+def _retenir_lieu(u, ici):
+    """D'où cette personne entre d'habitude. L'adresse elle-même n'est écrite nulle part."""
+    l = _lieux(u)
+    if l.get(ici, 0) < time.time() - 7 * JOUR:
+        base.cache_ecrire(f"lieux {u['id']}", dict(sorted({**l, ici: time.time()}.items(), key=lambda x: -x[1])[:20]), 90 * JOUR)
+
+
 def entrer(req, nom, mdp, porte="ip", maxi=12):
     """La personne qui a ce nom et ce mot de passe. Tant que tu es seul, le nom est facultatif."""
     l, nom = toutes(), nom[:40] if isinstance(nom, str) else ""
-    cles = (f"{porte} {adresse(req)}", "nom " + norm(nom))
-    freiner(cles, (maxi, 60))
     u = par_nom(nom) if (nom or "").strip() else l[0] if len(l) == 1 else None
+    ici = base.sceau("lieu " + adresse(req))
+    cles = (f"{porte} {adresse(req)}", *(() if u and ici in _lieux(u) else ("nom " + norm(nom),)))  # ce que des inconnus essaient ailleurs ne ferme pas la porte à un habitué
+    freiner(cles, (maxi, 60))
     attend = None if u else next(iter(base.sql("SELECT sel, hash FROM inscriptions WHERE cle=?", norm(nom))), None)
     x = u or attend
     bon = secrets.compare_digest(_hacher((mdp or "")[:500], x["sel"] if x else "00" * 16), x["hash"] if x else "")
@@ -320,7 +383,8 @@ def entrer(req, nom, mdp, porte="ip", maxi=12):
         if bon and u:
             raise HTTPException(403, "Ton accès est suspendu.")
         raise HTTPException(403, "Nom ou mot de passe incorrect." if len(l) > 1 else "Mot de passe incorrect.")
-    lacher(cles)
+    rendre(cles)
+    _retenir_lieu(u, ici)
     return u
 
 
@@ -328,21 +392,34 @@ def ouvrir(req, rep: Response, i):
     j = secrets.token_urlsafe(32)
     base.executer("DELETE FROM sessions WHERE expire<?", time.time())
     base.executer("INSERT INTO sessions(jeton,expire,utilisateur) VALUES(?,?,?)", _jeton(j), time.time() + SESSION, i)
-    sur = req.url.scheme == "https" or req.headers.get("x-forwarded-proto") == "https"
-    rep.set_cookie("tomarr", j, max_age=SESSION, httponly=True, samesite="strict", secure=sur)
+    rep.set_cookie(SUR if en_https(req) else "tomarr", j, max_age=SESSION, httponly=True, samesite="strict", secure=en_https(req))
     return {"ok": True}
 
 
+SUR = "__Host-tomarr"  # en https : un site voisin, sur le même domaine, ne peut pas en poser un à sa place
+
+
+def en_https(req):
+    return req.url.scheme == "https" or req.headers.get("x-forwarded-proto") == "https"
+
+
+def temoin(req):
+    """Ce que le navigateur garde pour prouver qu'on est entré."""
+    return req.cookies.get(SUR) or req.cookies.get("tomarr")
+
+
 def fermer(req, rep: Response):
-    base.executer("DELETE FROM sessions WHERE jeton=?", _jeton(req.cookies.get("tomarr")))
+    base.executer("DELETE FROM sessions WHERE jeton IN (?,?)", _jeton(req.cookies.get(SUR)), _jeton(req.cookies.get("tomarr")))
     rep.delete_cookie("tomarr")
+    if en_https(req):
+        rep.delete_cookie(SUR, secure=True, httponly=True, samesite="strict")
 
 
 _reconnus = {"cle": None, "l": {}}
 
 
 def reconnaitre(req: Request):
-    if not (j := req.cookies.get("tomarr")):
+    if not (j := temoin(req)):
         return None
     j, cle = _jeton(j), base.version("sessions", "utilisateurs")
     if _reconnus["cle"] != cle:  # un compte suspendu ou un appareil déconnecté ne passe plus à la requête suivante
