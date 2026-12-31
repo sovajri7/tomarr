@@ -3,9 +3,8 @@ On ne refuse que ce qui est sûr : dans le doute, le livre passe."""
 import collections
 import re
 import time
-import zipfile
 
-from . import homonymie, regles
+from . import bornes, homonymie, regles
 from .texte import DESSINES, EXT_IMAGE, PARLEES, EDITIONS, TECHNIQUES, VIDES, _auteur_vu, _autre_oeuvre, _d_affilee, _son, couverture, edition_dite, langue_de, mots, norm, parlants, titre_court, titres_propres, tome_nomme
 
 PAGES = {"manga": 40, "bd": 16, "comic": 10}  # moins que cela : un extrait, un chapitre ou une annonce, pas un tome
@@ -41,15 +40,39 @@ def _autre_livre(f, o, tomes, m):
 DEBUT = 60000  # les premières pages : la page de titre y est, avec le nom de l'auteur
 
 
+def _chapitres(z):
+    """Les pages d'un EPUB, dans l'ordre. Certains éditeurs les nomment en .xml."""
+    return sorted((i for i in z.infolist() if i.filename.rsplit(".", 1)[-1].lower() in ("xhtml", "html", "htm", "xml") and not i.filename.upper().startswith("META-INF/") and i.file_size < 5e6), key=lambda i: i.filename)
+
+
+RE_CACHE = re.compile(r"<(/?)(style|script|head)\b", re.I)
+
+
+def _nu(z, i):
+    """Le texte d'une page. Ce qui est entre <style>, <script> ou <head> et leur fin n'est pas à lire."""
+    t, r, k, ouvert = bornes.lire(z, i, 5_000_000).decode("utf8", "replace"), [], 0, None
+    for m in RE_CACHE.finditer(t):
+        if ouvert is None and not m[1]:
+            r.append(t[k:m.start()])
+            ouvert, k = m[2].lower(), m.start()
+        elif ouvert == m[2].lower() and m[1]:
+            ouvert, k = None, t.find(">", m.end()) + 1 or len(t)
+    r.append(t[k:])
+    return re.sub(r"<[^<>]+>|&\w{1,12};", " ", " ".join(r))
+
+
 def _debut_epub(z):
     """Les premières pages d'un EPUB, et un morceau du milieu pour la langue."""
-    l = sorted((i for i in z.infolist() if i.filename.rsplit(".", 1)[-1].lower() in ("xhtml", "html", "htm") and i.file_size < 5e6), key=lambda i: i.filename)
-    lire = lambda i: re.sub(r"<[^>]+>|&\w+;", " ", re.sub(r"(?is)<(style|script|head).*?</\1>", " ", z.read(i).decode("utf8", "replace")))
-    t, k = "", 0
+    l, t, k = _chapitres(z), "", 0
     while k < len(l) and k < 40 and len(t) < DEBUT:
-        t += " " + lire(l[k])
+        t += " " + _nu(z, l[k])
         k += 1
-    return t[:DEBUT], lire(max(l, key=lambda i: i.file_size))[:20000] if l else ""
+    return t[:DEBUT], _nu(z, max(l, key=lambda i: i.file_size))[:20000] if l else ""
+
+
+def _lire_tout(p):
+    with bornes.ouvrir(p) as z:
+        return " ".join(_nu(z, i) for i in _chapitres(z))
 
 
 def _debut_pdf(p):
@@ -65,8 +88,9 @@ def _debut_pdf(p):
             d.close()
 
 
-def _autre_contenu(f, debut, milieu, o, tomes, m, muet=False):
-    """Ce que disent les pages elles-mêmes : la langue, puis le titre et l'auteur. `muet` : la fiche du fichier ne vaut rien, seules les pages parlent."""
+def _autre_contenu(f, debut, milieu, o, tomes, m, muet=False, tout=None):
+    """Ce que disent les pages elles-mêmes : la langue, puis le titre et l'auteur. `muet` : la fiche du fichier ne vaut rien, seules les pages parlent.
+    `tout` : de quoi lire le livre entier, quand ses premières pages ne nomment pas l'auteur. Une fiche peut dire un livre et les pages en être un autre."""
     langue = langue_de(milieu) or langue_de(debut)
     regle = regles.langues(regles.pour(o["genre"])["langue"])
     if langue in PARLEES and regle and langue not in (regles.langue_de(o), regle[0] if not o.get("voulue") else ""):
@@ -82,8 +106,13 @@ def _autre_contenu(f, debut, milieu, o, tomes, m, muet=False):
     if not muet and qui and not _proches({x for a in qui for x in mots(a, True) if len(x) > 2}, {x for a in [*(o.get("auteurs") or []), *(m.get("auteurs") or [])] for x in mots(a, True) if len(x) > 2}) and not {norm(a) for a in qui} & {norm(n) for n in noms}:
         return f"il est signé {', '.join(qui[:2])[:80]}, pas {(o.get('auteurs') or m.get('auteurs'))[0]}"
     if muet and not _d_affilee([titre_court(n) for n in noms], debut) and not _proches(set(parlants(f.get("titre") or "")), {x for n in noms for x in parlants(n)}):
-        return "ni le titre ni l'auteur n'y sont écrits"
+        return NI
+    if tout and len(e := set(norm(texte := tout()).split())) > 1500 and not _proches(voulus, e) and not _d_affilee([titre_court(n) for n in noms], texte):
+        return NI
     return None
+
+
+NI = "ni le titre ni l'auteur n'y sont écrits"
 
 
 def _trop_court(n, o, m, chapitre):
@@ -112,7 +141,7 @@ def autre_tome(p, e, o, tomes, m):
 
 
 # ---------- les preuves d'un volume dessiné ----------
-RE_PAGE = re.compile(r"[\s._\-–(\[]*(?:pages?|pag|pg|p|scan|img|image|planche)?[\s._\-–]*\d{1,5}[a-z]?(?:[\s._\-–]*\d{1,5})?[)\]]*\s*$", re.I)
+RE_PAGE = re.compile(r"(?:(?<![\s._\-–(\[])[\s._\-–(\[]++)?(?:(?:pages?|pag|pg|p|scan|img|image|planche)[\s._\-–]*+)?\d{1,5}[a-z]?(?:[\s._\-–]*+\d{1,5})?[)\]]*+\s*+$", re.I)
 SUR, FAUX, LOIN = 0.6, 0.85, 0.4  # relevé sur six cents tomes : sa couverture dépasse 0,6 neuf fois sur dix, celle d'un autre tome jamais 0,85 sans que ce soit lui
 
 
@@ -178,6 +207,29 @@ def _par_la_couverture(p, tomes, n):
     return None, None
 
 
+def _colore(b):
+    """Une page en couleur. Un papier jauni donne partout la même teinte : ce n'est pas de la couleur."""
+    from PIL import ImageChops, ImageStat
+    i = bornes.image(b)
+    l, h = i.size
+    i.draft("RGB", (80, 120))
+    r, v, b = bornes.tenable(i).convert("RGB").resize((40, 60)).split()
+    ecart = lambda x, y: ImageStat.Stat(ImageChops.subtract(x, y, 2, 128)).stddev[0]
+    return max(ecart(r, b), ecart(r, v), ecart(v, b)) > 7, h / l
+
+
+def _album(p):
+    """Des pages en couleur au format d'un album : une BD, pas un manga. C'est ainsi qu'un « Eden » s'était rangé dans un autre."""
+    from . import fichiers
+    with bornes.ouvrir(p) as z:
+        l = sorted((n for n in z.namelist() if fichiers.utile(n) and fichiers.ext(n) in EXT_IMAGE), key=fichiers.ordre)
+        if len(l) < 20:
+            return False
+        vues = [_colore(bornes.lire(z, l[len(l) * k // 10])) for k in (3, 4, 5, 6, 7)]
+    formes = sorted(f for _, f in vues)
+    return sum(c for c, _ in vues) >= 4 and 1.1 < formes[2] < 1.34
+
+
 def preuve(src, e, o, tomes, m, chapitre=False):
     """Ce volume est-il le bon ? ("oui" | "non" | "doute" | None, pourquoi). On ne dit non que sur pièces."""
     from . import fichiers
@@ -192,6 +244,8 @@ def preuve(src, e, o, tomes, m, chapitre=False):
                 return "oui", ""  # la couverture du catalogue : rien ne prouve mieux
         if noms and not chapitre and o.get("est_serie") and (x := next((x for y in etiquettes(noms) if (x := edition_dite(y, _noms(o, None, {})))), None)):
             return "doute", f"c'est une autre édition, « {EDITIONS[x]} »"
+        if o["genre"] == "manga" and e != "images" and noms and not chapitre and _album(src[0]):
+            return "doute", "ses pages sont en couleur et au format d'un album : c'est plutôt une BD"
         dit, lu = _dit_par_les_pages(noms, o) if noms else (None, "")
         if dit == "non":  # « Dragon Ball Full Color » est bien Dragon Ball, « Player One » n'est pas Player
             return ("non", f"ses pages portent un autre nom, « {re.sub(r'[_.]+', ' ', lu).strip()[:80]} »") if ambigu(o) else (None, "")
@@ -232,15 +286,15 @@ def refus(src, e, o, tomes, m, chapitre=False):
             f = _de_epub(p)
             if dit := _autre_livre(f, o, tomes, m):
                 return dit
-            with zipfile.ZipFile(p) as z:
+            with bornes.ouvrir(p) as z:
                 images = sum(fichiers.ext(n) in EXT_IMAGE for n in z.namelist())
                 texte = sum(i.file_size for i in z.infolist() if fichiers.ext(i.filename) in ("xhtml", "html", "htm", "xml"))
-                debut = _debut_epub(z)
+                debut, tout = _debut_epub(z), lambda: _lire_tout(p)
             if images < 4 and texte < 6000:
                 return "il est presque vide"
             if RE_EXTRAIT.search(f.get("titre") or "") and not any(RE_EXTRAIT.search(n) for n in _noms(o, tomes, m)):
                 return "ce n'est qu'un extrait"
-            return _autre_contenu(f, *debut, o, tomes, m)
+            return _autre_contenu(f, *debut, o, tomes, m, tout=tout)
     except Exception:  # un fichier que l'on ne sait pas lire : la suite du rangement dira ce qu'il en est
         return None
     return None
