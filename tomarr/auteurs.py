@@ -29,7 +29,7 @@ async def _signes(nom, ref=None):
     rep = await asyncio.gather(*q, return_exceptions=True)
     if all(isinstance(r, Exception) for r in rep):
         raise rep[0]
-    l = {o["id"]: o for r in rep if not isinstance(r, Exception) for x in r["results"] if x.get("trackName") and (o := _apple(x))["langue"] == regles.maison() and any(_meme(nom, a) for a in o["auteurs"])}
+    l = {o["id"]: o for r in rep if not isinstance(r, Exception) for x in r["results"] if x.get("trackName") and (o := _apple(x))["langue"] == regles.maison() and not o.get("copie") and any(_meme(nom, a) for a in o["auteurs"])}
     refs = collections.Counter(o["refs"][a] for o in l.values() for a in o["refs"] if _meme(nom, a))
     return ref or (refs.most_common(1)[0][0] if refs else None), numeroter(sorted(l.values(), key=lambda o: o["date"] or "", reverse=True))
 
@@ -70,7 +70,7 @@ async def oeuvres(nom, famille, ref=None, tout=False):
         ref = max(set(c), key=c.count)
     j = await _json("https://itunes.apple.com/lookup", params={"id": ref, "entity": "ebook", "sort": "recent", "limit": 200, **ici()})
     l = [_apple(r) for r in j["results"] if r.get("trackName")]
-    l = [o for o in l if o["langue"] == regles.maison()]
+    l = [o for o in l if o["langue"] == regles.maison() and not o.get("copie")]
     l.sort(key=lambda o: o["date"] or "", reverse=True)
     return ref, _uniques(l)
 
@@ -84,7 +84,7 @@ def _uniques(l):
 
 
 async def _anilist_staff(nom, ref, pages=1):
-    media = f"staffMedia(type:MANGA,sort:START_DATE_DESC,perPage:25){{pageInfo{{hasNextPage}} nodes{{{_CHAMPS} popularity}}}}"
+    media = f"staffMedia(type:MANGA,sort:START_DATE_DESC,perPage:25){{pageInfo{{hasNextPage}} nodes{{{_CHAMPS} popularity averageScore relations{{edges{{relationType(version:2)}}}}}}}}"
     if ref:
         q = {"query": f"query($i:Int){{Page(perPage:1){{staff(id:$i){{id name{{full}} {media}}}}}}}", "variables": {"i": int(ref)}}
     else:
@@ -97,13 +97,15 @@ async def _anilist_staff(nom, ref, pages=1):
     for page in range(2, pages + 1):
         if not suite:
             break
-        j = await _json("https://graphql.anilist.co", JOUR * 2, "POST", json={"query": f"query($i:Int,$p:Int){{Staff(id:$i){{staffMedia(type:MANGA,sort:START_DATE_DESC,page:$p,perPage:25){{pageInfo{{hasNextPage}} nodes{{{_CHAMPS} popularity}}}}}}}}", "variables": {"i": s["id"], "p": page}})
+        j = await _json("https://graphql.anilist.co", JOUR * 2, "POST", json={"query": f"query($i:Int,$p:Int){{Staff(id:$i){{staffMedia(type:MANGA,sort:START_DATE_DESC,page:$p,perPage:25){{pageInfo{{hasNextPage}} nodes{{{_CHAMPS} popularity averageScore relations{{edges{{relationType(version:2)}}}}}}}}}}}}", "variables": {"i": s["id"], "p": page}})
         x = j["data"]["Staff"]["staffMedia"]
         s["staffMedia"]["nodes"] += x["nodes"]
         suite = x["pageInfo"]["hasNextPage"]
     l = _uniques(_series([m for m in s["staffMedia"]["nodes"] if m.get("format") in ("MANGA", "ONE_SHOT")]))
-    lus = {f"anilist:{m['id']}": m.get("popularity") or 0 for m in s["staffMedia"]["nodes"]}
-    return s["id"], [{**o, "_lu": lus.get(o["id"], 0)} for o in l]
+    par = {f"anilist:{m['id']}": m for m in s["staffMedia"]["nodes"]}
+    # un récit en un chapitre, ou ce que d'autres ont tiré d'une série : sur sa page, oui, mais pas parmi ses grandes œuvres
+    a_part = lambda m: m.get("format") == "ONE_SHOT" or any(e.get("relationType") == "PARENT" for e in ((m.get("relations") or {}).get("edges") or []))
+    return s["id"], [{**o, "_lu": par[o["id"]].get("popularity") or 0, "_note": par[o["id"]].get("averageScore"), "_a_part": a_part(par[o["id"]])} for o in l]
 
 
 # ---------- ce qui n'existe qu'en papier ----------
