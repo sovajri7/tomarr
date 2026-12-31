@@ -1,12 +1,11 @@
 """Le petit logo de chaque site, pris sur le site lui-même et gardé un mois."""
-import asyncio
 import base64
 import re
 from urllib.parse import urljoin
 
 import httpx
 
-from . import base, flux, indexeurs
+from . import base, flux, indexeurs, reseau
 from .sources import JOUR
 
 NAVIGATEUR = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36", "Accept-Language": "fr,en;q=0.7"}
@@ -69,9 +68,13 @@ async def logo(source, site):
     if v is None:
         s = {"url": (base.lire(source) or {}).get("url") or ""} if source in ("qbit", "grimmory") else next((s for s in base.lire("indexeurs") if s["id"] == source), None)
         i = None if not s else {"lien": s["url"]} if site == "_" else next((i for i in await indexeurs.lister(s) if i["id"] == site), None)
+        if not i:  # un site inventé ne laisse pas de trace
+            return None
         v = {"type": None, "image": ""}
-        if i and re.match(r"https?://", i.get("lien") or ""):
-            async with httpx.AsyncClient(timeout=8, headers=NAVIGATEUR, transport=flux.Transport()) as c:
+        if source in ("qbit", "grimmory"):
+            reseau.essayer(s["url"])
+        if re.match(r"https?://", i.get("lien") or ""):
+            async with reseau.Client(True, timeout=8, headers=NAVIGATEUR) as c:
                 b = await _suivre(c, s, urljoin(i["lien"], "/favicon.ico"))
                 if not nature(b):
                     page = (await _suivre(c, s, i["lien"])).decode("utf-8", "replace")
