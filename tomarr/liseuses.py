@@ -264,7 +264,7 @@ def renommer(i: int, nom: str | None = Body(None), leger: bool | None = Body(Non
 def oublier(i: int):
     l = _la_mienne(i)
     if l["sorte"] == "kobo":
-        livres._chez_grimmory(_couper_kobo, comptes.moi())
+        livres._chez_grimmory(_couper_kobo, comptes.moi(), True)
     _effacer(i)
     return {"ok": True}
 
@@ -277,19 +277,19 @@ def _effacer(i):
 
 
 def deconnecter(u):
-    """Le mot de passe a changé : ce qui ouvrait la bibliothèque sans lui doit être relié de nouveau. Une adresse d'e-mail n'ouvre rien, elle reste."""
-    couper(u)
+    """Le mot de passe a changé : ce qui ouvrait la bibliothèque sans lui doit être relié de nouveau, avec d'autres clés. Une adresse d'e-mail n'ouvre rien, elle reste."""
+    couper(u, True)
     for l in base.sql("SELECT id FROM liseuses WHERE utilisateur=? AND sorte<>'courriel'", u["id"]):
         _effacer(l["id"])
 
 
-def couper(u):
-    """Ferme ce que Grimmory ouvre directement à ses liseuses, sans passer par Tomarr."""
-    if not grimmory.actif() or not base.sql("SELECT 1 FROM liseuses WHERE utilisateur=?", u["id"]):
+def couper(u, changer=False):
+    """Ferme ce que Grimmory ouvre directement à ses liseuses, sans passer par Tomarr. `changer` : les clés d'avant n'ouvriront plus rien, même une fois l'accès rendu."""
+    if not grimmory.actif():
         return
     for f in (_couper_kobo, _couper_koreader):
         try:
-            f(u)
+            f(u, changer)
         except grimmory.Erreur as e:
             journal.info("liseuses de %s : %s", u["id"], e)
 
@@ -305,7 +305,7 @@ def rouvrir(u):
 
 def effacer(u):
     """La personne s'en va, ses liseuses aussi."""
-    couper(u)
+    couper(u, True)
     for l in base.sql("SELECT id FROM liseuses WHERE utilisateur=?", u["id"]):
         _effacer(l["id"])
 
@@ -343,24 +343,36 @@ def _etagere_kobo(c):
     return next((t["id"] for t in c.appel("GET", "/shelves") or [] if t.get("name") == "Kobo"), None)
 
 
-def _couper_kobo(u):
-    if not (c := lectures.client(u)):
-        return
-    with c:
-        r = c.appel("GET", "/kobo-settings")
-        if r.get("syncEnabled"):
-            c.appel("PUT", "/kobo-settings", json={**r, "syncEnabled": False})
+RE_JAMAIS_SERVI = re.compile(r"not found|404|droit|403", re.I)
 
 
-def _couper_koreader(u):
+def _couper_kobo(u, changer=False):
     if not (c := lectures.client(u)):
         return
     with c:
         try:
-            if c.appel("GET", "/koreader-users/me").get("syncEnabled"):
-                c.appel("PATCH", "/koreader-users/me/sync", params={"enabled": "false"})
+            r = c.appel("GET", "/kobo-settings")
+            if r.get("syncEnabled"):
+                c.appel("PUT", "/kobo-settings", json={**r, "syncEnabled": False})
+            if changer and r.get("token"):
+                c.appel("PUT", "/kobo-settings/token")
         except grimmory.Erreur as e:
-            if not re.search(r"not found|404|droit", str(e), re.I):  # elle ne s'en est jamais servie
+            if not RE_JAMAIS_SERVI.search(str(e)):
+                raise
+
+
+def _couper_koreader(u, changer=False):
+    if not (c := lectures.client(u)):
+        return
+    with c:
+        try:
+            r = c.appel("GET", "/koreader-users/me")
+            if r.get("syncEnabled"):
+                c.appel("PATCH", "/koreader-users/me/sync", params={"enabled": "false"})
+            if changer and r.get("username"):
+                c.appel("PUT", "/koreader-users/me", json={"username": r["username"], "password": cle_lisible()})
+        except grimmory.Erreur as e:
+            if not RE_JAMAIS_SERVI.search(str(e)):
                 raise
 
 
@@ -466,7 +478,7 @@ def _preparer(e):
             with grimmory.Client() as c:
                 k = (c.appel("GET", "/settings") or {}).get("koboSettings") or {}
             if lecture.genre(f) != "page" or not k.get("convertCbxToEpub"):
-                raise livrel.Erreur("La Kobo ne prend les BD que si Grimmory les convertit : Réglages, Grimmory, « BD et mangas sur Kobo »." if lecture.genre(f) == "page" else "La synchronisation Kobo ne prend que les EPUB et les BD.")
+                raise livrel.Erreur("La Kobo ne prend les BD que si Grimmory les convertit : Réglages, Bibliothèque, « BD et mangas sur Kobo »." if lecture.genre(f) == "page" else "La synchronisation Kobo ne prend que les EPUB et les BD.")
             if (f.get("ko") or 0) / 1000 > (k.get("conversionLimitInMbForCbx") or 100):
                 raise livrel.Erreur("Cette BD dépasse le poids que Grimmory accepte de convertir pour Kobo.")
         with lectures.client(u) as c:
