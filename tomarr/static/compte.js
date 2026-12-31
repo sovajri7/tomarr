@@ -40,7 +40,7 @@ const lienDe = r => `${(r.adresse || location.origin).replace(/\/$/, "")}/#/invi
 function montrerLien(titre, dit, lien, texte) {
   const d = fenetre(titre, { class: "etroite" }), c = h("input", { class: "champ", readOnly: true, value: lien, "aria-label": "Lien", onfocus: e => e.target.select() });
   const mobile = navigator.share && matchMedia("(hover:none)").matches;
-  const b = h("button", { type: "button", class: "bouton", onclick: async () => { const t = await donner(lien, texte); if (t) annoncer(t); else c.select(); } }, icone(mobile ? "partager" : "coche"), mobile ? "Partager le lien" : "Copier le lien");
+  const b = h("button", { type: "button", class: "bouton", onclick: async () => { const t = await donner(lien, texte); if (t) annoncer(t); else c.select(); } }, icone(mobile ? "partager" : "copier"), mobile ? "Partager le lien" : "Copier le lien");
   d.append(h("header", {}, h("h2", {}, titre), h("p", { class: "dit" }, dit)), h("div", { class: "corps" }, c), h("footer", {}, b, h("button", { type: "button", class: "bouton doux", onclick: () => d.close() }, "Fermer")));
   d.showModal(); b.focus();
 }
@@ -91,7 +91,7 @@ function regler(u, fini) {
   const d = fenetre(u.nom, { class: "etroite" }), moiMeme = u.id === moi().id;
   const fait = (t, f) => async e => { const b = e.currentTarget; b.disabled = true; try { await f(); if (t) annoncer(t); fini(); } catch (x) { annoncer(majuscule(x.message), true); } b.disabled = false; };
   let arme = 0; const enlever = h("button", { type: "button", class: "lien ko", onclick: async e => { if (!arme) { arme = 1; enlever.textContent = `Supprimer ${u.nom} pour de bon ?`; setTimeout(() => { arme = 0; enlever.textContent = "Supprimer ce compte"; }, 4000); return; } await fait(`${u.nom} n'a plus de compte`, async () => { await api("personnes/" + u.id, "DELETE"); d.close(); })(e); } }, "Supprimer ce compte");
-  d.append(h("header", { class: "tete-personne" }, pastille(u.nom, "grande"), h("div", {}, h("h2", {}, u.nom), h("p", { class: "dit" }, [u.vu ? "Vu " + jours(u.vu) : "Pas encore venu", u.demandes && pluriel(u.demandes, "demande")].filter(Boolean).join(", ")))),
+  d.append(h("header", { class: "tete-personne" }, pastille(u.nom, "grande"), h("div", {}, h("h2", {}, u.nom), h("p", { class: "dit" }, u.vu ? "Vu " + jours(u.vu) : "Pas encore venu", u.demandes > 0 && [", ", h("button", { type: "button", class: "lien", onclick: () => { d.close(); aller({ vue: "demandes", qui: u.nom }); } }, pluriel(u.demandes, "demande"))]))),
     h("div", { class: "corps" }, moiMeme ? h("p", { class: "note" }, "C'est toi. Un autre admin peut changer ton rôle.") : droits(u, async k => { await api("personnes/" + u.id, "PATCH", k); fini(); }),
       !moiMeme && h("div", { class: "pied" }, h("button", { type: "button", class: "bouton doux", onclick: fait("", async () => { await donnerLien(u); d.close(); }) }, "Mot de passe oublié"),
         h("button", { type: "button", class: "bouton doux", onclick: fait(u.actif ? `${u.nom} ne peut plus entrer` : `${u.nom} peut de nouveau entrer`, async () => { await api("personnes/" + u.id, "PATCH", { actif: !u.actif }); d.close(); }) }, u.actif ? "Suspendre" : "Rétablir"), enlever)),
