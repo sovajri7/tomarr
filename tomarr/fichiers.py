@@ -543,7 +543,7 @@ def infos_pour(o, tomes, numero, chapitre=False, fichier=""):
         rep = numero_txt(numero, 3 if chapitre else 2)
         etiq = "" if numero is None else f"Ch. {rep}" if chapitre else f"T{rep}"
         if o.get("genre") == "audio":
-            m["titre_fiche"] = titre or o["titre"]
+            m["titre_fiche"] = titre or (o["titre"] if numero in (None, o.get("numero")) else f"{o['serie']} T{numero_txt(numero, 1)}")
         else:
             m["titre_fiche"] = titre or (o["serie"] if numero is None else f"{o['serie']} {'Chapitre ' if chapitre else 'T'}{numero_txt(numero, 1)}")
         m["nom"] = " - ".join(x for x in (o["serie"], etiq, titre) if x)
