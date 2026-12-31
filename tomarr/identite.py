@@ -2,17 +2,19 @@
 
 Les propositions viennent des catalogues de Tomarr et des recherches de Grimmory, ensemble et au fil de l'eau ; c'est toujours Grimmory qui enregistre."""
 import asyncio
+import contextlib
 import json
 import logging
 import re
 import secrets
 import time
+from urllib.parse import urljoin
 
 import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from . import bibliotheque, couvertures as images_, grimmory, lecture, livres, logos, parcourir, soin, sources
+from . import bibliotheque, couvertures as images_, flux, grimmory, indexeurs, lecture, livres, logos, parcourir, pose, soin, sources
 from .comptes import connecte
 from .texte import DESSINES, cle_serie, couverture, norm
 
@@ -146,33 +148,59 @@ async def couvertures(i: int, q: str = ""):
     return _flux(_ensemble([("le catalogue", serie), ("les libraires", libraires), ("la recherche d'images", images)]))
 
 
-def _chemin(i, fin):
-    return f"/books/{i}/metadata/{'audiobook-' if _de_quoi(i)['genre'] == 'audio' else ''}cover/{fin}"
+AILLEURS = {"url": "https://nulle-part.invalid"}  # aucune adresse n'a de passe-droit : toutes doivent être sur internet
 
 
-def _revoir(c, i):
-    """Grimmory a changé la couverture : son adresse change, les écrans ouverts la verront."""
-    n = c.livre(i)
-    bibliotheque.remettre(n)
-    return {"ok": True, "image": parcourir.image({"id": i, "couv": grimmory.reduire(n)["couv"]})}
+async def _chercher(url):
+    """L'image à cette adresse, jamais prise dans le réseau de la maison. Une connexion abîme parfois un envoi : trois essais."""
+    for essai in range(3):
+        ou, b = url, b""
+        try:
+            for _ in range(5):
+                if not await flux.permis(AILLEURS, ou):
+                    raise HTTPException(400, "Tomarr ne va pas à cette adresse.")
+                async with indexeurs.client().stream("GET", ou, headers=images_.entetes(ou), timeout=httpx.Timeout(25, connect=8)) as r:
+                    if r.is_redirect:
+                        ou = urljoin(ou, r.headers["location"])
+                        continue
+                    if 400 <= r.status_code < 500 and r.status_code != 429:
+                        break
+                    r.raise_for_status()
+                    async for x in r.aiter_bytes():
+                        b += x
+                        if len(b) > MAXI:
+                            raise HTTPException(413, "Cette image est trop lourde.")
+                break
+            if im := await asyncio.to_thread(images_.lisible, b):
+                return im
+            break
+        except httpx.HTTPError:
+            await asyncio.sleep(.4 * 2 ** essai)
+    raise HTTPException(502, "Ce site n'a pas donné son image.")
+
+
+def _etat(i):
+    return {"ok": True, "image": parcourir.image(livres._ouvrir(lecture.fiche, i)), "en_route": pose.version(i) is not None, "souci": pose.souci(i)}
+
+
+def _poser(i, b=None, rendre=False):
+    """Tous les écrans la montrent aussitôt ; Grimmory l'enregistre à son rythme."""
+    livres._ouvrir(lecture.fiche, i)
+    pose.confier(i, b, rendre)
+    return _etat(i)
+
+
+@routes.get("/api/livre/{i}/couverture")
+def ou_en_est(i: int):
+    return _etat(i)
 
 
 @routes.put("/api/livre/{i}/couverture")
-def prendre(i: int, url: str = Body(embed=True)):
+async def prendre(i: int, url: str = Body(embed=True)):
     if not re.fullmatch(r"https://[^\s\"'<>\\]{4,1500}", url):
         raise HTTPException(400, "Il faut l'adresse d'une image, qui commence par https://.")
-
-    def f():
-        with grimmory.Client() as c:
-            if images_.entetes(url):  # ces sites ne donnent leurs images qu'à qui se présente
-                if not (t := logos.nature(b := images_.prendre(url) or b"")):
-                    raise HTTPException(502, "Ce site n'a pas donné son image.")
-                c.appel("POST", _chemin(i, "upload"), patience=60, files={"file": ("couverture." + t[6:].replace("jpeg", "jpg"), b, t)})
-            else:
-                c.appel("POST", _chemin(i, "from-url"), patience=60, json={"url": url})
-            soin.choisie(i)
-            return _revoir(c, i)
-    return livres._chez_grimmory(f)
+    b = await _chercher(url)
+    return await asyncio.to_thread(_poser, i, b)
 
 
 @routes.post("/api/livre/{i}/couverture")
@@ -183,27 +211,18 @@ async def deposer(i: int, req: Request):
         b += x
         if len(b) > MAXI:
             raise HTTPException(413, "Cette image est trop lourde.")
-    t = logos.nature(b)
-    if t not in ("image/jpeg", "image/png", "image/webp"):
+    if logos.nature(b) not in ("image/jpeg", "image/png", "image/webp"):
         raise HTTPException(400, "Choisis une image JPEG, PNG ou WebP.")
-
-    def f():
-        with grimmory.Client() as c:
-            c.appel("POST", _chemin(i, "upload"), patience=60, files={"file": ("couverture." + t[6:].replace("jpeg", "jpg"), b, t)})
-            soin.choisie(i)
-            return _revoir(c, i)
-    return await asyncio.to_thread(livres._chez_grimmory, f)
+    return await asyncio.to_thread(_poser, i, b)
 
 
 @routes.delete("/api/livre/{i}/couverture")
 def rendre(i: int):
     """La première page du fichier, comme au premier jour."""
-    def f():
-        with grimmory.Client() as c:
-            c.appel("POST", f"/books/{i}/regenerate-{'audiobook-' if _de_quoi(i)['genre'] == 'audio' else ''}cover", patience=60)
-            soin.choisie(i)
-            return _revoir(c, i)
-    return livres._chez_grimmory(f)
+    f, b = livres._ouvrir(lecture.fiche, i), None
+    with contextlib.suppress(Exception):  # un livre audio, un fichier qui s'ouvre mal : l'ancienne reste jusqu'à la réponse de Grimmory
+        b = images_.lisible(lecture.face(lecture.chemin(f), lecture.genre(f)))
+    return _poser(i, b, True)
 
 
 # ---------- l'identité ----------
@@ -284,7 +303,7 @@ async def identites(i: int, titre: str = "", auteur: str = "", isbn: str = "", n
 
 
 @routes.put("/api/livre/{i}/identite")
-def identifier(i: int, jeton: str = Body(), champs: dict = Body(), couverture_aussi: bool = Body(False)):
+async def identifier(i: int, jeton: str = Body(), champs: dict = Body(), couverture_aussi: bool = Body(False)):
     """Ce livre est celui-là. Ce que l'ancienne fiche disait de l'autre s'en va avec elle."""
     if not (p := _propositions.get(jeton)):
         raise HTTPException(410, "Cette proposition a expiré, relance la recherche.")
@@ -294,15 +313,21 @@ def identifier(i: int, jeton: str = Body(), champs: dict = Body(), couverture_au
     if isinstance(pages, int) and 0 < pages < 20000:
         fiche["pageCount"] = pages
     vides = [*vides, "subtitle", *(t for t in TRACES if t not in p[1])]
-    dit = {"ok": True}
+    face = asyncio.create_task(_chercher(p[2])) if couverture_aussi and p[2] else None  # l'image arrive pendant que Grimmory écrit la fiche
 
     def f():
         with grimmory.Client() as c:
             c.corriger(i, fiche, vides)
-            if couverture_aussi and p[2]:
-                try:
-                    c.appel("POST", _chemin(i, "from-url"), patience=60, json={"url": p[2]})
-                except grimmory.Erreur as e:  # la fiche est bonne, l'image attendra
-                    dit["souci"] = f"La fiche est changée, mais pas la couverture : {e}."
-            return {**_revoir(c, i), **dit}
-    return livres._chez_grimmory(f)
+            bibliotheque.remettre(c.livre(i))
+    try:
+        await asyncio.to_thread(livres._chez_grimmory, f)
+    except BaseException:
+        if face:
+            face.cancel()
+        raise
+    if not face:
+        return {**_etat(i), "souci": ""}
+    try:
+        return await asyncio.to_thread(_poser, i, await face)
+    except HTTPException:  # la fiche est bonne, l'image attendra
+        return {**_etat(i), "souci": "La fiche est changée, mais pas la couverture : ce site n'a pas donné son image."}
