@@ -8,7 +8,7 @@ import { segments } from "./compte.js";
 /* ---------- demandes : ce qui t'attend, ce qui arrive, ce qui se cherche, ce que tu suis ---------- */
 const ETAPES = ["Demandé", "Trouvé", "Téléchargé", "Rangé"];
 const PRIORITES = [["2", "Haute"], ["1", "Normale"], ["0", "Basse"]], dite = d => d.priorite !== 1 && h("span", { class: "priorite" }, d.priorite > 1 ? "Priorité haute" : "Priorité basse");
-let donnees = null, bloc = tableau();
+let donnees = null, bloc = tableau(), choisi = "";  // `choisi` : la personne dont on regarde les demandes
 
 /* ---------- un geste se voit tout de suite ---------- */
 /* L'écran applique ta réponse sans attendre le serveur. Elle reste appliquée aux lectures parties avant que le serveur ne l'ait notée, et se défait s'il la refuse. */
@@ -47,8 +47,11 @@ const bouton = (nom, f, classe = "bouton doux") => { const b = h("button", { typ
 const vif = (nom, f, classe = "bouton doux") => h("button", { type: "button", class: classe, onclick: f }, nom);
 const petitVif = (signe, nom, f) => h("button", { type: "button", class: "rond", title: nom, "aria-label": nom, onclick: f }, icone(signe));
 const petit = (signe, nom, f) => { const b = h("button", { type: "button", class: "rond", title: nom, "aria-label": nom, onclick: () => agir(b, f) }, icone(signe)); return b; };
-/* qui l'a demandé */
-const qui = l => l?.length ? h("span", { class: "qui-demande" }, pastille(l[0], "mini"), l.join(", ")) : null;
+export const tetes = l => h("span", { class: "tetes" }, l.slice(0, 3).map(n => h("span", { title: n }, pastille(n, "mini"))));
+/* qui l'a demandé, et quand. Seul sur le serveur, on le sait déjà */
+const qui = (l, quand) => l?.length && !moi().seul ? h("span", { class: "qui-demande" }, tetes(l), h("b", { translate: "no" }, l.join(", ")), quand && h("small", {}, jours(quand))) : null;
+/* un téléchargement a le nom de sa demande */
+const quiDe = t => brut?.demandes?.find(d => d.id === t.demande)?.qui;
 /* ce qui ne se rattrape pas demande deux clics */
 function deuxFois(nom, sur, f) {
   let arme = 0;
@@ -92,7 +95,7 @@ function propositions(d) {
   const edition = p[0].edition, doute = p[0].doute, audio = p[0].audio;
   if (p[0].livre) {
     const question = audio ? "Introuvable en livre. Celui-ci existe en audio, sous un autre titre" : p.length > 1 ? "Introuvable. L'un de ceux-là te va ?" : doute === "autre auteur" ? "Même titre, mais un autre auteur" : "Rien sous ce titre exact, est-ce celui-ci ?";
-    return h("li", { class: "carte", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", { class: "corps-carte" }, tete(o, o.auteurs?.length ? o.auteurs[0] : null), h("p", { class: "question" }, question), p.map(x => candidat(d, x, p.length === 1)),
+    return h("li", { class: "carte", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", { class: "corps-carte" }, tete(o, o.auteurs?.length ? o.auteurs[0] : null), qui(d.qui, d.cree), h("p", { class: "question" }, question), p.map(x => candidat(d, x, p.length === 1)),
       p.length > 1 && h("div", { class: "actions" }, vif("Aucun", () => refuser(d, "Ceux-là ne reviendront pas", { message: "", prochain: 0 })), h("button", { type: "button", class: "lien", onclick: fiche(o, d.voulus) }, "Choisir moi-même"))), croix);
   }
   const question = edition ? `Introuvable dans l'édition demandée, mais trouvé en ${edition}` : audio ? "Introuvable en livre, mais il existe en livre audio" : doute === "autre auteur" ? "Même titre, mais pas signé du même nom. Est-ce celui-ci ?" : doute ? "Rien sous ce titre exact, est-ce celui-ci ?" : mieux ? `Une meilleure version existe, ${p[0].raison}` : d.anglais ? `Trouvé en ${parlee(d.anglais)}, pas en ${parlee(d.veut)}` : p.length > 1 ? `${p.length} versions trouvées` : "Une version trouvée";
@@ -102,7 +105,7 @@ function propositions(d) {
     : doute ? [vif("Oui, c'est lui", prendre(d), "bouton"), vif("Non", () => refuser(d, "Celui-là ne reviendra pas", { message: "", prochain: 0 })), choisir]
     : d.anglais ? [vif(`Attendre ${laLangue(d.veut)}`, () => refuser(d, `${o.titre} : seulement en ${parlee(d.veut)} désormais`, pasEncore(d)), "bouton"), vif(`Prendre ${laLangue(d.anglais)}`, prendre(d)), d.jamais && admin() && bouton(`Plus jamais ${deLangue(d.anglais)}`, () => plusJamais(d), "lien")]
     : [vif("Télécharger", prendre(d), "bouton"), vif("Pas celle-là", () => refuser(d, "Celle-là ne reviendra pas, Tomarr en cherche une autre", { message: "", prochain: 0 })), choisir];
-  return h("li", { class: "carte", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", { class: "corps-carte" }, tete(o, mieux ? null : d.voulus.length ? tirages(d.voulus) : null), h("p", { class: "question" }, question),
+  return h("li", { class: "carte", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", { class: "corps-carte" }, tete(o, mieux ? null : d.voulus.length ? tirages(d.voulus) : null), qui(d.qui, d.cree), h("p", { class: "question" }, question),
     p.slice(0, d.anglais ? 1 : 3).map(x => h("p", { class: "quoi" }, h("span", {}, x.titre), h("small", {}, [x.taille && taille(x.taille), x.direct ? "téléchargement direct" : pluriel(x.sources || 0, "seed"), x.indexeur].filter(Boolean).join(", ")))), p.length > 3 && !d.anglais && h("p", { class: "quoi" }, h("small", {}, `et ${p.length - 3} de plus`)),
     h("div", { class: "actions" }, gestes)), croix);
 }
@@ -114,6 +117,9 @@ function souhait(s) {
   return h("li", { class: "carte", "data-g": o.genre }, couv(o, fiche(o, s.numeros)), h("div", { class: "corps-carte" }, tete({ ...o, titre: o.serie && o.est_serie ? o.serie : o.titre }, voulus), h("p", { class: "question" }, pastille(s.qui, "mini"), ` ${s.qui} le demande`, s.suivre && s.choix !== "futurs" && ", avec les prochains tomes"),
     h("div", { class: "actions" }, vif("Accepter", () => repondre(true), "bouton"), h("button", { type: "button", class: "bouton doux", onclick: e => { refuserAvec.hidden = false; e.currentTarget.hidden = true; refuserAvec.elements[0].focus(); } }, "Refuser")), refuserAvec));
 }
+function toutRetirer(ids) {
+  const b = deuxFois("Tout retirer", `Retirer les ${ids.length} ?`, () => geste(x => { x.demandes = x.demandes.filter(d => !ids.includes(d.id)); }, () => api("demandes/retirer", "POST", { ids, qui: choisi }), pluriel(ids.length, "demande retirée", "demandes retirées"))); b.className = "lien"; return b;
+}
 /* dire non à toutes les versions proposées d'un coup */
 export function toutRefuser(l) {
   const d = l.map(x => x[1]).filter(x => x.propose?.length); if (d.length < 2) return null;
@@ -123,10 +129,10 @@ function depotsADecider(t) {
   const o = { ...t, titre: t.serie || t.titre }, l = t.depots.filter(x => ["choix", "erreur"].includes(x.etat));
   const groupes = [...new Set(l.map(x => x.message))].map(m => [m, l.filter(x => x.message === m)]);
   const trancher = (x, g) => () => geste(y => { const z = y.dl.find(z => z.id === t.id); if (z) z.depots = g === "jeter" ? z.depots.filter(k => !x.some(n => n.nom === k.nom)) : z.depots.map(k => x.some(n => n.nom === k.nom) ? { ...k, etat: "force" } : k); }, async () => { for (const y of x) await api("depots/trancher", "POST", { nom: y.nom, geste: g }); }, g === "jeter" ? x.length > 1 ? `${x.length} fichiers supprimés` : "Fichier supprimé" : "Grimmory va le ranger");
-  return groupes.map(([m, x]) => { const doute = m.startsWith("À vérifier"); return h("li", { class: "carte" + (doute ? " a-comparer" : ""), "data-g": t.genre }, h("span", { class: "vignette" }, image(t.image, o.titre)), doute && h("span", { class: "vignette" }, image("/api/depots/image?nom=" + encodeURIComponent(x[0].nom), "Le fichier reçu")), h("div", { class: "corps-carte" }, tete(o, x.every(y => y.numero !== null) ? tirages(x.map(y => y.numero), lettre(x)) : null), h("p", { class: "question" }, m),
+  return groupes.map(([m, x]) => { const doute = m.startsWith("À vérifier"); return h("li", { class: "carte" + (doute ? " a-comparer" : ""), "data-g": t.genre }, h("span", { class: "vignette" }, image(t.image, o.titre)), doute && h("span", { class: "vignette" }, image("/api/depots/image?nom=" + encodeURIComponent(x[0].nom), "Le fichier reçu")), h("div", { class: "corps-carte" }, tete(o, x.every(y => y.numero !== null) ? tirages(x.map(y => y.numero), lettre(x)) : null), qui(quiDe(t)), h("p", { class: "question" }, m),
     h("div", { class: "actions" }, vif(doute ? "C'est bien elle" : "Ranger quand même", trancher(x, "ranger"), "bouton"), doute ? vif("Ce n'est pas elle", trancher(x, "jeter"), "bouton doux") : deuxFois("Supprimer", "Confirmer la suppression", trancher(x, "jeter"))))); });
 }
-const rate = t => h("li", { class: "carte", "data-g": t.genre }, h("span", { class: "vignette" }, image(t.image, t.titre)), h("div", { class: "corps-carte" }, tete({ ...t, titre: t.serie || t.titre }, t.numero !== null ? tirages([t.numero]) : null), h("p", { class: "question ko" }, majuscule(t.message)), h("p", { class: "quoi" }, h("span", {}, t.version.titre)),
+const rate = t => h("li", { class: "carte", "data-g": t.genre }, h("span", { class: "vignette" }, image(t.image, t.titre)), h("div", { class: "corps-carte" }, tete({ ...t, titre: t.serie || t.titre }, t.numero !== null ? tirages([t.numero]) : null), qui(quiDe(t)), h("p", { class: "question ko" }, majuscule(t.message)), h("p", { class: "quoi" }, h("span", {}, t.version.titre)),
   h("div", { class: "actions" }, vif("Réessayer", () => geste(x => { const y = x.dl.find(z => z.id === t.id); if (y) Object.assign(y, { etat: "telechargement", message: "" }); }, () => api(`telechargements/${t.id}/reessayer`, "POST")), "bouton"), vif("Oublier", () => retirerDl([t.id])))));
 
 /* la ronde a ouvert chaque livre rangé : voilà ceux qui ne sont pas les bons */
@@ -149,7 +155,7 @@ function gestesDe(d, ...l) {
 function enRoute(d) {
   const o = d.oeuvre, t = d.telechargements, prepare = t.filter(x => x.etat === "preparation"), part = t.reduce((s, x) => s + (x.etat === "preparation" ? 1 : x.progres), 0) / t.length, muets = t.filter(x => x.muet), arrive = [...new Set(t.flatMap(x => x.attendus))];
   const dit = muets.length === t.length ? `${majuscule(muets[0].message)}. Tomarr cherche une autre version.` : prepare.length === t.length ? majuscule(prepare[0].message || "Préparation des fichiers") : [`${Math.floor(part * 100)} %`, t.length > 1 && `${t.length} téléchargements`, minuscule(t.find(x => x.message && !x.muet)?.message)].filter(Boolean).join(", ");
-  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, arrive.length ? tirages(arrive, signe(d)) : null), qui(d.qui), etapes(2, part, muets.length === t.length), h("p", {}, dit, dite(d))), gestesDe(d));
+  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, arrive.length ? tirages(arrive, signe(d)) : null), etapes(2, part, muets.length === t.length), h("p", {}, dit, dite(d))), qui(d.qui, d.cree), gestesDe(d));
 }
 /* des chapitres ne sont pas des tomes : leur fichier le dit */
 const lettre = depots => (depots || []).some(x => /\bCh\. ?\d/.test(x.nom || "")) ? "Ch. " : "T";
@@ -158,30 +164,30 @@ function dlSeul(t) {
   const range = t.etat === "termine", n = (t.depots || []).filter(x => ["attente", "force"].includes(x.etat)).length, faits = (t.depots || []).filter(x => x.etat === "range").length;
   const dit = range ? `Grimmory lit ${n > 1 ? `${n} fichiers` : "le fichier"}${faits ? `, ${faits} déjà rangé${faits > 1 ? "s" : ""}` : ""}` : t.etat === "preparation" ? majuscule(t.message || "Préparation des fichiers") : [`${Math.floor(t.progres * 100)} %`, minuscule(t.message)].filter(Boolean).join(", ");
   const num_ = range ? t.depots.map(x => x.numero) : t.numero !== null ? [t.numero] : t.attendus;
-  return h("li", { class: "ligne", "data-g": t.genre }, h("span", { class: "vignette" }, image(t.image, t.titre)), h("div", {}, tete({ ...t, titre: t.serie || t.titre }, num_.length && num_.every(x => x !== null) ? tirages(num_, lettre(t.depots)) : null), range ? etapes(3, faits / (faits + n)) : etapes(2, t.progres, t.muet), h("p", {}, dit)),
+  return h("li", { class: "ligne", "data-g": t.genre }, h("span", { class: "vignette" }, image(t.image, t.titre)), h("div", {}, tete({ ...t, titre: t.serie || t.titre }, num_.length && num_.every(x => x !== null) ? tirages(num_, lettre(t.depots)) : null), range ? etapes(3, faits / (faits + n)) : etapes(2, t.progres, t.muet), h("p", {}, dit)), qui(quiDe(t)),
     h("div", { class: "actions" }, t.etat === "telechargement" && petitVif("croix", "Ne plus suivre ce téléchargement", () => retirerDl([t.id]))));
 }
 function enRecherche(d) {
   const o = d.oeuvre, m = d.message, sort = /^Sort le/.test(m);
   const dit = d.cherche ? "Recherche en cours…" : d.file ? d.file > 3 ? `En file, encore ${pluriel(d.file - 1, "demande")} avant` : "C'est bientôt son tour" : !d.pret && !m ? "Recherche en cours…" : m ? m + (d.prochain && !sort && !/nouvel essai/.test(m) ? `. Nouvel essai ${dans(d.prochain)}.` : "") : d.prochain ? `Prochaine recherche ${dans(d.prochain)}` : "En attente";
-  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, d.voulus.length ? tirages(d.voulus, signe(d)) : null), qui(d.qui), h("p", {}, dit, d.officiel && !d.cherche && h("a", { class: "ailleurs", href: d.officiel.url, target: "_blank", rel: "noopener noreferrer" }, `${d.officiel.gratuit ? "À lire gratuitement" : "À lire"} sur ${d.officiel.site}${d.officiel.langue === "en" && d.veut !== "en" ? ", en anglais" : ""}`), dite(d))),
+  return h("li", { class: "ligne", "data-g": o.genre }, couv(o, fiche(o, d.voulus)), h("div", {}, tete(o, d.voulus.length ? tirages(d.voulus, signe(d)) : null), h("p", {}, dit, d.officiel && !d.cherche && h("a", { class: "ailleurs", href: d.officiel.url, target: "_blank", rel: "noopener noreferrer" }, `${d.officiel.gratuit ? "À lire gratuitement" : "À lire"} sur ${d.officiel.site}${d.officiel.langue === "en" && d.veut !== "en" ? ", en anglais" : ""}`), dite(d))), qui(d.qui, d.cree),
     gestesDe(d, !d.cherche && !sort && { signe: "loupe", nom: "Chercher maintenant", f: () => geste(changer(d, y => { y.cherche = true; }), () => api(`demandes/${d.id}/chercher`, "POST", {})) }, PARLEES.some(l => l[0] === d.langue) && { signe: "langues", nom: "Accepter une autre langue", detail: `En ${parlee(d.langue)} seulement pour l'instant`, f: () => geste(changer(d, y => { y.langue = ""; y.message = ""; }), () => api("demandes/" + d.id, "PATCH", { langue: "" }), `${o.titre} : une autre langue est de nouveau acceptée`) }));
 }
 
 /* ---------- à droite : ce qui est arrivé, ce que tu suis ---------- */
 function arrives(l) {  /* un livre par ligne, même quand ses tomes sont venus en plusieurs fois */
   const m = new Map();
-  for (const t of l) { const k = t.genre + (t.serie || t.titre), x = m.get(k) || { ...t, titre: t.serie || t.titre, nums: [], ids: [], manque: [], alertes: new Set() }; x.ids.push(t.id); if (t.manque) x.manque.push(t.id); x.lettre = x.lettre === "T" ? "T" : lettre(t.depots); x.nums.push(...(t.depots.length ? t.depots.filter(y => y.etat === "range").map(y => y.numero) : t.numero !== null ? [t.numero] : t.attendus)); if (t.message) x.alertes.add(t.message); m.set(k, x); }
+  for (const t of l) { const k = t.genre + (t.serie || t.titre), x = m.get(k) || { ...t, titre: t.serie || t.titre, nums: [], ids: [], manque: [], gens: [], alertes: new Set() }; x.ids.push(t.id); for (const n of quiDe(t) || []) if (!x.gens.includes(n)) x.gens.push(n); if (t.manque) x.manque.push(t.id); x.lettre = x.lettre === "T" ? "T" : lettre(t.depots); x.nums.push(...(t.depots.length ? t.depots.filter(y => y.etat === "range").map(y => y.numero) : t.numero !== null ? [t.numero] : t.attendus)); if (t.message) x.alertes.add(t.message); m.set(k, x); }
   return [...m.values()].sort((a, b) => (b.manque.length > 0) - (a.manque.length > 0));  // d'abord ce à quoi il manque quelque chose : la liste n'en montre que douze
 }
 function arrive(x) {
   const nums = [...new Set(x.nums.filter(n => n !== null && n !== undefined))];
-  return h("li", { class: "ligne courte", "data-g": x.genre }, h("span", { class: "vignette" }, image(x.image, x.titre)), h("div", {}, tete(x, nums.length ? tirages(nums, x.lettre) : null), h("p", { class: x.alertes.size ? "attention" : "" }, x.alertes.size ? majuscule([...x.alertes][0]) : majuscule(jours(x.maj || x.cree)))),
+  return h("li", { class: "ligne courte", "data-g": x.genre }, h("span", { class: "vignette" }, image(x.image, x.titre)), h("div", {}, tete(x, nums.length ? tirages(nums, x.lettre) : null), h("p", { class: x.alertes.size ? "attention" : "" }, x.alertes.size ? majuscule([...x.alertes][0]) : majuscule(jours(x.maj || x.cree))), qui(x.gens)),
     h("div", { class: "actions" }, x.manque.length > 0 && petitVif("recharger", "Reprendre ce qui manque", () => geste(y => { for (const z of y.dl) if (x.manque.includes(z.id)) Object.assign(z, { etat: "telechargement", message: "", manque: 0 }); }, async () => { for (const i of x.manque) await api(`telechargements/${i}/reessayer`, "POST"); }, "Tomarr reprend seulement ce qui manque")), petitVif("croix", "Retirer de la liste", () => retirerDl(x.ids, () => api("telechargements/vider", "POST", { ids: x.ids })))));
 }
 function suivieLigne(d) {
   const o = d.oeuvre, a = d.avenir[0];
-  return h("li", { class: "ligne courte", "data-g": o.genre }, couv(o, fiche(o)), h("div", {}, tete(o), h("p", {}, a ? `Tome ${num(a.numero)} le ${dateFr(a.date)}` : d.total ? `${pluriel(d.eus, d.chapitres ? "chapitre" : "tome")} sur ${d.total}` : "Le prochain tome arrivera tout seul")),
+  return h("li", { class: "ligne courte", "data-g": o.genre }, couv(o, fiche(o)), h("div", {}, tete(o), h("p", {}, a ? `Tome ${num(a.numero)} le ${dateFr(a.date)}` : d.total ? `${pluriel(d.eus, d.chapitres ? "chapitre" : "tome")} sur ${d.total}` : "Le prochain tome arrivera tout seul"), qui(d.qui)),
     h("div", { class: "actions" }, petitVif("cloche", "Ne plus suivre", () => geste(changer(d, y => { y.suivre = false; if (y.etape === "suivie") y.etape = "finie"; }), () => api("demandes/" + d.id, "PATCH", { suivre: false }), `Tu ne suis plus ${o.titre}`))));
 }
 function veilleLigne(v) {
@@ -190,27 +196,29 @@ function veilleLigne(v) {
 }
 function auteurLigne(a) {
   const n = a.nouveautes[0];
-  return h("li", { class: "ligne courte", "data-g": { livre: "livre", audio: "audio" }[a.famille] || "bd" }, h("button", { type: "button", class: "vignette ronde", "aria-label": "Les livres de " + a.nom, onclick: () => aller({ vue: "auteur", nom: a.nom, famille: a.famille, ref: a.ref }) }, visage(null, a.nom)), h("div", {}, h("h3", {}, a.nom), h("p", {}, a.message || (n ? `${n.titre}${n.date ? ", " + dateFr(n.date) : ""}` : a.pret ? "Rien de nouveau pour l'instant" : "Lecture de ses livres…"))),
+  return h("li", { class: "ligne courte", "data-g": { livre: "livre", audio: "audio" }[a.famille] || "bd" }, h("button", { type: "button", class: "vignette ronde", "aria-label": "Les livres de " + a.nom, onclick: () => aller({ vue: "auteur", nom: a.nom, famille: a.famille, ref: a.ref }) }, visage(null, a.nom)), h("div", {}, h("h3", {}, a.nom), h("p", {}, a.message || (n ? `${n.titre}${n.date ? ", " + dateFr(n.date) : ""}` : a.pret ? "Rien de nouveau pour l'instant" : "Lecture de ses livres…")), qui(a.qui)),
     h("div", { class: "actions" }, petitVif("cloche", "Ne plus suivre", () => geste(x => { x.auteurs = x.auteurs.filter(y => y.id !== a.id); }, () => api("auteurs/" + a.id, "DELETE"), `Tu ne suis plus ${a.nom}`))));
 }
 function finie(d) {
   const o = d.oeuvre;
-  return h("li", { class: "ligne courte", "data-g": o.genre }, couv(o, fiche(o)), h("div", {}, tete(o)), h("div", { class: "actions" }, petitVif("croix", "Oublier cette demande", () => retirerDemande(d))));
+  return h("li", { class: "ligne courte", "data-g": o.genre }, couv(o, fiche(o)), h("div", {}, tete(o), qui(d.qui, d.cree)), h("div", { class: "actions" }, petitVif("croix", "Oublier cette demande", () => retirerDemande(d))));
 }
 
 /* ---------- des listes dont seules les lignes qui changent sont redessinées ---------- */
 export function tableau() {
 const blocs = new Map(), lignes = new Map();
-return function bloc(cle, titre, l, { aide, signe, plie, outil, total } = {}) {
+return function bloc(cle, titre, l, o = {}) {
+  const { aide, signe, plie, outil, total, court } = o;
   let b = blocs.get(cle);
   if (!b) {
-    b = { liste: h("ul", { class: "suivis" + (cle === "decider" ? " cartes" : "") }), n: h("span", { class: "nombre" }) };
+    b = { liste: h("ul", { class: "suivis" + (cle === "decider" ? " cartes" : "") }), n: h("span", { class: "nombre" }), suite: h("button", { type: "button", class: "lien tous", onclick: () => { b.tout = true; bloc(cle, titre, b.l, o); } }) };
     const haut = h("h2", {}, icone(signe), titre, b.n);
-    b.e = plie ? h("details", { class: "volet" }, h("summary", {}, haut), aide && h("p", { class: "dit" }, aide), b.liste) : h("section", { class: "volet" }, h("div", { class: "volet-tete" }, haut, outil), aide && h("p", { class: "dit" }, aide), b.liste);
+    b.e = plie ? h("details", { class: "volet" }, h("summary", {}, haut), aide && h("p", { class: "dit" }, aide), b.liste, b.suite) : h("section", { class: "volet" }, h("div", { class: "volet-tete" }, haut, outil), aide && h("p", { class: "dit" }, aide), b.liste, b.suite);
     blocs.set(cle, b);
   }
-  b.n.textContent = total ?? l.length; b.e.hidden = !l.length;
-  const voulu = l.map(([k, x, f]) => {
+  b.n.textContent = total ?? l.length; b.e.hidden = !l.length; b.l = l;
+  const vus = court && !b.tout && l.length > court + 3 ? court : l.length; b.suite.hidden = vus === l.length; b.suite.textContent = `Montrer les ${l.length - vus} autres`;
+  const voulu = l.slice(0, vus).map(([k, x, f]) => {
     const cle_ = cle + k, c = JSON.stringify(x) + Math.floor(Date.now() / 60000), v = lignes.get(cle_);
     if (v && (v.c === c || v.e.some(e => e.contains(document.activeElement)) && v.brut === JSON.stringify(x))) return v.e;
     const e = [f(x)].flat(); lignes.set(cle_, { c, e, brut: JSON.stringify(x) }); return e;
@@ -229,17 +237,34 @@ export function repartir({ demandes: l, dl, souhaits, ronde = [] }) {
     route: [...par("route", enRoute), ...dl.filter(t => ["telechargement", "preparation"].includes(t.etat) && !l.some(d => d.id === t.demande && d.etape === "route")).map(t => ["s" + t.id, t, dlSeul]), ...dl.filter(aRanger).map(t => ["r" + t.id, t, dlSeul])].sort((a, b) => (b[1].priorite ?? 1) - (a[1].priorite ?? 1)),
     venus: arrives(dl.filter(t => t.etat === "termine" && !aTrancher(t) && !aRanger(t))) };
 }
+/* les demandes d'une seule personne, partout dans la page */
+function deLui(d) {
+  if (!choisi) return d;
+  const par = new Map(d.demandes.map(x => [x.id, x.qui])), sien = l => !!l?.includes(choisi);
+  return { ...d, demandes: d.demandes.filter(x => sien(x.qui)), dl: d.dl.filter(t => sien(par.get(t.demande))), auteurs: d.auteurs.filter(a => sien(a.qui)), veilles: [], ronde: [], souhaits: { ...d.souhaits, attente: (d.souhaits?.attente || []).filter(s => s.qui === choisi) } };
+}
+function gens(place) {
+  const n = new Map(), un = x => n.set(x, (n.get(x) || 0) + 1);
+  for (const d of donnees.demandes) d.qui.forEach(un); for (const s of donnees.souhaits?.attente || []) un(s.qui);
+  if (!n.has(choisi)) choisi = "";
+  const l = [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])), cle = JSON.stringify([l, choisi]); place.hidden = l.length < 2; if (place.dataset.cle === cle) return; place.dataset.cle = cle;
+  const x = place.scrollLeft; place.replaceChildren(...[["", 0], ...l].map(([nom, k]) => h("button", { type: "button", "data-id": nom, "aria-pressed": String(nom === choisi), onclick: () => { choisi = nom; history.replaceState({ ...history.state, qui: choisi }, ""); composer(); } }, nom ? pastille(nom, "mini") : "Tout le monde", nom && h("span", { translate: "no" }, nom), k > 0 && h("small", {}, String(k))))); place.scrollLeft = x;
+}
 const peindre = () => fixe(composer);
 function composer() {
   const gauche = document.getElementById("a-faire"), droite = document.getElementById("a-cote"), rien = document.getElementById("rien");
   if (!gauche || !donnees) return;
-  const { demandes: l, auteurs, dl } = donnees, { par, decider, route, venus } = repartir(donnees);
+  gens(document.getElementById("gens"));
+  const siens = deLui(donnees), { demandes: l, auteurs, dl } = siens, { par, decider, route, venus } = repartir(siens), court = innerWidth < 821 ? 8 : 12;
   const tri = (a, b) => b[1].priorite - a[1].priorite;
-  const g = [bloc("decider", "À toi de décider", decider, { signe: "bulle", outil: h("span", { class: "outils", id: "outils-decider" }) }), bloc("route", "En route", route, { signe: "disque" }), bloc("cherche", "En recherche", par("cherche", enRecherche).sort(tri), { signe: "loupe", aide: donnees.auto ? null : "Chaque version trouvée te sera proposée." })];
-  const d = [bloc("arrives", "Arrivés", venus.slice(0, 12).map(x => ["a" + x.ids[0], x, arrive]), { signe: "ranger", outil: h("button", { type: "button", class: "lien", onclick: () => { const ids = repartir(donnees).venus.flatMap(x => x.ids); retirerDl(ids, () => api("telechargements/vider", "POST", { ids })); } }, "Vider la liste") }),
-    bloc("suivies", "Séries suivies", l.filter(x => x.suivre).map(x => ["v" + x.id, x, suivieLigne]), { signe: "cloche" }), bloc("veilles", "Suivies depuis un lien", (donnees.veilles || []).map(v => ["l" + v.id, v, veilleLigne]), { signe: "cloche" }), bloc("auteurs", "Auteurs suivis", auteurs.map(a => ["u" + a.id, a, auteurLigne]), { signe: "plume" }), bloc("finies", "Demandes terminées", par("finie", finie), { signe: "coche", plie: true, aide: "Tomarr vérifie de temps en temps s'il en existe une meilleure version." })];
+  const g = [bloc("decider", "À toi de décider", decider, { signe: "bulle", outil: h("span", { class: "outils", id: "outils-decider" }) }), bloc("route", "En route", route, { signe: "disque" }), bloc("cherche", "En recherche", par("cherche", enRecherche).sort(tri), { signe: "loupe", court, outil: h("span", { class: "outils", id: "outils-cherche" }), aide: donnees.auto ? null : "Chaque version trouvée te sera proposée." })];
+  const d = [bloc("arrives", "Arrivés", venus.slice(0, 12).map(x => ["a" + x.ids[0], x, arrive]), { signe: "ranger", outil: h("button", { type: "button", class: "lien", onclick: () => { const ids = repartir(deLui(donnees)).venus.flatMap(x => x.ids); retirerDl(ids, () => api("telechargements/vider", "POST", { ids })); } }, "Vider la liste") }),
+    bloc("suivies", "Séries suivies", l.filter(x => x.suivre).map(x => ["v" + x.id, x, suivieLigne]), { signe: "cloche", court }), bloc("veilles", "Suivies depuis un lien", (siens.veilles || []).map(v => ["l" + v.id, v, veilleLigne]), { signe: "cloche" }), bloc("auteurs", "Auteurs suivis", auteurs.map(a => ["u" + a.id, a, auteurLigne]), { signe: "plume" }), bloc("finies", "Demandes terminées", par("finie", finie), { signe: "coche", plie: true, court, aide: "Tomarr vérifie de temps en temps s'il en existe une meilleure version." })];
   if (gauche.children.length !== g.length) { gauche.replaceChildren(...g); droite.replaceChildren(...d); }
   const outils = document.getElementById("outils-decider"), n = String(decider.length); if (outils.dataset.n !== n) { outils.dataset.n = n; outils.replaceChildren(...[toutRefuser(decider)].filter(Boolean)); }
+  /* les demandes d'une personne, retirées d'un coup */
+  const ote = document.getElementById("outils-cherche"), cherchees = choisi ? par("cherche").map(x => x[1].id) : [], cle = choisi + cherchees;
+  if (ote.dataset.cle !== cle) { ote.dataset.cle = cle; ote.replaceChildren(...(cherchees.length > 1 ? [toutRetirer(cherchees)] : [])); }
   const vide = !l.length && !auteurs.length && !dl.length, calme = !vide && !decider.length && !route.length && !par("cherche").length;
   rien.hidden = !vide && !calme; if (!rien.hidden) rien.replaceChildren(...(vide ? [h("h2", {}, "Rien de demandé"), h("p", {}, "Touche + sur une couverture : Tomarr trouve le livre et le range."), h("button", { type: "button", class: "bouton", onclick: () => aller({ vue: "decouvrir" }) }, "Découvrir")] : [h("h2", {}, "Tout est arrivé"), h("p", {}, "Aucune recherche ni téléchargement en cours.")]));
 }
@@ -266,11 +291,11 @@ async function vueMiennes() {
   try { await S.ecran.lire(); } catch (x) { liste.replaceChildren(h("p", { class: "dit ko" }, majuscule(x.message))); }
   suivre();
 }
-async function vueDemandes() {
+async function vueDemandes(e) {
   if (!modere()) return vueMiennes();
-  donnees = null; bloc = tableau();
+  donnees = null; bloc = tableau(); choisi = e?.qui || "";
   const rien = h("div", { class: "rien", id: "rien" }, h("p", {}, "Lecture…"));
-  const j = cadre("demandes", h("div", { class: "page" }, h("div", { class: "titre" }, h("h1", {}, "Demandes"), h("div", { class: "deux-gestes" }, h("button", { type: "button", class: "bouton doux", onclick: () => deposer() }, icone("depot"), "Déposer un livre"), h("button", { type: "button", class: "bouton doux", onclick: () => prendreLien() }, icone("telecharger"), "Depuis un lien"))), h("div", { class: "colonnes" }, h("div", {}, rien, h("div", { id: "a-faire" })), h("aside", { id: "a-cote" })))); couleur(null); S.ecran.montrer = d => { donnees = d; peindre(); };
+  const j = cadre("demandes", h("div", { class: "page" }, h("div", { class: "titre" }, h("h1", {}, "Demandes"), h("div", { class: "deux-gestes" }, h("button", { type: "button", class: "bouton doux", onclick: () => deposer() }, icone("depot"), "Déposer un livre"), h("button", { type: "button", class: "bouton doux", onclick: () => prendreLien() }, icone("telecharger"), "Depuis un lien"))), h("div", { class: "sortes gens", id: "gens", role: "group", "aria-label": "Demandé par", hidden: true }), h("div", { class: "colonnes" }, h("div", {}, rien, h("div", { id: "a-faire" })), h("aside", { id: "a-cote" })))); couleur(null); S.ecran.montrer = d => { donnees = d; peindre(); };
   try { await lire(); } catch (x) { if (j === S.jeton) rien.replaceChildren(h("p", { class: "dit ko" }, x.message)); }
   suivre();
 }
