@@ -98,7 +98,7 @@ async function accorder() {
   changerLangue(S.etat.langue); return true;
 }
 async function demarrer() {
-  arreter(); oublierBiblio(); oublierRayons(); oublierCalendrier(); S.fermerLecture?.(); S.jeton = -1; demonter(); document.querySelectorAll("dialog").forEach(d => d.close());
+  arreter(); oublierBiblio(); oublierRayons(); oublierCalendrier(true); S.fermerLecture?.(); S.jeton = -1; demonter(); document.querySelectorAll("dialog").forEach(d => d.close());
   let hors = false; try { const tot = window.tomarrEtat; window.tomarrEtat = null; const r = await tot || await fetch("/api/etat"); S.etat = await r.json(); hors = r.headers.get("X-Hors") === "1"; } catch { return racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, h("h1", {}, "Tomarr"), h("p", {}, "Le serveur ne répond pas. Recharge la page dans un instant.")))); }
   const invite = /^#\/invitation\/([\w-]{20,})$/.exec(location.hash);
   if (S.etat.connecte && !invite && await accorder()) return;
