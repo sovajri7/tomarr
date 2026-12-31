@@ -1,4 +1,5 @@
-import { S, NOMS, LANGUES, h, api, fil, annoncer, majuscule, taille, num, duree, image, couleur, teindre, teinteDe, jours, pluriel, cadre, aller, retour, fenetre, icone, logo, visage, partout, lire, modere } from "./outils.js";
+import { S, NOMS, LANGUES, h, api, fil, annoncer, majuscule, taille, num, duree, image, couleur, teindre, teinteDe, jours, pluriel, cadre, aller, retour, fenetre, icone, logo, visage, partout, lire, modere, moi } from "./outils.js";
+import { tetes } from "./demandes.js";
 import { demander, famille } from "./demander.js";
 import { prevue, etiquetteLangue, bande, pasPourMoi, livre } from "./cartes.js";
 import { suivre } from "./telechargements.js";
@@ -9,10 +10,13 @@ import { prendreLien } from "./lien.js";
 import { deposer } from "./deposer.js";
 import { geste, plus as boutonPlus } from "./menu.js";
 
+/* pour ceux qui s'occupent des demandes */
+const demandePar = l => moi().seul ? "" : h("p", { class: "lu-ici" }, tetes(l), h("span", {}, "Demandé par ", l.flatMap((n, k) => [k && (k === l.length - 1 ? " et " : ", "), h("b", { translate: "no" }, n)].filter(Boolean))));
+
 /* ---------- fiche ---------- */
 async function vueFiche(e) {
   if (!e.oeuvre) return S.vues.accueil({});
-  let o = e.oeuvre, ailleurs = [], tomes = [], numero = e.numero ?? null, suivis = {}, tousVus = false, vueDe = -1, commences = [];
+  let o = e.oeuvre, ailleurs = [], tomes = [], numero = e.numero ?? null, suivis = {}, tousVus = false, vueDe = -1, commences = [], lue = false, choisie = false, suite = null;
   const face = h("div", { class: "face" }), tete = h("div"), actions = h("div", { class: "agir" }), blocTomes = h("section", { class: "bloc", hidden: true }), blocVersions = h("section", { class: "bloc" }), autour = h("div", { class: "autour" });
   const recit = h("div", { class: "recit" });
   const j = cadre("fiche", h("div", { class: "page" }, retour(), h("article", { class: "fiche" }, h("div", { class: "cote" }, face), h("div", { class: "propos" }, tete, actions, recit, blocTomes, blocVersions)), autour)); couleur(o.genre);
@@ -29,7 +33,7 @@ async function vueFiche(e) {
     const seul = !o.est_serie && o.serie && o.numero != null && o.genre !== "audio";  // un tome porte le nom de sa série, comme quand on y arrive par elle
     const sur = seul ? `Tome ${num(o.numero)}${/tome \d+$/i.test(o.titre) || o.titre === o.serie ? "" : " : " + o.titre}` : !o.est_serie && o.serie ? `${o.serie}${o.numero != null ? ", tome " + num(o.numero) : ""}` : t ? `Tome ${num(numero)}${t.titre ? " : " + t.titre : ""}` : null;
     tete.replaceChildren(h("h1", { translate: "no" }, seul ? o.serie : o.titre), h("p", { class: "auteurs" }, sur, sur && o.auteurs.length ? ", par " : null, o.auteurs.map((a, i) => [i ? (o.libre || i > 3 ? ", " : " ") : null, auteur(a, { genre: o.genre, ref: o.refs?.[a], photo: i < 3 && !o.libre }, i < 3 && !o.libre && modere() && cloche(a))])),
-      h("p", { class: "faits" }, etiquetteLangue(o.langue), faits.join(", ")));
+      h("p", { class: "faits" }, etiquetteLangue(o.langue), faits.join(", ")), o.demande?.qui?.length ? demandePar(o.demande.qui) : "");
     recit.replaceChildren(...(texte ? [resume, plus] : []), ...(infos.length ? [h("details", { class: "pli", open: !!ouvert }, h("summary", {}, "Détails"), h("dl", { class: "infos" }, infos.map(([a, b]) => [h("dt", {}, a), h("dd", {}, b)])))] : []));
     requestAnimationFrame(() => { plus.hidden = resume.scrollHeight <= resume.clientHeight + 4; });
   }
@@ -44,7 +48,7 @@ async function vueFiche(e) {
   function peindreActions() {
     if (o.libre) return;
     const demande = o.demande, serie = o.est_serie && o.genre !== "audio";
-    const ouvrir = () => demander(o, { numero: serie ? numero : null, tomes: serie ? tomes : null, apres: relire });
+    const ouvrir = () => demander(o, { numero: serie ? numero : null, tomes: serie && lue ? tomes : null, apres: relire });
     const suivre = async () => {
       if (demande?.id && modere()) await api("demandes/" + demande.id, "PATCH", { suivre: !demande.suivre });
       else await api("demandes", "POST", { oeuvre: o, choix: "futurs", suivre: true });
@@ -74,6 +78,13 @@ async function vueFiche(e) {
         !modere() ? null : o.complet ? { signe: "croix", nom: serie ? "Il m'en manque" : "Je ne l'ai pas", f: dire(o.choisi === true ? null : false) } : { signe: "coche", nom: serie ? "J'ai déjà tout" : "Je l'ai déjà", detail: "Tomarr ne le cherchera plus", f: dire(true) },
         !(o.possede || o.complet || demande) && { signe: "masquer", nom: "Ne plus me proposer", f: async () => { await pasPourMoi(o); await relire(); } }])].filter(Boolean));
   }
+  function completer() { if (numero !== null && o.est_serie && (lue || tomes.length) && !tomes.some(t => t.numero === numero)) tomes = [...tomes, { numero, titre: "", isbn13: null, image: null, resume: "", possede: false }].sort((a, b) => a.numero - b.numero); }
+  /* la BnF a fini de répondre : le nom français, les tomes, l'éditeur. Ce que tu as fait entre-temps reste comme tu l'as laissé */
+  function finir(x, avant) {
+    for (const k of ["demande", "complet", "choisi", "possede", "depose", "reste", "aime", "liste"]) if (o[k] !== avant[k]) x.oeuvre[k] = o[k];
+    o = x.oeuvre; if (lecture === avant.lecture) { suivis = x.auteurs; if (x.tomes.length >= tomes.length) tomes = x.tomes; } if (x.numero != null && numero === null && !choisie) numero = x.numero;
+    lue = true; completer(); peindreTete(); peindreActions(); peindreTomes(true);
+  }
   let lecture = 0;
   async function relire() {
     const n = ++lecture, x = await api("fiche", "POST", { oeuvre: o });
@@ -82,8 +93,9 @@ async function vueFiche(e) {
     peindreTete(); peindreActions(); peindreTomes(true);
   }
   function peindreTomes(garder) {
-    blocTomes.hidden = !(o.est_serie && tomes.length);
+    const attend = !lue && !tomes.length && o.genre !== "audio"; blocTomes.hidden = !(o.est_serie && (tomes.length || attend));
     if (blocTomes.hidden) return;
+    if (attend) return blocTomes.replaceChildren(h("div", { class: "bloc-tete" }, h("h2", {}, o.chapitres ? "Chapitres" : "Tomes"), h("span", { class: "dit" }, "Lecture…")), h("div", { class: "tomes", "aria-hidden": "true" }, Array.from({ length: Math.min(o.total || 7, 14) }, () => h("span", { class: "tome creux" }, h("span", { class: "dos creuse" }), h("b", {}, "\u00a0")))));
     const possedes = tomes.filter(t => t.possede).length, poses = tomes.filter(t => t.depose).length, voulus = tomes.filter(t => t.demande).length;
     const manquent = tomes.length - possedes - poses, { debut, fin, court } = autourDe(blocTomes, tomes.length, numero !== null ? tomes.findIndex(t => t.numero === numero) : possedes ? tomes.findIndex(t => !t.possede && !t.depose) : 0, tousVus, { dernier: garder ? vueDe : -1 }); vueDe = court ? debut : -1;
     const rang = h("div", { class: "tomes" + (possedes + poses && manquent ? " partiel" : "") }, tomes.slice(debut, fin).map(t => h("button", { type: "button", class: "tome" + (t.possede || t.depose ? " eu" : t.demande ? " voulu" : ""), "aria-pressed": String(t.numero === numero), "aria-label": `${o.chapitres ? "Chapitre" : "Tome"} ${num(t.numero)}${t.titre ? ", " + t.titre : ""}${t.possede ? ", déjà dans ta bibliothèque" : t.depose ? ", dans le bookdrop" : t.demande ? ", demandé" : ""}`, title: t.titre || null, onclick: () => choisir(t.numero === numero ? null : t.numero) },
@@ -91,25 +103,26 @@ async function vueFiche(e) {
     blocTomes.replaceChildren(h("div", { class: "bloc-tete" }, h("h2", {}, pluriel(tomes.length, o.chapitres ? "chapitre" : "tome")), h("span", { class: "dit" }, [possedes && (manquent || poses ? `${possedes} dans ta bibliothèque` : "tous dans ta bibliothèque"), poses && `${poses} en rangement`, possedes && manquent && `${manquent} qui ${manquent > 1 ? "manquent" : "manque"}`, voulus && (voulus === manquent && possedes ? (voulus > 1 ? "déjà demandés" : "déjà demandé") : pluriel(voulus, "demandé"))].filter(Boolean).join(", ")),
       numero !== null && h("button", { type: "button", class: "lien", onclick: () => choisir(null) }, "Revenir à toute la série")), rang, ...(court ? [montrerTout(o.chapitres ? `Montrer les ${tomes.length} chapitres` : `Montrer les ${tomes.length} tomes`, () => { tousVus = true; peindreTomes(true); })] : []));
   }
-  function choisir(n) { numero = n; history.replaceState({ ...history.state, numero }, ""); peindreTete(); peindreActions(); peindreTomes(true); versions(blocVersions, () => ({ o, tomes, numero }), j); }
+  function choisir(n) { numero = n; choisie = true; history.replaceState({ ...history.state, numero }, ""); peindreTete(); peindreActions(); peindreTomes(true); versions(blocVersions, () => ({ o, tomes, numero }), j); }
 
   teinteDe(o.image).then(c => { if (c && j === S.jeton) teindre(c); });
-  peindreTete(); peindreActions();
+  peindreTete(); peindreActions(); if (!o.libre) peindreTomes();
   if (/^(anilist|mangadex):/.test(o.id || "")) api("liens?id=" + encodeURIComponent(o.id)).then(l => { ailleurs = l; if (l.length && j === S.jeton) peindreActions(); }).catch(() => {});
   api("reprendre").then(l => { if (j === S.jeton && l.length) { commences = l; peindreActions(); } }).catch(() => {});
   if (modere()) blocVersions.append(h("p", { class: "avancee" }, "Lecture de la fiche…"));
   if (!o.libre) {
     try {
-      const r = await (prevue(o) || api("fiche", "POST", { oeuvre: o, rapide: true }));
+      const demandee = o, r = await (prevue(o) || api("fiche", "POST", { oeuvre: o, rapide: true }));
       if (j !== S.jeton) return;
-      o = r.oeuvre; tomes = r.tomes; suivis = r.auteurs; if (r.numero != null) numero = r.numero;  // ouvert sur un seul tome : ses voisins sont là aussi
-      if (r.partiel) api("fiche", "POST", { oeuvre: o }).then(x => { if (j !== S.jeton) return; o.isbn13 = x.oeuvre.isbn13; if (x.tomes.length >= tomes.length) tomes = x.tomes; peindreTomes(true); }).catch(() => {});
-      if (numero !== null && o.est_serie && !tomes.some(t => t.numero === numero)) tomes = [...tomes, { numero, titre: "", isbn13: null, image: null, resume: "", possede: false }].sort((a, b) => a.numero - b.numero);
-    } catch (x) { if (j !== S.jeton) return; annoncer(x.message, true); }
+      o = r.oeuvre; suivis = r.auteurs; if (r.tomes.length >= tomes.length) tomes = r.tomes; if (r.numero != null) numero = r.numero;  // ouvert sur un seul tome : ses voisins sont là aussi
+      lue = !r.partiel; completer();
+      if (r.partiel) { const avant = { ...o, lecture }; suite = api("fiche", "POST", { oeuvre: demandee }).then(x => { if (j === S.jeton) finir(x, avant); }).catch(() => { lue = true; if (j === S.jeton) peindreTomes(true); }); }
+    } catch (x) { if (j !== S.jeton) return; lue = true; annoncer(x.message, true); }
     peindreTete(); peindreActions(); peindreTomes();
   }
-  versions(blocVersions, () => ({ o, tomes, numero }), j);
   if (!o.libre) alentours(autour, o, j);
+  if (suite && !tomes.length) { await suite; if (j !== S.jeton) return; }  // le nom sous lequel la chercher n'est pas encore connu
+  versions(blocVersions, () => ({ o, tomes, numero }), j);
 }
 
 /* ---------- versions trouvées ---------- */
