@@ -27,12 +27,14 @@
 * **Téléchargement** par torrent (qBittorrent avec Prowlarr, Jackett ou Torznab), catalogue OPDS, flux RSS ou site web.
 * **Choix de la version** selon la langue, le format, la qualité, la taille, les seeds et des mots-clés. Remplacement possible par une meilleure version.
 * **Suivi** des séries et des auteurs, calendrier des sorties.
+* **Suggestions** d'après les lectures, les notes et les coups de cœur de chacun.
 * **Contrôle** des fichiers avant rangement : mauvais tome, page abîmée, doublon. En cas de doute, comparaison côte à côte.
 * **Rangement** dans [Grimmory](https://github.com/grimmory-tools/grimmory), avec fiche et couverture.
 * **Lecture** dans le navigateur, sur ordinateur et téléphone, y compris hors connexion. Position synchronisée entre les appareils.
 * **Liseuses** : Kindle, Kobo, PocketBook, Vivlio, Tolino, Boox. Catalogue OPDS pour les autres applications.
 * **Comptes** : trois rôles, invitations, demandes avec validation, limite par personne.
-* **Communauté** : lectures, notes et classements du serveur. Chacun choisit d'y paraître ou non.
+* **Listes de lecture** : privées ou partagées avec le serveur.
+* **Communauté** : profils, lectures, notes et classements du serveur. Chacun choisit d'y paraître ou non.
 * **Interface** en français et en anglais.
 
 ## Prérequis
@@ -225,7 +227,7 @@ Installer [Docker Desktop](https://docs.docker.com/get-docker/), puis lancer le 
 3. Suivre l'assistant.
 
 > [!IMPORTANT]
-> Le premier compte créé est administrateur. Le créer avant d'exposer Tomarr sur Internet.
+> Le premier compte créé est administrateur. Le créer avant d'exposer Tomarr sur Internet. Depuis une adresse publique, un code est demandé : il est écrit dans `docker logs tomarr`.
 
 ![Assistant de premier démarrage](images/premiers-pas.jpg)
 
@@ -251,6 +253,7 @@ Les réglages sont enregistrés à chaque modification. Ceux du serveur sont ré
 | Grimmory | URL et compte administrateur |
 | qBittorrent | URL, identifiants, correspondance du dossier de téléchargement |
 | E-mails | Serveur SMTP, pour les Kindle et les mots de passe oubliés. Gmail demande un [mot de passe d'application](https://myaccount.google.com/apppasswords) |
+| FlareSolverr | URL, pour les sites protégés par Cloudflare |
 | Adresse de Tomarr | URL publique, utilisée dans les invitations et les liens |
 
 Entre conteneurs, utiliser l'adresse IP de la machine ou le nom du service, pas `localhost`.
@@ -296,6 +299,7 @@ Partie **Ce que Tomarr prend**. Les réglages valent pour toutes les catégories
 | --- | --- |
 | Nouvelle recherche d'un livre introuvable | Tous les jours, puis toutes les semaines après un mois |
 | Recherche des nouveaux tomes d'une série suivie | Tous les 2 jours |
+| Recherche des nouveaux livres d'un auteur suivi | Toutes les semaines |
 | Remplacement d'un torrent sans seed | Après 24 heures |
 | Pause d'une source en panne | 3 heures |
 | Remplacement d'un livre par une meilleure version | Après validation. Selon la langue, le format ou un mot préféré |
@@ -304,13 +308,13 @@ Partie **Ce que Tomarr prend**. Les réglages valent pour toutes les catégories
 
 | Partie | Contenu |
 | --- | --- |
-| Mon compte | Nom, photo, mot de passe, lectures publiques |
-| Apparence | Thème, couleur, taille des couvertures, langue de l'interface |
-| Accueil et menu | Sections de l'accueil, entrées et ordre du menu, liens personnalisés |
-| Mes goûts | Catégories lues, titres écartés, langue des livres |
-| Lecture | Police, taille, fond, sens de lecture |
+| Mon compte | Nom, photo, adresse e-mail, mot de passe, appareils connectés, langue de l'interface |
+| Apparence | Fond, couleur, taille des couvertures |
+| Accueil et menu | Page d'ouverture, sections de l'accueil, entrées et ordre du menu, liens personnalisés |
+| Contenu | Catégories lues, contenu pour adultes, langue de recherche, titres écartés |
+| Lecture | Police, taille, fond, affichage des pages, sens de lecture |
 | Liseuses | Liseuses et applications OPDS |
-| Rangement | Rangement automatique, allègement des fichiers trop lourds, couvertures, bibliothèque de chaque catégorie |
+| Bibliothèque | Rangement automatique, allègement des fichiers trop lourds, couvertures, contrôle des fichiers, dossier de chaque catégorie, sources des fiches |
 | Personnes | Comptes, rôles, invitations, inscriptions, limites |
 
 ## Utilisation
@@ -333,7 +337,10 @@ Un lecteur voit ses propres demandes. Un modérateur ou un admin voit toutes les
 
 * Une demande sans résultat est relancée automatiquement.
 * Une autre édition ou une autre langue est proposée quand la version demandée n'existe pas. Un refus est définitif.
+* Un fichier douteux n'est pas rangé. **Comparer** l'affiche à côté du livre présent : couverture, pages, longueur, début du texte.
 * Fichier incorrect : **Plus > Gérer ce livre > Ce n'est pas le bon livre**. Le fichier est supprimé et la recherche repart.
+
+![Comparaison de deux fichiers](images/comparer.jpg)
 
 ### Ajout de fichiers
 
@@ -385,13 +392,26 @@ Catalogue OPDS : `http://<adresse IP>:7979/opds`, avec le nom et le mot de passe
 
 L'inscription sans invitation et le nombre de demandes par personne se règlent au même endroit.
 
+### Listes de lecture
+
+**Mes listes** contient **À lire**, **J'aime** et les listes personnelles.
+
+* **Nouvelle liste** crée une liste. Les livres s'ajoutent depuis leur fiche ou depuis la liste, et leur ordre se change.
+* Une liste est privée par défaut. Partagée, elle apparaît dans **Communauté** et sur le profil de la personne.
+
 ### Communauté
 
-Affiche les lectures en cours, les livres les plus lus et les mieux notés du serveur.
+Affiche les lectures en cours, les livres les plus lus et les mieux notés du serveur, les lecteurs et les listes partagées.
 
-* Chaque personne choisit à sa première connexion de rendre ses lectures publiques ou non. Réglage modifiable dans **Mon compte**.
+![Communauté](images/communaute.jpg)
+
+Chaque personne a un profil : quelques mots, cinq titres préférés, lectures en cours, coups de cœur, notes et listes.
+
+![Profil](images/profil.jpg)
+
+* Chacun choisit à sa première connexion de rendre son profil public ou non. Le choix se change dans **Profil**, qui montre aussi ce que les autres voient.
 * Les lectures privées ne sont jamais nommées. Elles comptent dans les totaux à partir de deux personnes.
-* Les notes privées ne sont pas prises en compte.
+* Les notes privées ne sont pas prises en compte. Les titres pour adultes ne sont jamais affichés.
 
 ## Mise à jour
 
@@ -492,6 +512,7 @@ docker logs --tail 50 tomarr
 | Un livre reste « à ranger » plus de 12 minutes | Vérifier que `/bookdrop` est le même dossier dans Tomarr et Grimmory, et qu'une bibliothèque existe pour la catégorie |
 | Une application OPDS refuse la connexion | Vérifier que l'adresse finit par `/opds` et utiliser le compte Tomarr |
 | Une source demande une vérification Cloudflare | Installer FlareSolverr : `./installer.sh flaresolverr` |
+| Un code est demandé à la création du premier compte | `docker logs tomarr` l'affiche. Il n'est pas demandé depuis le réseau local |
 | Mot de passe oublié | Lien **Mot de passe oublié ?** sur la page de connexion |
 | Mot de passe administrateur perdu | `docker exec tomarr python -m tomarr.secours` affiche un lien valable une heure |
 | Mot de passe de qBittorrent installé par le script | Utilisateur `admin`, mot de passe dans `.env`, ligne `QBITTORRENT_MDP` |
