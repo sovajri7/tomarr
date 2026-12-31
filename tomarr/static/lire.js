@@ -172,7 +172,7 @@ function roman({ d, scene, outils, bas, m, quand, boite, barres, fin, ici }) {
   const hote = h("div", { class: "hote" }), ombre = hote.attachShadow({ mode: "open" }), style = document.createElement("style"), flot = h("div", { class: "flot" }), col = h("div", { class: "col", lang: "fr" }), dit = h("span", { class: "ou" }), pied = h("span", { class: "folio" });
   flot.append(col); ombre.append(style, flot); scene.append(hote, pied); scene.classList.add("texte");
   const barre = reglette(1000, v => { const [k] = ou(v / 1000); dit.textContent = titreDe(k); }, v => { const [k, f] = ou(v / 1000); ouvrir(k, { frac: f }); }); bas.append(barre, dit);
-  let k = 0, i = 0, pages = 1, pas = 1, tour = 0; const lus = new Map(), pagine = () => g.mode === "pages";
+  let k = 0, i = 0, pages = 1, pas = 1, tour = 0, affiche = null; const lus = new Map(), pagine = () => g.mode === "pages";
   const lireC = x => { if (!lus.has(x)) { const q = api(adresseHors(d.id, `livre/${d.id}/texte/${x}`)); q.catch(() => lus.delete(x)); lus.set(x, q); if (lus.size > 8) lus.delete(lus.keys().next().value); } return lus.get(x); };
   function ou(part) { let r = part * total; for (let x = 0; x < N; x++) { if (r <= t.poids[x] || x === N - 1) return [x, t.poids[x] ? Math.min(1, r / t.poids[x]) : 0]; r -= t.poids[x]; } return [0, 0]; }
   const titreDe = x => { let r = ""; for (const s of t.sommaire) if (s.k <= x) r = s.titre; return r || d.titre; };
@@ -184,8 +184,10 @@ function roman({ d, scene, outils, bas, m, quand, boite, barres, fin, ici }) {
 ${t.css}
 .col{margin:0!important}.col img,.col svg{max-width:100%;max-height:${pagine() ? H - 6 : 2400}px;object-fit:contain;break-inside:avoid}.col :is(h1,h2,h3){line-height:1.25;break-after:avoid}.col a{color:inherit}.col p{orphans:2;widows:2}.col table{max-width:100%}.col :is(p,li,blockquote,div){line-height:inherit}${POLICES[g.police] ? `.col,.col *{font-family:${POLICES[g.police]}!important}` : ""}.passer{display:flex;gap:10px;justify-content:center;padding:40px 0}.passer button{font:600 16px Bricolage,sans-serif;padding:11px 20px;border-radius:10px;border:0;background:${encre};color:${fond};cursor:pointer}`;
   }
-  const bouger = () => { col.style.transform = pagine() ? `translateX(${-i * pas}px)` : ""; };
-  const compter = () => { pages = pagine() ? Math.max(1, Math.round((col.scrollWidth + pas * .02) / pas + .45)) : 1; };
+  const bouger = () => { col.style.transform = pagine() ? `translateX(${affiche ?? -i * pas}px)` : ""; };
+  const compter = () => { pages = pagine() ? Math.max(1, Math.round((col.scrollWidth + pas * .02) / pas + .45)) : 1; affiche = pagine() && pages === 1 ? seule() : null; };
+  /* une couverture : seule sur sa page, elle se tient au milieu de l'écran et non au bord de la page de gauche. Renvoie de combien la décaler */
+  const seule = () => { const im = col.querySelectorAll("img,svg"); if (im.length !== 1 || col.textContent.trim().length > 60) return null; const r = im[0].getBoundingClientRect(); return r.width ? Math.round(flot.clientWidth / 2 - (r.left + r.right) / 2 + col.getBoundingClientRect().left) : null; };
   const pageDe = e => Math.max(0, Math.floor((e.getBoundingClientRect().left - col.getBoundingClientRect().left + 2) / pas)), chemin = c => { while (c) { const e = col.querySelector(`[data-c="${c}"]`); if (e) return e; c = c.replace(/\/[^/]*$/, ""); } return null; };
   const deCfi = c => { const x = /^epubcfi\(\/6\/(\d+)(?:\[[^\]]*\])?!([^:,)]*)/.exec(c || ""); return x ? { k: Math.max(0, x[1] / 2 - 1), c: x[2].replace(/\[[^\]]*\]/g, "").replace(/\/\d*[13579]$/, "") } : null; };
   /* le premier morceau visible : c'est lui qui dit où l'on est, à la bonne page sur n'importe quel écran */
