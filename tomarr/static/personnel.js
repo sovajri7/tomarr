@@ -1,13 +1,11 @@
-import { LANGUE, changerLangue } from "./langue.js";
-import { S, GENRES, MENU, auMenu, FONDS, PARLEES, parlee, h, api, annoncer, majuscule, icone, admin, allure, teinte, masquer, refaireMenu, oublierEcrans, pluriel, fenetre } from "./outils.js";
-import { champ, formulaire, segments, bascule, porteVers, groupe } from "./compte.js";
+import { S, GENRES, MENU, auMenu, FONDS, PARLEES, parlee, h, api, annoncer, majuscule, icone, admin, allure, teinte, masquer, refaireMenu, oublierEcrans } from "./outils.js";
+import { champ, formulaire, segments, bascule, groupe, rang, enDeux } from "./compte.js";
 import { rangement, aRanger, bouton } from "./organiser.js";
 import { oublierRayons } from "./decouvrir.js";
 import { oublierBiblio, lireCollection } from "./biblio.js";
 import { oublierCalendrier } from "./calendrier.js";
 import { suivre } from "./telechargements.js";
 import { deChezToi, ecarter } from "./cartes.js";
-import { direSesGouts } from "./quelire.js";
 
 /* ---------- ce que chacun règle pour soi : l'allure de Tomarr, son accueil, ses goûts, sa façon de lire. Tout se voit aussitôt et s'enregistre derrière ---------- */
 const dit = x => annoncer(majuscule(x.message), true);
@@ -16,7 +14,6 @@ async function poser(k) {
   try { const r = await api("moi", "PATCH", { ecran: k }); if (r.ecran) S.etat.ecran = r.ecran; return true; } catch (x) { S.etat.ecran = avant; allure(); refaireMenu(); dit(x); return false; }
 }
 const choix = (nom, options, valeur, f) => h("select", { class: "champ mince", "aria-label": nom, onchange: e => f(e.target.value) }, options.map(([v, n]) => h("option", { value: v, selected: v === valeur }, n)));
-const rang = (nom, c, detail) => h("div", { class: "bascule haute" }, h("span", {}, nom, detail && h("small", {}, detail)), c);
 /* des cases à toucher : allumée, on garde ; éteinte, on cache */
 const cases = (nom, l, cache, f) => { const e = h("div", { class: "sortes", role: "group", "aria-label": nom }, l.map(([id, n, signe, g]) => h("button", { type: "button", "data-id": id, "data-g": g, "aria-pressed": String(!cache.includes(id)), onclick: v => f(id, v.currentTarget) }, icone(signe), n))); return e; };
 
@@ -26,10 +23,9 @@ export function pageAllure(zone, u) {
   const e = u.ecran, vitrine = h("div", { class: "mur vitrine", inert: true });
   const teintes = h("div", { class: "teintes", role: "radiogroup", "aria-label": "Teinte" }, TEINTES.map(([v, n]) => h("label", {}, h("input", { type: "radio", name: "teinte", checked: v === u.theme, onchange: () => { u.theme = v; teinte(v); api("moi", "PATCH", { theme: v }).catch(dit); } }), h("span", { class: "mini " + v, "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i")), h("b", {}, n))));
   const couleurs = h("div", { class: "couleurs", role: "radiogroup", "aria-label": "Couleur" }, [["", "Aucune"], ...Object.entries(NOMS_FONDS)].map(([v, n]) => h("label", { title: n }, h("input", { type: "radio", name: "fond", "aria-label": n, checked: v === e.fond, onchange: () => { e.fond = v; poser({ fond: v }); } }), h("span", { style: v ? `background:oklch(.6 .15 ${FONDS[v]})` : "" }, !v && icone("croix")))));
-  zone.append(teintes, h("div", { class: "bloc-reglages" }, rang("Couleur", couleurs)),
+  zone.append(enDeux([h("h2", { class: "sous" }, "Fond"), teintes, h("div", { class: "bloc-reglages" }, rang("Couleur", couleurs))],
     groupe("Couvertures", h("div", { class: "cadre-vitrine" }, vitrine), rang("Taille des couvertures", segments("Taille des couvertures", [["petite", "Petites"], ["normale", "Normales"], ["grande", "Grandes"]], e.taille, v => { e.taille = v; poser({ taille: v }); })),
-      rang("Sous les couvertures", segments("Sous les couvertures", [["tout", "Tout"], ["titre", "Titre"], ["rien", "Rien"]], e.sous, v => { e.sous = v; poser({ sous: v }); }))),
-    groupe(null, rang("Langue de Tomarr", h("span", { translate: "no" }, segments("Langue", [["fr", "Français"], ["en", "English"]], LANGUE, async v => { try { await api("moi", "PATCH", { langue: v }); changerLangue(v); } catch (x) { dit(x); } })))));
+      rang("Sous les couvertures", segments("Sous les couvertures", [["tout", "Tout"], ["titre", "Titre"], ["rien", "Rien"]], e.sous, v => { e.sous = v; poser({ sous: v }); })))));
   /* de vrais livres d'ici, pour voir ce que l'on choisit */
   lireCollection().then(b => {
     const l = [...b.series.filter(s => s.livres.length).map(s => ({ ...s.livres[0], serie: s.nom, n: s.recent })), ...b.seuls.map(x => ({ ...x, n: x.id }))].filter(x => x.image && x.genre !== "audio").sort((a, c) => c.n - a.n).slice(0, 16);
@@ -43,9 +39,9 @@ export function pageAccueil(zone, u) {
   const garder = k => envoi = envoi.then(async () => { const ok = await poser(k); montrer(); return ok; });  // les gestes partent dans l'ordre où ils sont faits
   const menu = aRanger(l => garder({ ordre: l.map(y => y.id), menu: l.filter(y => !y.vu).map(y => y.id) }), y => y.lien && (!y.tous || admin()) ? [bouton("corriger", `Modifier ${y.nom}`, () => lien(y, garder))] : []);
   const montrer = () => menu.poser(auMenu().map(y => ({ ...y, icone: y.signe, fixe: y.id === "accueil" })));
-  zone.append(groupe(null, rang("Tomarr s'ouvre sur", choix("Tomarr s'ouvre sur", MENU.map(([id, n]) => [id, n]), e.depart, v => { e.depart = v; poser({ depart: v }); })), bascule("GitHub et Ko-fi, en bas de l'accueil", null, u.soutien, async v => { await api("moi", "PATCH", { soutien: v }); S.etat.soutien = u.soutien = v; oublierEcrans(); })),
-    h("div", { class: "sous avec" }, h("h2", { class: "sous" }, "Le menu"), h("button", { type: "button", class: "lien", onclick: () => lien(null, garder) }, "Ajouter un lien")), h("div", { class: "bloc-reglages ranger-ici" }, menu.liste),
-    h("div", { class: "sous avec sections-accueil" }, h("h2", { class: "sous" }, "Les sections de l'accueil"), h("button", { type: "button", class: "lien", onclick: () => x.garder(null) }, "Remettre comme au début")), h("div", { class: "bloc-reglages ranger-ici" }, x.liste), x.ajout);
+  zone.append(enDeux([groupe(null, rang("Tomarr s'ouvre sur", choix("Tomarr s'ouvre sur", MENU.map(([id, n]) => [id, n]), e.depart, v => { e.depart = v; poser({ depart: v }); })), bascule("GitHub et Ko-fi, en bas de l'accueil", null, u.soutien, async v => { await api("moi", "PATCH", { soutien: v }); S.etat.soutien = u.soutien = v; oublierEcrans(); })),
+      h("div", { class: "sous avec" }, h("h2", { class: "sous" }, "Le menu"), h("button", { type: "button", class: "lien", onclick: () => lien(null, garder) }, "Ajouter un lien")), h("div", { class: "bloc-reglages ranger-ici" }, menu.liste)],
+    [h("div", { class: "sous avec sections-accueil" }, h("h2", { class: "sous" }, "Les sections de l'accueil"), h("button", { type: "button", class: "lien", onclick: () => x.garder(null) }, "Remettre comme au début")), h("div", { class: "bloc-reglages ranger-ici" }, x.liste), x.ajout]));
   montrer(); x.lire().catch(dit);
 }
 /* un lien à soi dans le menu ; l'admin peut le montrer à tous */
@@ -61,23 +57,27 @@ function lien(l, garder) {
   if (l) d.querySelector("footer").append(h("button", { type: "button", class: "lien ko", onclick: () => { d.close(); garder({ liens: pris().filter(y => y.id !== l.id) }); } }, "Retirer"));
 }
 
-/* ---------- mes goûts ---------- */
+/* ---------- ce qui m'est proposé ---------- */
 const toutOublier = () => { oublierRayons(); oublierEcrans(); oublierBiblio(); oublierCalendrier(true); };
-export function pageGouts(zone, u, relire) {
+export function pageContenu(zone, u) {
   const e = u.ecran, genres = cases("Ce que je lis", GENRES.slice(1).map(([id, n]) => [id, n, id, id]), e.sans, async (id, b) => {
     const la = e.sans.includes(id), sans = la ? e.sans.filter(y => y !== id) : [...e.sans, id]; if (sans.length === GENRES.length - 1) return annoncer("Garde au moins une catégorie", true);
     e.sans = sans; b.setAttribute("aria-pressed", String(la)); if (await poser({ sans })) toutOublier();
   });
-  zone.append(groupe(null, rang("Ce que je lis", genres, "Le reste n'est plus proposé. La bibliothèque le garde."),
-      porteVers("coeur", "Dire ce que j'aime", "Pour des conseils plus justes", direSesGouts), porteVers("oeil", "Ce que j'ai écarté", u.ecartes.length ? pluriel(u.ecartes.length, "titre") : "Rien pour l'instant", () => revoir(u.ecartes, relire))),
-    groupe("Recherche", rang("Langue de recherche", choix("Langue de recherche", [["", `Comme le serveur : ${parlee(u.maison)}`], ...PARLEES], u.livres, async v => { try { await api("moi", "PATCH", { livres: v }); u.livres = v; await S.relireEtat(); oublierEcrans(); } catch (x) { dit(x); } }), "Les éditions que Tomarr cherche pour toi. Rien n'est traduit."),
+  zone.append(enDeux([groupe(null, rang("Ce que je lis", genres, "Le reste n'est plus proposé. La bibliothèque le garde."),
       bascule("Cacher ce que j'ai", "Dans Découvrir seulement.", u.masquer, async v => { await api("moi", "PATCH", { masquer: v }); u.masquer = v; masquer(v); }),
-      admin() && bascule("Contenu pour adultes", null, u.adulte, async v => { await api("moi", "PATCH", { adulte: v }); u.adulte = v; toutOublier(); })));
+      admin() && bascule("Contenu pour adultes", null, u.adulte, async v => { await api("moi", "PATCH", { adulte: v }); u.adulte = v; toutOublier(); })),
+    groupe(null, rang("Langue de recherche", choix("Langue de recherche", [["", `Comme le serveur : ${parlee(u.maison)}`], ...PARLEES], u.livres, async v => { try { await api("moi", "PATCH", { livres: v }); u.livres = v; await S.relireEtat(); oublierEcrans(); } catch (x) { dit(x); } }), "L'édition cherchée pour toi. Rien n'est traduit."))],
+  groupe("Ce que j'ai écarté", ecartes(u.ecartes))));
 }
-function revoir(l, fini) {  /* changer d'avis sur un titre écarté */
-  const d = fenetre("Ce que j'ai écarté");
-  d.append(h("header", {}, h("h2", {}, "Ce que j'ai écarté")), !l.length && h("p", { class: "corps dit" }, "Les titres que tu refuses se retrouvent ici."), h("ul", { class: "corps sites", hidden: !l.length }, l.map(x => { const [sorte, famille] = x.cle.split("|"), e = h("li", { class: "site" }, h("div", {}, h("h3", { translate: "no" }, x.nom), h("p", { class: "dit" }, sorte === "serie" ? "Série laissée incomplète" : "N'est plus proposé")), h("button", { type: "button", class: "bouton doux", onclick: async () => { try { await ecarter(sorte, famille === "dessin" ? "manga" : famille, x.nom, false); e.remove(); toutOublier(); fini(); } catch (y) { dit(y); } } }, "Remettre")); return e; })), h("footer", {}, h("button", { type: "button", class: "bouton doux", onclick: () => d.close() }, "Fermer")));
-  d.showModal();
+/* changer d'avis sur un titre refusé : il est de nouveau proposé */
+function ecartes(l) {
+  const vide = () => h("p", { class: "dit" }, "Les titres que tu refuses se retrouvent ici."), place = h("div", {}), voir = (x, k) => {
+    const [sorte, famille] = x.cle.split("|"), e = h("div", { class: "ligne-reglage" }, h("span", {}, h("b", { translate: "no" }, x.nom), sorte === "serie" && h("small", {}, "Série laissée incomplète")), h("button", { type: "button", class: "bouton doux", onclick: async v => { v.currentTarget.disabled = true; try { await ecarter(sorte, famille === "dessin" ? "manga" : famille, x.nom, false); l.splice(l.indexOf(x), 1); toutOublier(); peindre(); } catch (y) { dit(y); peindre(); } } }, "Remettre"));
+    return e;
+  };
+  let n = 8; const peindre = () => place.replaceChildren(...(l.length ? l.slice(0, n).map(voir) : [vide()]), ...(l.length > n ? [h("p", { class: "dit" }, h("button", { type: "button", class: "lien", onclick: () => { n = l.length; peindre(); } }, `Montrer les ${l.length - n} autres`))] : []));
+  peindre(); return place;
 }
 
 /* ---------- ma façon de lire : ce qui vaut pour tout livre que l'on n'a pas réglé en le lisant ---------- */
