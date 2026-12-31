@@ -10,7 +10,7 @@ import httpx
 
 from . import adultes, auteurs, avoir, base, bibliotheque, connus, fonds, grimmory, regles, sources
 from .sources import JOUR
-from .texte import DESSINES, cle_serie, debut, mots, norm
+from .texte import DESSINES, cle_serie, debut, mots, norm, sans_habit
 
 journal = logging.getLogger("tomarr")
 MAXI = 30
@@ -26,7 +26,7 @@ def _reedition(nom, titre):
 
 
 def _noms(o):
-    return {c for n in (*avoir.noms_de(o), o["titre"], o.get("court")) if n and (c := cle_serie(n))}
+    return {sans_habit(c) for n in (*avoir.noms_de(o), o["titre"], o.get("court")) if n and (c := cle_serie(n))}
 
 
 def _debut(a, b):
@@ -65,7 +65,7 @@ async def meme_auteur(o):
     moi, r = _noms(o), {}
     for x in rayons._en_series(sources.numeroter([{**x} for x in l])):
         c = cle_serie(x["serie"] if x["est_serie"] else x["titre"])
-        if x["image"] and c not in r and not _noms(x) & moi and not (not o["est_serie"] and _reedition(o["titre"], x["titre"])) and x["langue"] == regles.maison() and (x["genre"] == "audio") == (o["genre"] == "audio") and adultes.visible(x) and not (x.get("gratuit") and fonds.RE_NON.search(x["titre"])):
+        if x["image"] and c not in r and not _noms(x) & moi and not (not o["est_serie"] and _reedition(o["titre"], x["titre"])) and x["langue"] == regles.maison() and (x["genre"] == "audio") == (o["genre"] == "audio") and adultes.visible(x) and not fonds.fiche(x) and (o["genre"] in DESSINES or len(x["auteurs"]) < 7) and not (x.get("gratuit") and fonds.RE_NON.search(x["titre"])):
             r[c] = x
     nom = o["serie"] or o["titre"]
     serie = sorted((x for x in r.values() if o["genre"] != "audio" and _debut(nom, x["titre"])), key=lambda x: (x["date"] or "9", x["annee"] or 0))
@@ -82,7 +82,7 @@ async def _rayon(o, siens):
         return str(x[1]["rayon"])
     if len(siens) < 3 and await _au_calme():
         try:
-            siens = siens + [x for x in await sources.apple(" ".join([o["serie"] or o["titre"], *o["auteurs"][:1]]), limite=25) if cle_serie(x["serie"] or x["titre"]) in _noms(o)]
+            siens = siens + [x for x in await sources.apple(" ".join([o["serie"] or o["titre"], *o["auteurs"][:1]]), limite=25) if sans_habit(cle_serie(x["serie"] or x["titre"])) in _noms(o)]
         except (httpx.HTTPError, KeyError, ValueError):
             pass
     n = collections.Counter(str(x["rayon"]) for x in siens if x.get("rayon") and x["genre"] == o["genre"])
@@ -125,14 +125,16 @@ async def meme_genre(o):
         if len(l) < 16 and (g := next((g for g in RARES if g in genres), None)):
             l += (await rayons._de_anilist({"countryOfOrigin": pays, "sort": "POPULARITY_DESC", "genre": g}, 1))[0]
     else:
+        from . import voisins
+        l = [x for _, x in await voisins.de(o, False) if not sources._memes_auteurs(x, o)]  # ce que ses lecteurs ont lu aussi vaut mieux que ce qui se raconte pareil
         o = {**o, "resume": await asyncio.to_thread(_au_dos, o)}
         siens = await asyncio.to_thread(fonds.de, o["auteurs"][0]) if o["auteurs"] else []
         r = await asyncio.to_thread(fonds.rayons_de, o, siens, await _rayon(o, siens)) if o["genre"] == "livre" else {}
-        l = await asyncio.to_thread(fonds.proches, o, r)
+        l += await asyncio.to_thread(fonds.proches, o, r)
     vus, r = set(moi), []
     for x in l:
         c = _noms(x)
-        if x["image"] and not c & vus and adultes.visible(x):
+        if x["image"] and not c & vus and adultes.visible(x) and fonds.edite(x):
             vus |= c
             r.append(x)
     return r[:MAXI]
@@ -140,7 +142,8 @@ async def meme_genre(o):
 
 async def de(o, quoi):
     """Gardé une journée : rouvrir la fiche ne redemande rien à personne."""
-    cle = f"autour2 {quoi} {o['genre']} {cle_serie(o['serie'] or o['titre'])} {norm((o['auteurs'] or [''])[0])} {int(adultes.ouvert())}"
+    appuis = [str((o.get("refs") or {}).get(n) or "") for n in o["auteurs"][:3]] if quoi == "auteur" else [str(o.get("asin") or o["id"])] if o["genre"] == "audio" else []  # ce dont dépend aussi la réponse
+    cle = f"autour4 {quoi} {o['genre']} {cle_serie(o['serie'] or o['titre'])} {norm((o['auteurs'] or [''])[0])} {int(adultes.ouvert())} {' '.join(appuis)}".rstrip()
     if (v := base.cache_lire(cle)) is None:
         if quoi == "genre":
             v = {"oeuvres": await meme_genre(o)}
