@@ -7,9 +7,10 @@ import re
 import time
 
 from . import auteurs as fiches_auteurs
-from . import avoir, base, bibliotheque, homonymie, indexeurs, qbit, regles, sources, suivi
+from . import avoir, base, bibliotheque, homonymie, indexeurs, lots, qbit, regles, relais, sources, suivi
+from .fichiers import utile
 from .texte import _auteur_vu as texte_auteur
-from .texte import au_titre, DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, PARLEES, RE_CHAP, autre_livre, autre_serie, cle_serie, code_langue, contient, couverture, dans, en_trop, groupe, mots, norm, numero_fichier, parlants, rang_format
+from .texte import au_titre, DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, PARLEES, RE_CHAP, autre_livre, cle_serie, code_langue, contient, couverture, dans, en_trop, groupe, mots, norm, numero_fichier, parlants, rang_format
 
 journal = logging.getLogger("tomarr")
 H, JOUR = 3600, 86400
@@ -87,6 +88,7 @@ def toutes():
 
 def maj(i, **k):
     k["maj"] = time.time()
+    relais.prevoir(t.get("image") for t in k.get("tomes") or ())  # ses couvertures seront là quand on ouvrira la série
     v = [json.dumps(x, ensure_ascii=False) if isinstance(x, (list, dict)) else int(x) if isinstance(x, bool) else x for x in k.values()]
     base.executer(f"UPDATE demandes SET {','.join(c + '=?' for c in k)} WHERE id=?", *v, i)
 
@@ -246,6 +248,11 @@ def _alleger(d):
         maj(d["id"], voulus=reste, propose=[], message="")
 
 
+def _muette(d):
+    """Une série voulue en entier, dont aucun catalogue n'a encore donné les tomes."""
+    return bool(d["pret"] and d["oeuvre"]["est_serie"] and d["oeuvre"]["genre"] != "audio" and d["choix"] == "tout" and not d["tomes"])
+
+
 def reconcilier():
     """Au démarrage : retire des demandes ce que tu as déjà, et la même série demandée deux fois."""
     l = toutes()
@@ -259,19 +266,25 @@ def reconcilier():
             base.executer("UPDATE telechargements SET demande=? WHERE demande=?", v["id"], d["id"])
             base.executer("DELETE FROM demandes WHERE id=?", d["id"])
     for d in toutes():
+        if d["choix"] == "liste" and _muette({**d, "choix": "tout"}) and not d["voulus"] and d["langue"] in PARLEES and not acquis(d["oeuvre"], True) and not base.sql("SELECT 1 FROM telechargements WHERE demande=? LIMIT 1", d["id"]):
+            maj(d["id"], choix="tout", connu=0, prochain=0, message=_pas_encore(d["langue"]))  # sa seule version a été refusée : rien n'est venu, elle n'est donc pas terminée
+            d = lire(d["id"])
+        if d["pret"] and d["oeuvre"]["est_serie"] and (n := sources.trous(t["numero"] for t in d["tomes"])):  # un tome que le catalogue avait oublié n'était jamais cherché
+            maj(d["id"], tomes=sorted([*d["tomes"], *map(sources.tome, n)], key=lambda t: t["numero"]), **({"voulus": sorted({*d["voulus"], *n}, key=lambda x: (x is None, x or 0)), "prochain": 0, "message": ""} if d["choix"] == "tout" else {}))
+            d = lire(d["id"])
         if d["pret"]:
             _alleger(d)
 
 
-MOTEUR = 21  # à augmenter quand Tomarr apprend à mieux reconnaître les titres : ce qui était introuvable mérite un nouvel essai
+MOTEUR = 22  # à augmenter quand Tomarr apprend à mieux reconnaître les titres : ce qui était introuvable mérite un nouvel essai
 
 
 def reveiller():
     """Une source de plus, ou un Tomarr qui cherche mieux : ce qui restait introuvable est cherché à nouveau, sans attendre son tour, mais pas tout d'un coup."""
     t, n = time.time(), 0
     for d in sorted(toutes(), key=lambda d: (-d["priorite"], d["essais"])):
-        if d["prochain"] and d["prochain"] > t + 300 and (d["voulus"] or d["message"]) and not d["propose"] and not d["message"].startswith("Sort le") and not (en_route(d["id"]) >= set(d["voulus"]) and d["voulus"]):
-            maj(d["id"], prochain=t + 15 * n, vus=[])
+        if d["prochain"] and d["prochain"] > t + 300 and (d["voulus"] or d["message"] or _muette(d)) and not d["propose"] and not d["message"].startswith("Sort le") and not (en_route(d["id"]) >= set(d["voulus"]) and d["voulus"]):
+            maj(d["id"], prochain=t + 15 * n, **({"vus": []} if d["voulus"] or d["message"] else {}), **({"fiche": 0} if _muette(d) else {}))
             n += 1
     if n:
         _reveil.set()
@@ -295,9 +308,12 @@ def relancer(i, forcer=False, signature=None):
     if forcer and d["propose"] and d["propose"][0].get("edition"):
         maj(i, **_autre_edition(d))
         return _reveil.set()
-    if forcer and d["propose"] and d["propose"][0].get("audio"):  # le livre audio à la place du texte
-        o = d["oeuvre"]
-        maj(i, oeuvre={**o, "genre": "audio", "id": f"audio:{norm(o['titre'])}", "isbn13": None}, tomes=[], prochain=0, essais=0, vus=[], message="", propose=[{"ok": True, "signature": d["propose"][0]["signature"]}])
+    if forcer and d["propose"] and d["propose"][0].get("audio"):  # le livre audio arrive à part : le texte, lui, est toujours cherché
+        o, s = d["oeuvre"], d["propose"][0]["signature"]
+        with base.ensemble():
+            j = creer({**o, "genre": "audio", "id": f"audio:{norm(o['titre'])}", "isbn13": None}, par=d["par"])
+            maj(j, propose=[{"ok": True, "signature": s}], prochain=0)
+            _refuser(i, s)
         return _reveil.set()
     if forcer and d["propose"] and d["propose"][0].get("mieux"):  # tu acceptes un remplacement
         maj(i, mieux=0, propose=[{"ok": True, "mieux": True}])
@@ -669,22 +685,6 @@ def _en_chapitres(fichiers, dernier):
     return len(l) > 0.6 * len(fichiers) and max(l) > dernier
 
 
-def _une_fois(nums, noms, o):
-    """Deux fichiers pour le tome 1 : l'un des deux est souvent une série dérivée, « Stand Alone Complex 01 ». On garde celui qui porte le nom de la série, et rien que lui."""
-    connus = set(mots(o["serie"], True)) | {m for a in [*o["auteurs"], *(o.get("alias") or [])] for m in mots(a, True)}
-    par = {}
-    for k, n in nums.items():
-        if n is not None:
-            par.setdefault(n, []).append(k)
-    r = dict(nums)
-    for l in par.values():
-        if len(l) > 1:
-            purs = [k for k in l if not autre_serie(o["serie"], noms[k].rsplit("/", 1)[-1].rsplit(".", 1)[0], connus, o["auteurs"])]
-            if len(purs) == 1:
-                r.update({k: None for k in l if k not in purs})
-    return r
-
-
 async def prendre(d, v, reste, connu, ouvert, remplace=None):
     """Ouvre le torrent, ne garde que les tomes voulus et l'envoie à qBittorrent. Rend les tomes attendus."""
     o = d["oeuvre"]
@@ -696,16 +696,21 @@ async def prendre(d, v, reste, connu, ouvert, remplace=None):
     if c["fichiers"] is not None:
         voulus = (EXT_AUDIO if o["genre"] == "audio" else EXT_BD + EXT_IMAGE + ("pdf", "epub") if o["genre"] in DESSINES else EXT_LIVRE + ("cbz", "cbr", "zip", "rar"))
         utiles = [f for f in c["fichiers"] if not f["bourrage"] and f["nom"].rsplit(".", 1)[-1].lower() in voulus + ("zip", "rar", "7z")]
+        tous, utiles, hors = len(utiles), [f for f in utiles if utile(f["nom"])], {}
         if not utiles:
             return set()
         if o["est_serie"]:
             nums = {f["index"]: _numero_chemin(f["nom"], o["serie"]) for f in utiles}
-            if len({n for n in nums.values()}) == 1 and len(prevus) == 1:  # un seul livre : le titre de la version fait foi
+            hors = lots.etrangers({f["index"]: f["nom"] for f in utiles}, nums, o)
+            if not hors and len(set(nums.values())) == 1 and len(prevus) == 1:  # un seul livre : le titre de la version fait foi
                 nums = {k: next(iter(prevus)) for k in nums}
-            else:
-                nums = _une_fois(nums, {f["index"]: f["nom"] for f in utiles}, o)
+            nums.update(dict.fromkeys(hors))
             if o["genre"] != "audio" and not par_chapitres(v):
                 nums = au_titre({f["index"]: (f["nom"].rsplit("/", 1)[-1].rsplit(".", 1)[0], nums[f["index"]]) for f in utiles}, d["tomes"], o["serie"], o["auteurs"])  # ce lot compte-t-il ses tomes comme le catalogue ?
+            utiles = [f for f in utiles if f["index"] not in hors or nums[f["index"]] is not None]  # le reste est d'autres séries
+            if not utiles:
+                return set()
+            nums = {f["index"]: nums[f["index"]] for f in utiles}
             for k in en_trop([(f["index"], f["nom"], nums[f["index"]]) for f in utiles], regles.pour(o["genre"])["formats"][groupe(o["genre"])]) if o["genre"] != "audio" else ():
                 nums[k] = None  # le même tome dans un format moins bon : inutile de le télécharger
             pris = {k: n for k, n in nums.items() if (n is not None and n > connu if ouvert else n in reste)}
@@ -719,7 +724,7 @@ async def prendre(d, v, reste, connu, ouvert, remplace=None):
                 return set()
             else:
                 prevus = set(pris.values())
-            fichiers = sorted(pris) if len(pris) < len(utiles) else None
+            fichiers = sorted(pris) if len(pris) < tous else None
             seul = next(iter(prevus)) if len(prevus) == 1 and not par_chapitres(v) else None
         elif len(utiles) > 1 and o["genre"] != "audio":
             bons = [f for f in utiles if couverture(o["titre"], f["nom"].split("/")[-1]) >= 0.99]
@@ -756,9 +761,12 @@ def _suite_txt(l):
 
 
 async def _preparer(d):
-    """Première lecture de la fiche, puis une fois par jour pour une série suivie."""
+    """Première lecture de la fiche, puis de temps en temps : la liste des tomes grandit."""
     o, t = d["oeuvre"], time.time()
-    if not o["est_serie"] or o["genre"] == "audio" or d["pret"] and (not d["suivre"] or t - d["fiche"] < min(JOUR, attente("serie", d)) * 0.8):
+    muette = _muette(d)
+    # suivie, ou sans liste de tomes : elle se relit chaque jour. Voulue en entier et pas encore complète : chaque semaine, un tome a pu sortir
+    delai = min(JOUR, attente("serie", d)) * 0.8 if d["suivre"] or muette else 7 * JOUR if d["choix"] == "tout" and d["voulus"] else None
+    if not o["est_serie"] or o["genre"] == "audio" or d["pret"] and (delai is None or t - d["fiche"] < delai):
         if not d["pret"]:
             maj(d["id"], pret=True)
         return
@@ -777,6 +785,8 @@ async def _preparer(d):
             k["voulus"] = []
         if not nums:  # catalogue muet (souvent un webtoon) : on part de ce que tu as déjà
             k["connu"] = max(a, default=0)
+    elif muette and nums:  # la liste arrive enfin : on la lit comme au premier jour
+        k["voulus"] = a_prendre(neuf, a, nums, d["voulus"])
     else:
         k["voulus"] = sorted({*d["voulus"], *(n for n in nums if n > d["connu"] and n not in a)}, key=lambda n: (n is None, n or 0))
     maj(d["id"], **k)
@@ -809,7 +819,7 @@ async def traiter(i):
         sorties[None] = o["date"]
     route = en_route(i)
     # « ouvert » : aucune liste de tomes connue, on prend ce qui dépasse ce que l'on a.
-    ouvert = o["est_serie"] and o["genre"] != "audio" and not d["tomes"] and not d["voulus"] and (d["suivre"] or d["choix"] == "tout")
+    ouvert = o["est_serie"] and o["genre"] != "audio" and not d["tomes"] and not d["voulus"] and (d["suivre"] or d["choix"] == "tout" and not avoir.reperer(o))
     if ouvert and d["choix"] == "futurs" and not d["essais"] and not d["connu"]:
         l, _ = await versions(o)
         maj(i, connu=max((max(_etendue(v)) for v in l if v["correspond"] and _etendue(v)), default=0), essais=1, prochain=t + attente("serie", d), message="")
@@ -853,7 +863,7 @@ async def traiter(i):
                 prises[0] += 1
             pris.update(eu)
             if ouvert or not o["est_serie"]:
-                if ouvert:
+                if ouvert and agir:  # proposer n'est pas avoir : après un non, tout reste à trouver
                     connu = max([connu, *(n for n in eu if n is not None)]) if eu != {None} else max([connu, 1, *_etendue(choix)])
                 return set()
             cible -= eu
@@ -921,8 +931,8 @@ async def traiter(i):
         propose.append(autre)
         proposes.add(autre["signature"])
     k = {"vus": sorted(vus - proposes)[-300:] if agir else d["vus"], "propose": propose or remplacements, "connu": connu}
-    if ouvert and pris and agir and not d["suivre"]:
-        k["choix"] = "liste"  # la série voulue est en route, il n'y a plus rien à guetter
+    if ouvert and prises[0] and not d["suivre"]:
+        k["choix"] = "liste"  # la série voulue est en route, il n'y a plus rien à guetter. Une version seulement proposée ne compte pas : elle peut être refusée
     essais = 0 if pris else d["essais"] + 1
     if essais and essais % 5 == 0:
         k["vus"] = []  # après cinq recherches vaines, les versions écartées ont droit à une nouvelle chance
