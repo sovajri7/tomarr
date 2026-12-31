@@ -1,4 +1,5 @@
 import { S, GENRES, PARLEES, h, api, annoncer, majuscule, jours, pluriel, fenetre, logo, icone } from "./outils.js";
+import { champ as formule, formulaire } from "./compte.js";
 
 /* ---------- sources : une partie des réglages ---------- */
 /* ce que chaque type est, ce qu'il lui faut, et des adresses toutes prêtes */
@@ -22,10 +23,19 @@ const PLACES = [["haute", "Préféré"], ["normale", "Normal"], ["basse", "En se
 const dire = (e, t, c) => { e.className = "dit " + (c || ""); e.textContent = t; };
 const champ = (nom, valeur, extra = {}) => { const i = h("input", { class: "champ", value: valeur ?? "", autocomplete: "off", spellcheck: "false", ...extra }); return [i, h("label", {}, nom, i)]; };
 
+/* FlareSolverr : ce qui ouvre les pages que Cloudflare garde */
+export function reglerFlare(url, fini) {
+  const recette = "services:\n  flaresolverr:\n    image: ghcr.io/flaresolverr/flaresolverr:latest\n    container_name: flaresolverr\n    environment:\n      - TZ=Europe/Paris\n    restart: unless-stopped\n    networks:\n      - tomarr_default\nnetworks:\n  tomarr_default:\n    external: true";
+  const [u, lu] = formule("Adresse", url, { inputmode: "url", placeholder: "http://flaresolverr:8191", large: true });
+  formulaire("FlareSolverr", "Ouvre les sites protégés par Cloudflare.", [lu, h("details", { class: "large recette" }, h("summary", {}, "Comment l'installer"), h("p", { class: "dit" }, "Dans Portainer, sur la même machine que Tomarr, crée une pile avec ce texte. Son adresse sera http://flaresolverr:8191."), h("pre", {}, recette),
+    h("button", { type: "button", class: "bouton doux", onclick: async () => { try { await navigator.clipboard.writeText(recette); annoncer("Copié"); } catch { annoncer("Sélectionne le texte et copie-le", true); } } }, "Copier"))],
+    async () => { const r = await api("flaresolverr", "PUT", { url: u.value }); fini(); return r.url ? `FlareSolverr répond${r.version ? `, version ${r.version}` : ""}` : "Tomarr s'en passe"; });
+}
+
 /* `apres` : sans page autour, juste de quoi ajouter une source d'ailleurs */
 export function sources(place, vivant, apres) {
   const zone = h("div", {}, h("p", { class: "dit" }, "Lecture de tes sources…"));
-  place?.replaceChildren(h("section", { class: "partie" }, h("div", { class: "partie-tete avec" }, h("div", {}, h("h2", {}, "Sources"), h("p", {}, "À qualité égale, un site préféré passe devant.")), h("button", { type: "button", class: "bouton", onclick: () => choisir() }, icone("plus"), "Ajouter une source")), zone, protection(), fiches()));
+  place?.replaceChildren(h("section", { class: "partie" }, h("div", { class: "partie-tete avec" }, h("div", {}, h("h2", {}, "Sources"), h("p", {}, "À qualité égale, un site préféré passe devant.")), h("button", { type: "button", class: "bouton", onclick: () => choisir() }, icone("plus"), "Ajouter une source")), zone, fiches()));
   const ouverts = new Set();
   const relire = async () => {
     if (apres) return apres();
@@ -38,27 +48,10 @@ export function sources(place, vivant, apres) {
     } catch (x) { if (vivant()) zone.replaceChildren(h("p", { class: "dit ko" }, majuscule(x.message))); }
   };
 
-  /* FlareSolverr : ce qui ouvre les pages que Cloudflare garde */
-  function protection() {
-    const dit = h("p", { class: "dit", role: "status" }), [url, lUrl] = champ("Son adresse", "", { inputmode: "url", placeholder: "http://flaresolverr:8191" }), b = h("button", { class: "bouton doux" }, "Vérifier et garder");
-    const etat = h("p", { class: "dit" }, "Ouvre les sites protégés par Cloudflare.");
-    const recette = "services:\n  flaresolverr:\n    image: ghcr.io/flaresolverr/flaresolverr:latest\n    container_name: flaresolverr\n    environment:\n      - TZ=Europe/Paris\n    restart: unless-stopped\n    networks:\n      - tomarr_default\nnetworks:\n  tomarr_default:\n    external: true";
-    const f = h("form", { class: "coller-court", onsubmit: async e => {
-      e.preventDefault(); b.disabled = true; dire(dit, "Tomarr lui parle…");
-      try { const r = await api("flaresolverr", "PUT", { url: url.value }); url.value = r.url; dire(dit, r.url ? `FlareSolverr répond${r.version ? `, version ${r.version}` : ""}.` : "Tomarr s'en passe.", r.url ? "ok" : ""); }
-      catch (x) { dire(dit, majuscule(x.message) + ".", "ko"); }
-      b.disabled = false;
-    } }, lUrl, b);
-    api("flaresolverr").then(r => { url.value = r.url; }).catch(() => {});
-    return h("section", { class: "source protection" }, h("div", { class: "source-tete" }, h("span", { class: "logo grand signe" }, icone("cle")), h("div", { class: "source-nom" }, h("h2", {}, "FlareSolverr"), etat)), f, dit,
-      h("details", {}, h("summary", {}, "Comment l'installer"), h("p", { class: "dit" }, "Dans Portainer, sur la même machine que Tomarr, crée une pile avec ce texte. Son adresse sera http://flaresolverr:8191."), h("pre", {}, recette),
-        h("button", { type: "button", class: "bouton doux", onclick: async () => { try { await navigator.clipboard.writeText(recette); annoncer("Copié"); } catch { annoncer("Sélectionne le texte et copie-le", true); } } }, "Copier")));
-  }
-
   /* les catalogues d'où viennent les fiches et les couvertures : qui répond, et qui prend le relais */
   function fiches() {
-    const l = h("ul", { class: "sites" }, h("li", { class: "dit" }, "Vérification…"));
-    api("catalogues").then(r => l.replaceChildren(...r.map(c => h("li", { class: "site catalogue" }, h("i", { class: "voyant " + (c.repond ? "ok" : "ko") }), h("div", {}, h("h3", { translate: "no" }, c.nom), h("p", { class: "dit" + (c.repond ? "" : " ko") }, c.repond ? c.sert : `Ne répond pas. Relais : ${c.secours}`)))))).catch(x => l.replaceChildren(h("li", { class: "dit ko" }, majuscule(x.message))));
+    const l = h("ul", { class: "catalogues" }, h("li", { class: "dit" }, "Vérification…"));
+    api("catalogues").then(r => l.replaceChildren(...r.map(c => h("li", { class: c.repond ? "" : "ko", title: c.sert }, h("i", { class: "voyant " + (c.repond ? "ok" : "ko") }), h("b", { translate: "no" }, c.nom), !c.repond && h("small", {}, `Ne répond pas. Relais : ${c.secours}`))))).catch(x => l.replaceChildren(h("li", { class: "dit ko" }, majuscule(x.message))));
     return h("section", { class: "source" }, h("div", { class: "source-tete" }, h("span", { class: "logo grand signe" }, icone("etagere")), h("div", { class: "source-nom" }, h("h2", {}, "Fiches et couvertures"), h("p", { class: "dit" }, "Quand un catalogue tombe, un autre prend le relais."))), l);
   }
 
