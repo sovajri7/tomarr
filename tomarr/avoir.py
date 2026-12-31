@@ -38,9 +38,8 @@ def _connues():
     cle = (bibliotheque._etat["quand"], int(time.time() // 60))
     if _memo["cle"] != cle:
         r = {}
-        for l in base.sql("SELECT cle, valeur FROM cache WHERE cle>='complet ' AND cle<'complet!' AND expire>?", time.time()):
-            v = base.json.loads(l["valeur"])
-            f = l["cle"].split(" ", 2)[1]
+        for cle_, v in base.cache_tout("complet"):
+            f = cle_.split(" ", 2)[1]
             if v.get("tomes"):
                 for n in [v["nom"], *noms_de(v["oeuvre"])]:
                     r.setdefault((f, cle_serie(n)), []).insert(0, (v["tomes"], v["oeuvre"].get("total") if v["oeuvre"].get("etat") == "Terminée" else None, _qui(v["oeuvre"])))
@@ -98,6 +97,15 @@ def manquants(o, eus, tomes=None):
     return [x for x in t if x not in eus]
 
 
+def visage(o):
+    """La couverture du premier tome que tu as : elle a été vérifiée, elle est déjà là, et c'est celle de ta bibliothèque. Un webtoon garde son affiche, un chapitre ne le représente pas."""
+    from . import parcourir
+    if not o["est_serie"] or o["genre"] not in ("manga", "bd", "comic"):
+        return None
+    f = bibliotheque.premier(noms_de(o), o["genre"], o)
+    return parcourir.image(f) if f and f.get("couv") and not bibliotheque.en_chapitres(o) else None
+
+
 def marquer(o):
     """Ajoute à une œuvre ce que tu en as : possede, attend (déposé, pas encore rangé), complet, manque."""
     from . import demandes
@@ -112,6 +120,8 @@ def marquer(o):
         o["complet"] = m == [] and reperer(o) is not False
         if m and a:
             o["reste"] = len(m)
+        if a and (v := visage(o)):
+            o["image"] = v
         return o
     elif o["serie"] and o["numero"] is not None:
         o["possede"], o["depose"] = o["numero"] in eus(o), o["numero"] in depot
