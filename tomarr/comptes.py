@@ -53,7 +53,7 @@ DROITS = {
     **dict.fromkeys(("GET /api/liseuses", "POST /api/liseuses", "PATCH /api/liseuses/{i}", "DELETE /api/liseuses/{i}", "GET /api/liseuses/{i}/kobo", "POST /api/liseuses/{i}/cle", "POST /api/liseuses/{i}/envoyer",
                      "POST /api/liseuses/koreader", "GET /api/envois", "DELETE /api/envois/{i}"), TOUS),
     # tenir la maison
-    **dict.fromkeys(("GET /api/demandes", "PATCH /api/demandes/{i}", "DELETE /api/demandes/{i}", "POST /api/demandes/{i}/refuser", "POST /api/demandes/{i}/a-part", "POST /api/demandes/refuser", "POST /api/demandes/{i}/chercher", "POST /api/complet",
+    **dict.fromkeys(("GET /api/demandes", "PATCH /api/demandes/{i}", "DELETE /api/demandes/{i}", "POST /api/demandes/{i}/refuser", "POST /api/demandes/{i}/a-part", "POST /api/demandes/refuser", "POST /api/demandes/retirer", "POST /api/demandes/{i}/chercher", "POST /api/complet",
                      "POST /api/souhaits/{i}/repondre", "POST /api/auteurs", "DELETE /api/auteurs/{i}", "GET /api/telechargements", "POST /api/telechargements/vider", "POST /api/telechargements/{i}/reessayer",
                      "DELETE /api/telechargements/{i}", "POST /api/depots/trancher", "GET /api/depots/image", "POST /api/versions", "GET /api/versions/{vid}/contenu", "POST /api/telecharger", "POST /api/lien", "POST /api/lien/prendre",
                      "POST /api/apports", "PUT /api/apports/{i}/{k}", "DELETE /api/apports/{i}", "POST /api/apports/{i}/lire", "POST /api/apports/{i}/ranger", "DELETE /api/veilles/{i}", "PATCH /api/livre/{i}"), MODERER),
@@ -95,6 +95,11 @@ def par_nom(nom):
 
 def moi():
     return courant.get()
+
+
+def en_mon_nom():
+    """Au nom de qui part une demande. Une tâche de fond n'est personne."""
+    return [u["id"]] if (u := moi()) else []
 
 
 def modere():
