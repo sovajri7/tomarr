@@ -13,13 +13,14 @@ import shutil
 import subprocess
 import threading
 import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote, unquote
 
 from lxml import etree
 from lxml import html as lhtml
 
-from . import base, bibliotheque, fichiers, grimmory
+from . import adultes, base, bibliotheque, bornes, fichiers, grimmory
 from .logos import nature
 
 IMAGES = (".jpg", ".jpeg", ".png", ".webp", ".avif", ".heic", ".gif", ".bmp")
@@ -47,7 +48,7 @@ def fiche(i):
         except grimmory.Erreur:
             l = None
         f = bibliotheque.fiche(l) if l else None
-    if not f:
+    if not f or adultes.cacher(f):
         raise Erreur("Ce livre n'est plus dans la bibliothèque.")
     return f
 
@@ -106,7 +107,7 @@ class _Garde:
 
 def _ouvrir_zip(p):
     try:
-        z = zipfile.ZipFile(p)
+        z = bornes.ouvrir(p)
     except (zipfile.BadZipFile, OSError):
         raise Erreur("Ce fichier est abîmé, il ne s'ouvre pas.")
     return z, sorted((n for n in z.namelist() if n.lower().endswith(IMAGES) and not n.endswith("/") and "__MACOSX" not in n and not n.rsplit("/", 1)[-1].startswith(".")), key=naturel)
@@ -119,8 +120,8 @@ def _extraire(z, n, maxi=MAXI):
     try:
         if z.getinfo(n).file_size > maxi:
             raise Erreur("Cette page est trop lourde.")
-        return z.read(n)
-    except (KeyError, zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, EOFError):
+        return bornes.lire(z, n, maxi)
+    except (KeyError, zipfile.BadZipFile, zlib.error, OSError, RuntimeError, NotImplementedError, EOFError):
         raise Erreur("Cette page est abîmée.")
 
 
@@ -237,14 +238,12 @@ def montrer(p, g, n, large=0):
 def _reduire(b, t, large):
     from PIL import Image
     try:
-        im = Image.open(io.BytesIO(b))
-        if im.width * im.height > 120_000_000:
-            raise Erreur("Cette page est trop grande.")
+        im = bornes.image(b)
         if t and (getattr(im, "is_animated", False) or not large or im.width <= large * 1.15):
             return t, b
         if im.format == "JPEG":
             im.draft("RGB" if im.mode != "L" else "L", (large, large))
-        im = im.convert("L" if im.mode in ("L", "1") else "RGB")
+        im = bornes.tenable(im).convert("L" if im.mode in ("L", "1") else "RGB")
         if large and im.width > large:
             im = im.resize((large, max(1, round(im.height * large / im.width))), Image.LANCZOS)
         s = io.BytesIO()
@@ -265,14 +264,12 @@ def _cote(b):
     """De quel côté est la marge de la reliure : g, d, = pour une double page d'un seul tenant, . quand rien ne le dit."""
     from PIL import Image
     try:
-        im = Image.open(io.BytesIO(b))
+        im = bornes.image(b)
         l, h = im.size
         if l > h * 1.05:
             return "="
-        if l * h > 120_000_000:
-            return "."
         im.draft("L", (200, 300))
-        c = im.convert("L").resize((200, 300)).crop((0, 15, 200, 285)).point(BLANC).resize((200, 1), Image.BOX).tobytes()
+        c = bornes.tenable(im).convert("L").resize((200, 300)).crop((0, 15, 200, 285)).point(BLANC).resize((200, 1), Image.BOX).tobytes()
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return "."
     g = next((k for k, x in enumerate(c) if x < 247), 200)
@@ -537,8 +534,9 @@ def chapitre(f, k):
         h = next((v for a, v in e.attrib.items() if a.split("}")[-1] in ("src", "href")), "")
         if not h or re.match(r"[a-z][\w+.-]*:", h, re.I):
             return ""
-        n = vers(h)
-        return f'<img src="/api/livre/{f["id"]}/piece/{quote(noms.get(n.lower(), n))}" alt="{html.escape(e.get("alt") or "")}" loading="lazy"'
+        if not (n := noms.get(vers(h).lower())):  # une image qui n'est pas dans le livre ne se demande pas : son nom pourrait mener ailleurs
+            return ""
+        return f'<img src="/api/livre/{f["id"]}/piece/{quote(n)}" alt="{html.escape(e.get("alt") or "")}" loading="lazy"'
 
     def ecrire(e, place, profondeur):
         t = _local(e)
@@ -611,7 +609,7 @@ def piece(f, nom):
 
 # ---------- le son ----------
 def _sonder(p):
-    r = subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", "-show_chapters", "-show_format", str(p)], capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
+    r = subprocess.run(["ffprobe", *fichiers.SONS, "-v", "error", "-print_format", "json", "-show_chapters", "-show_format", str(p)], capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
     try:
         return json.loads(r.stdout or b"{}")
     except ValueError:
