@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse
 from . import affinites, avoir, base, bibliotheque, calendrier, classement, communaute, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, ronde, souhaits, sources
 from .comptes import connecte
 from .reponses import repondre
-from .texte import GENRES, cle_serie
+from .texte import GENRES, cle_serie, dos
 
 routes = APIRouter(dependencies=[Depends(connecte)])
 journal = logging.getLogger("uvicorn.error")
@@ -91,10 +91,11 @@ def fiche(i: int):
     g = lecture.genre(f)
     e = lectures.etats(u)
     etat = e["livres"].get(str(i)) or ["", 0, None, 0, 0]
+    o = _origine(f) if u["niveau"] >= comptes.MODERER else None
     return {"id": i, "titre": f["titre"], "serie": f["nom_serie"] if f["numero"] is not None else "", "cle": f["serie"], "numero": f["numero"], "auteurs": f["auteurs"], "genre": parcourir.categorie(f), "dessin": envies.CODES[f["sorte"]], "avis": f["avis"][0],
-            "image": parcourir.image(f), "resume": re.sub(r"<[^>]+>", " ", m.get("description") or "").strip(), "editeur": m.get("publisher") or "", "date": m.get("publishedDate") or "", "pages": m.get("pageCount"), "isbn": m.get("isbn13") or "",
+            "image": parcourir.image(f), "resume": dos(m.get("description")), "editeur": m.get("publisher") or "", "date": m.get("publishedDate") or "", "pages": m.get("pageCount"), "isbn": m.get("isbn13") or "",
             "langue": m.get("language") or f["langue"], "genres": m.get("categories") or [], "voix": m.get("narrator") or "", "format": (f.get("chemin") or "").rsplit(".", 1)[-1].lower()[:5], "poids": f.get("ko"), "lit": g, "statut": etat[0], "part": etat[1], "note": etat[2],
-            "ici": communaute.autour(f), "discret": communaute.cachee(u, f), "etageres": [t["id"] for t in e["etageres"] if i in t["livres"]], "recu": u["niveau"] > comptes.MODERER and bool(_origine(f))}
+            "ici": communaute.autour(f), "discret": communaute.cachee(u, f), "etageres": [t["id"] for t in e["etageres"] if i in t["livres"]], "recu": u["niveau"] > comptes.MODERER and bool(o), "demandeurs": souhaits.nommer()(demandes.auteurs_de(o["demande"])) if o else []}
 
 
 def _origine(f):
@@ -212,8 +213,9 @@ def une_envie(oeuvre: dict | None = Body(None), livre: int | None = Body(None), 
 
 
 @routes.get("/api/calendrier")
-async def le_calendrier(req: Request):
-    return repondre(req, await calendrier.pour(comptes.moi()))
+async def le_calendrier(req: Request, tout: bool = False):
+    """Ce qui sort pour toi. Le reste des sorties pèse six fois plus : il ne part que si on le demande."""
+    return repondre(req, await calendrier.pour(comptes.moi(), None if tout else calendrier.pour_toi))
 
 
 # ---------- mes marques ----------
@@ -341,7 +343,7 @@ def mauvais(i: int):
         raise HTTPException(409, "Ce livre n'est pas arrivé par Tomarr : supprime-le, puis demande-le.")
     supprimer(i)
     base.executer("DELETE FROM depots WHERE nom=?", t["nom"])  # il n'est plus acquis
-    return {"cherche": demandes.reprendre(t["oeuvre"], f["numero"], t["demande"], t["signature"])}
+    return {"cherche": demandes.reprendre(t["oeuvre"], f["numero"], t["demande"], t["signature"], comptes.en_mon_nom())}
 
 
 @routes.post("/api/ronde/{i}/garder")
@@ -361,13 +363,13 @@ def remplacer(i: int):
     n, demande = f["numero"] if f["serie"] else None, t.get("demande") or suivie and suivie["id"]
     if abime:
         base.ecrire("abimes", sorted({*base.lire("abimes", []), i}))
-        demandes.assainir(o, n, demande, t.get("signature") or "")
+        demandes.assainir(o, n, demande, t.get("signature") or "", comptes.en_mon_nom())
         ronde.garder(i)
         return {"cherche": True, "reste": True}
     supprimer(i)
     if t:
         base.executer("DELETE FROM depots WHERE nom=?", t["nom"])
-    return {"cherche": demandes.reprendre(o, n, demande, t.get("signature") or ""), "reste": False}
+    return {"cherche": demandes.reprendre(o, n, demande, t.get("signature") or "", comptes.en_mon_nom()), "reste": False}
 
 
 @routes.post("/api/serie/mauvaise")
@@ -377,6 +379,8 @@ def mauvaise_serie(suite: BackgroundTasks, livres: list[int] = Body(embed=True))
     if not l:
         raise HTTPException(409, "Cette série n'est pas arrivée par Tomarr : supprime-la, puis demande-la.")
 
+    par = comptes.en_mon_nom()
+
     def retirer():
         try:
             with grimmory.Client() as c:
@@ -385,7 +389,7 @@ def mauvaise_serie(suite: BackgroundTasks, livres: list[int] = Body(embed=True))
                     bibliotheque.retirer(i)
                     base.executer("DELETE FROM lectures WHERE livre=?", i)
                     base.executer("DELETE FROM depots WHERE nom=?", t["nom"])
-                    demandes.reprendre(t["oeuvre"], f["numero"], t["demande"], t["signature"])
+                    demandes.reprendre(t["oeuvre"], f["numero"], t["demande"], t["signature"], par)
         except grimmory.Erreur as e:
             journal.warning("série mal identifiée, retirée en partie : %s", e)
         bibliotheque.rafraichir()
