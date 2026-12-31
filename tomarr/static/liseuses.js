@@ -1,5 +1,5 @@
 import { S, h, api, annoncer, majuscule, icone, fenetre, admin, jours, pluriel, mesure } from "./outils.js";
-import { champ, dire, formulaire, segments, bascule, porteVers, groupe } from "./compte.js";
+import { champ, dire, formulaire, segments, bascule, porteVers, groupe, enDeux } from "./compte.js";
 
 /* ---------- mes liseuses, gardées une minute ---------- */
 let garde = null, quand = 0;
@@ -124,9 +124,9 @@ export function pageLiseuses(zone, vivant) {
   async function lire() {
     let r; try { r = await lireLiseuses(true); } catch (x) { zone.replaceChildren(h("p", { class: "dit ko" }, majuscule(x.message))); return; }
     if (!vivant()) return;
-    zone.replaceChildren(...r.liseuses.map(l => une(l, r)),
-      groupe("Sur une liseuse", porteVers("liseuse", "Kindle", "Les livres arrivent par e-mail", () => ajouter(null, "kindle")), porteVers("liseuse", "Kobo", "Par son navigateur, ou toute seule", () => ajouter(null, "kobo")), porteVers("liseuse", "PocketBook, Vivlio, Tolino, Boox…", "Par son navigateur", () => ajouter(null, "navigateur"))),
-      h("section", { class: "groupe-reglages" }, h("h2", {}, "Dans une application"), h("p", { class: "dit" }, "Toute ta bibliothèque, dans l'application où tu aimes lire."), ...appliquer(r), h("p", { class: "dit" }, h("button", { type: "button", class: "lien", onclick: () => ajouter(null, "aPart") }, "Créer un mot de passe à part"))));
+    zone.replaceChildren(enDeux([...r.liseuses.map(l => une(l, r)),
+      groupe("Sur une liseuse", porteVers("liseuse", "Kindle", "Les livres arrivent par e-mail", () => ajouter(null, "kindle")), porteVers("liseuse", "Kobo", "Par son navigateur, ou toute seule", () => ajouter(null, "kobo")), porteVers("liseuse", "PocketBook, Vivlio, Tolino, Boox…", "Par son navigateur", () => ajouter(null, "navigateur")))],
+      h("section", { class: "groupe-reglages" }, h("h2", {}, "Dans une application"), h("p", { class: "dit" }, "Toute ta bibliothèque, dans l'application où tu aimes lire."), ...appliquer(r), h("p", { class: "dit" }, h("button", { type: "button", class: "lien", onclick: () => ajouter(null, "aPart") }, "Créer un mot de passe à part")))));
     if (r.liseuses.some(l => l.envois.some(e => ["attente", "cours"].includes(e.etat)))) setTimeout(() => vivant() && lire(), 2500);
   }
   function une(l, r) {
