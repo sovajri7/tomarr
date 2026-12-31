@@ -40,6 +40,17 @@ def mots(s, garder_vides=False):
     return l if garder_vides or not utiles else utiles
 
 
+PETITS = set("a à au aux de des du en et l la le les ou par pour sur un une d dans of the and to in".split())
+
+
+def sans_cris(t):
+    """« WARREN ELLIS PRÉSENTE HELLBALZER » se lit mieux « Warren Ellis Présente Hellbalzer ». Un sigle, un nombre romain ou un nom de quatre lettres restent comme ils sont."""
+    if not t or not t.isupper() or len(re.findall(r"[^\W\d_]", t)) < 6:
+        return t
+    romain = re.compile(r"[IVXLC]+")
+    return re.sub(r"[^\W\d_]+", lambda m: m[0] if romain.fullmatch(m[0]) and len(m[0]) > 1 else m[0].lower() if m[0].lower() in PETITS and m.start() and t[m.start() - 1] in " '’" else m[0].capitalize(), t)
+
+
 def couverture(attendu, texte):
     a = mots(attendu)
     if not a:
@@ -53,6 +64,16 @@ def cle_serie(s):
     s = norm(s)
     s = re.sub(r"^(une? aventures? (de|d) |les aventures (de|d) )", "", s)
     return re.sub(r"^(le|la|les|l|the) ", "", s)
+
+
+RE_HABIT = re.compile(r"^biblio ?(?:college|lycee) (?=\w)| (?:l |en )?(?:edition |version )?integrales?\b.*$"
+                      r"| (?:classiques? et (?:patrimoine|compagnie)|parcours associe|livres? (?:i|1) (?:a|et) [ivx\d]+|(?:textes?|editions?|versions?) (?:abregee?s?|integral|integraux|illustree?s?|annotee?s?|enrichie?s?|critiques?|scolaires?|prescrites?))\b.*$")
+
+
+def sans_habit(cle):
+    """« Locke & Key - Intégrale Master » est Locke & Key relié autrement, « Moby Dick - Texte abrégé » reste Moby Dick. Sur un nom déjà passé par `cle_serie`."""
+    nu = RE_HABIT.sub("", cle)
+    return cle if nu == cle else cle_serie(nu) or cle
 
 
 _T = r"(?:tomes?|volumes?|vol|livre|t|v|n°|n|#)"
@@ -69,7 +90,7 @@ RE_FR = re.compile(r"(?<![a-z])(french|truefrench|vff|vfi|vf|fran[cç]ais|fra|fr
 RE_MULTI = re.compile(r"(?<![a-z])multi(?![a-z])", re.I)
 # « Anglais » ne compte qu'entre crochets ou en étiquette : « Le Patient anglais » est un livre français
 # « L'Avenir en commun », « Le tour du monde EN 80 jours » : « en » n'est une langue qu'entre crochets, ou en capitales devant un format ou à la fin
-RE_EN = re.compile(r"(?<![a-z])(?:english|eng)(?![a-z])|[\[(](?:[^\])]*[ /,+|-])?en[\])]|[-–|/]\s*en\s*$|(?-i:(?<![A-Za-z])EN)(?=\s*$|\s*[\[\](){}|/+]|[\s._-]+(?:epub|pdf|cb[zr7]|azw3?|mobi|mp3|m4[ab]|ebook|digital|scan)|-[A-Za-z0-9]+$)|[\[(][^\])]*(?<![a-z])anglais(?![a-z])[^\])]*[\])]|(?<![a-z])(?:version|vo)[ ._-]anglaise?(?![a-z])|[.]anglais(?![a-z])", re.I)
+RE_EN = re.compile(r"(?<![a-z])(?:english|eng)(?![a-z])|[\[(](?:[^\[\]()]*[ /,+|-])?en[\])]|[-–|/]\s*en\s*$|(?-i:(?<![A-Za-z])EN)(?=\s*$|\s*[\[\](){}|/+]|[\s._-]+(?:epub|pdf|cb[zr7]|azw3?|mobi|mp3|m4[ab]|ebook|digital|scan)|-[A-Za-z0-9]+$)|[\[(][^\[\]()]*(?<![a-z])anglais(?![a-z])[^\])]*[\])]|(?<![a-z])(?:version|vo)[ ._-]anglaise?(?![a-z])|[.]anglais(?![a-z])", re.I)
 RE_AILLEURS_PARLEES = {k: re.compile(rf"(?<![a-z])(?:{m})(?![a-z])|[\[(](?:{c})[\])]", re.I) for k, m, c in (
     ("es", "spanish|espa[nñ]ol|castellano", "es|esp|spa"), ("de", "german|deutsch", "de|ger|deu"), ("it", "italian|italiano|ita", "it"), ("pt", "pt-?br|brazilian|portugu[eê]s|portuguese", "pt|por"))}
 RE_AUTRE = re.compile(r"(?<![a-z])(polish|rus|russian)(?![a-z])", re.I)
@@ -119,8 +140,8 @@ def decoller(s):
 
 def dos(s):
     """Le résumé d'un livre sans ses balises, un paragraphe par ligne."""
-    s = html.unescape(re.sub(r"<br\s*/?>|</(?:p|div|li|h\d)>", "\n", s or "", flags=re.I))
-    s = re.sub(r"[ \t\xa0]+", " ", decoller(re.sub(r"<[^>]+>", "", s)))
+    s = html.unescape(re.sub(r"<br\s*/?>|</(?:p|div|li|h\d)>", "\n", (s or "")[:60000], flags=re.I))
+    s = re.sub(r"[ \t\xa0]+", " ", decoller(re.sub(r"<[^<>]+>", "", s)))
     return re.sub(r"\n{3,}", "\n\n", re.sub(r" ?\n ?", "\n", s)).strip()
 
 
@@ -132,8 +153,16 @@ def debut(s, n):
     return (t if len(t) > n - 40 else s[:n]).rstrip(" ,;:.…") + "…"
 
 
+# « L_39_aube_de_Fondation » : l'apostrophe d'une page web (&#39;) dont il ne reste que le code. Ce n'est pas le tome 39.
+RE_ENTITE = re.compile(r"(?<![^\W_])(l|d|j|m|s|qu|jusqu|lorsqu|puisqu|aujourd)_0?39_(?=[^\W\d_])|(?<=[^\W\d_])_821[67]_(?=[^\W\d_])", re.I)
+
+
+def apostrophes(s):
+    return RE_ENTITE.sub(lambda m: (m[1] or "") + "'", s or "")
+
+
 def nettoyer(s):
-    s = re.sub(r"(?<=\d)\.(?=5\b)", "§", RE_TO.sub("T0", s or ""))
+    s = re.sub(r"(?<=\d)\.(?=5\b)", "§", RE_TO.sub("T0", apostrophes(s)))
     s = re.sub(r"[_.+\[\](){}|,;!?\"«»]+", " ", s).replace("§", ".")
     return re.sub(r"\s+", " ", s).strip()
 
@@ -153,7 +182,7 @@ def _tome(m):
 
 
 # « 2. La Station Geumho (Chp16-26) » : le deuxième tome d'un webtoon, pas le chapitre 16
-RE_TOME_CHAPITRES = re.compile(rf"\s*0*(\d{{1,3}})\s*[.)–-]\s*(?=\D)(.*?)\s*[\[(]?\s*{_C}[\s.]*0*\d{{1,4}}{_SEP}(?:{_C}[\s.]*)?0*\d{{1,4}}(?!\d)", re.I)
+RE_TOME_CHAPITRES = re.compile(rf"\s*0*(\d{{1,3}})\s*[.)–-](?=\D)\s*+(.*?)(?:(?<!\s)\s++)?(?:[\[(]\s*+)?{_C}[\s.]*+0*\d{{1,4}}{_SEP}(?:{_C}[\s.]*+)?0*\d{{1,4}}(?!\d)", re.I)
 
 
 def titre_du_fichier(nom):
@@ -166,8 +195,12 @@ def titre_du_fichier(nom):
     k = b.end() if (b := RE_BIS.match(s, m.end())) else m.end()
     s = RE_COUPE.sub(" ", RE_FORMAT.sub(" ", RE_ANNEE.sub(" ", s[k:])))
     s = re.sub(r"\s+", " ", s).strip(" -–'")
-    s = re.sub(r"\s+[-–]?\s*((?:premi[èe]re|deuxi[èe]me|seconde|troisi[èe]me) partie)$", lambda x: ", " + x[1].lower(), s, flags=re.I)
+    s = re.sub(r"(?<!\s)\s++(?:[-–]\s*+)?((?:premi[èe]re|deuxi[èe]me|seconde|troisi[èe]me) partie)$", lambda x: ", " + x[1].lower(), s, flags=re.I)
     return s if len(mots(s)) > 1 or len(s) > 5 else ""
+
+
+# « Cycle de Fondation, pack de 7 ebooks » : toute la série, sans un seul numéro de tome
+RE_LOT = re.compile(r"(?<![a-z])(?:pack|cycle|saga|trilogie|t[ée]tralogie|quadrilogie|pentalogie|hexalogie|heptalogie)(?![a-z])|(?<![a-z])lot (?:de )?\d|(?<![\w.])(?:[2-9]|[1-9]\d) (?:e-?books?|livres|romans|tomes|volumes|albums)(?![a-z])", re.I)
 
 
 def lire_version(titre):
@@ -236,7 +269,7 @@ def numero_fichier(nom, serie="", genre="manga"):
     """Numéro de tome (ou de chapitre) d'après un nom de fichier ou de dossier."""
     if m := RE_TOME_CHAPITRES.match(nom):
         return int(m[1])
-    nom = numero_du_nom(nom, [serie])
+    nom = numero_du_nom(apostrophes(nom), [serie])
     s = nettoyer(re.sub(r"\.[a-z0-9]{2,4}$", "", nom, flags=re.I))
     if m := RE_TOME.search(s):
         return _tome(m)
@@ -470,7 +503,7 @@ VEDETTES = {}  # nom -> à quel point c'est un auteur : seul sur ses couvertures
 
 def nommes(auteurs, texte):
     """Ceux que le résumé nomme, sauf « traduit de l'anglais par … »."""
-    t = " " + norm(re.sub(r"tradui\w*[^.\n]{0,60}?\bpar\b[^.\n]{0,80}", " ", texte or "", flags=re.I)) + " "
+    t = " " + norm(re.sub(r"tradui\w{0,12}+[^.\n]{0,60}?\bpar\b[^.\n]{0,80}", " ", texte or "", flags=re.I)) + " "
     return [a for a in auteurs if (m := norm(a).split()) and len(m[-1]) > 2 and f" {m[-1]} " in t]
 
 
@@ -648,14 +681,14 @@ def parlants(s):
     return [m for m in mots(s) if len(m) > 2 and m not in VIDES and m not in TECHNIQUES]
 
 
-RE_MORCEAUX = re.compile(r"[\[\](){}|,;:«»\"]+|\s[-–—]+\s?|[-–—]+\s")
+RE_MORCEAUX = re.compile(r"[\[\](){}|,;:«»\"]+|\s[-–—]++\s?|(?<![-–—])[-–—]++\s")
 RE_BORD = re.compile(r"\d+|(?:t|v|vol|tome|n)\d*|tomes|volumes?|livre|no|part|partie")
 
 
 def _morceaux(nom, serie, auteurs):
     """Les morceaux d'un nom de fichier qui peuvent être un titre : [(ses mots, ceux qui le distinguent dans la série, porte-t-il un numéro)]."""
     plumes, siens, r = {m for a in auteurs or [] for m in norm(a).split()}, {_son(m) for m in norm(serie).split()} | {"cycle", "saga", "serie", "trilogie"}, []
-    for x in RE_MORCEAUX.split(re.sub(r"_|\.(?!\d)|(?<!\d)\.", " ", nom)):
+    for x in RE_MORCEAUX.split(re.sub(r"_|\.(?!\d)|(?<!\d)\.", " ", apostrophes(nom))):
         tout = l = norm(x).split()
         while l and (RE_BORD.fullmatch(l[0]) or l[0] in plumes):
             l = l[1:]
@@ -746,6 +779,8 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
         v["chapitres"], v["tomes"] = v["tomes"], None  # « 000-216 », « Tome 46 à 70 » : aucun webtoon n'a tant de volumes, ce sont des chapitres
     genre = voulu.get("genre") or "livre"
     serie, num = voulu.get("serie") or "", voulu.get("numero")
+    if serie and not v["tomes"] and not v["chapitres"] and RE_LOT.search(nettoyer(entier)):
+        v["integrale"] = True
     ref = serie or voulu.get("titre") or ""
     principal = re.split(r"\s+[-–:(]\s*|\s*:\s+", ref)[0] if not serie else ref
     taux = max(couverture(ref, titre), couverture(principal, titre) * (0.98 if len(mots(principal)) > 1 else 0.8))
@@ -856,9 +891,12 @@ RE_FACTICE = re.compile(r"/(?:coverArt\.[0-9a-f]{6}|default_2x)\.(?:png|jpe?g)\b
 
 # « Le Palais - Prix Renaudot 2026 », « Morsures - Le nouveau roman » : la réclame collée derrière un titre n'en fait pas partie.
 _PRIX = r"goncourt|renaudot|f[ée]mina|m[ée]dicis|interalli[ée]|nobel|pulitzer|booker|des libraires|des lecteurs|de la bd|landerneau|d[ée]cembre|du quai|de flore|elle\b|rtl|litt[ée]raire"
-RE_RECLAME = re.compile(rf"\s*(?:[-–:]\s+|\()\s*(?:(?:le |un )?nouveau (?:roman|livre|thriller|polar|best-?seller)\b[^()]*|nouveaut[ée]s?\b[^()]*|(?:grand |laur[ée]at (?:du )?|finaliste (?:du )?|s[ée]lection )?prix (?:{_PRIX})[^()]*|prix [^()]*20\d\d|s[ée]lection [^()]*prix[^()]*"
+RE_RECLAME = re.compile(rf"(?:(?<!\s)\s++)?(?:[-–:]\s++|\(\s*+)(?:(?:le |un )?nouveau (?:roman|livre|thriller|polar|best-?seller)\b[^()]*|nouveaut[ée]s?\b[^()]*|(?:grand |laur[ée]at (?:du )?|finaliste (?:du )?|s[ée]lection )?prix (?:{_PRIX})[^()]*|prix [^()]*20\d\d|s[ée]lection [^()]*prix[^()]*"
                         r"|rentr[ée]e litt[ée]raire[^()]*|album illustr[ée]|\d+(?:e|[èe]me) [ée]dition|[ée]dition 20\d\d)\)?\s*$", re.I)
 
 
+RE_NUMERIQUE = re.compile(r"\s*[(\[]\s*e-?books?(?: enrichis?)?\s*[)\]]|\s+[-–]\s+e-?books?(?: enrichis?| epub)?\s*$", re.I)  # « Yellowface (e-book) » : la librairie le dit, le titre non
+
+
 def sans_reclame(t):
-    return RE_RECLAME.sub("", t).strip() or t
+    return RE_RECLAME.sub("", RE_NUMERIQUE.sub("", t)).strip() or t
