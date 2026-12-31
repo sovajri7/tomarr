@@ -1,9 +1,9 @@
-# Tomarr et Grimmory d'un seul bloc, à coller dans Portainer, Dockge, CasaOS ou un NAS. Rien à construire.
+# Tomarr et Grimmory, pour Portainer, Dockge, CasaOS ou un NAS.
 # Avant de démarrer :
-#   1. remplace /chemin/ par ton dossier (il apparaît 5 fois) et crée ses sous-dossiers :
+#   1. remplacer /chemin/ par le dossier voulu (5 fois) et créer ses sous-dossiers :
 #      livres/Livres, livres/BD, livres/Mangas, livres/Webtoons, livres/Comics, « livres/Livres audio », bookdrop, telechargements
-#   2. donne-les à l'utilisateur 1000 : chown -R 1000:1000 /chemin
-#   3. remplace les deux mots de passe « a-changer » et « a-changer-aussi » (ils ne servent qu'entre Grimmory et sa base)
+#   2. donner ces dossiers à l'utilisateur 1000 : chown -R 1000:1000 /chemin
+#   3. remplacer les mots de passe « a-changer » et « a-changer-aussi » (base de données de Grimmory)
 services:
   tomarr:
     image: ghcr.io/sovajri7/tomarr:latest
