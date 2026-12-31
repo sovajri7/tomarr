@@ -76,7 +76,7 @@ def sans_habit(cle):
     return cle if nu == cle else cle_serie(nu) or cle
 
 
-_T = r"(?:tomes?|volumes?|vol|livre|t|v|n°|n|#)"
+_T = r"(?:tomes?|volumes?|vols?|livre|t|v|n°|n|#)"
 _SEP = r"\s*(?:-|–|à|a|au|to|~|>|et|&)\s*"
 RE_PLAGE = re.compile(rf"(?<![a-z0-9]){_T}\s*0*(\d{{1,3}}){_SEP}(?:{_T}\s*)?0*(\d{{1,3}})(?![\d])", re.I)
 RE_PLAGE_COLLEE = re.compile(r"(?<![a-z0-9])t0*(\d{1,3})\s+t0*(\d{1,3})(?!\d)", re.I)  # « [T1.T41] »
@@ -203,9 +203,16 @@ def titre_du_fichier(nom):
 RE_LOT = re.compile(r"(?<![a-z])(?:pack|cycle|saga|trilogie|t[ée]tralogie|quadrilogie|pentalogie|hexalogie|heptalogie)(?![a-z])|(?<![a-z])lot (?:de )?\d|(?<![\w.])(?:[2-9]|[1-9]\d) (?:e-?books?|livres|romans|tomes|volumes|albums)(?![a-z])", re.I)
 
 
+RE_DEBIT = re.compile(r"\b(?:(mp3|m4b|m4a|aac|ogg|opus|flac)\s*(?:à|a|@|[-–:])?\s*)?\d{2,3}\s*k(?:b|bits?|bps|o)?(?:\s*/\s*s|ps)?(?![a-z0-9])", re.I)  # « [MP3 à 192 kb/s] », « [mp3-64K] » : pas les tomes 3 à 192
+
+
+RE_COMBIEN = re.compile(r"(?<![\w.°])(?<!\bno )(?<!\bn )0*(\d{1,3})\s*(?:tomes|volumes|vols|albums)(?![a-z0-9])", re.I)
+RE_COMBIEN_ET = re.compile(r"(?<!\w)(\d{1,3})\s*(tomes|volumes|vols|albums)\s*[+&]\s*(?=\d)", re.I)  # « 7 Tomes + 3 nouvelles » n'est pas le tome 3
+
+
 def lire_version(titre):
     """Ce que dit le nom d'une version : tomes, chapitres, langue, formats, année."""
-    s = nettoyer(titre)
+    s = nettoyer(RE_COMBIEN_ET.sub(r"\1 \2 plus ", RE_DEBIT.sub(lambda m: f" {m[1] or ''} ", titre or "")))
     r = {"tomes": None, "chapitres": None, "integrale": bool(re.search(r"int[eé]gral|complet|collection", s, re.I)),
          "langue": None, "formats": [], "annee": None}
     if m := RE_ANNEE.search(s):
@@ -221,6 +228,8 @@ def lire_version(titre):
         r["tomes"] = [_tome(m)] * 2
     elif not r["chapitres"] and (m := RE_PLAGE_NUE.search(s)) and int(m[1]) < int(m[2]):
         r["tomes"] = [int(m[1]), int(m[2])]
+    elif not r["chapitres"] and (m := RE_COMBIEN.search(s)) and int(m[1]) > 1:  # « Harry Potter, 7 tomes »
+        r["tomes"] = [1, int(m[1])]
     if RE_FR.search(s):
         r["langue"] = "fr"
     elif RE_MULTI.search(s):
@@ -265,12 +274,17 @@ def nom_probable(titre):
     return re.sub(r"\s+", " ", s[:min(fins, default=len(s))]).strip(" -–")
 
 
+RE_ROMAN_TIRE = re.compile(r"(?<![a-z])(?:romans?|(?:light ?)?novels?|ln)\s+(?:t|tomes?|vol(?:umes?)?|v)\s*\d", re.I)
+
+
 def numero_fichier(nom, serie="", genre="manga"):
     """Numéro de tome (ou de chapitre) d'après un nom de fichier ou de dossier."""
     if m := RE_TOME_CHAPITRES.match(nom):
         return int(m[1])
     nom = numero_du_nom(apostrophes(nom), [serie])
     s = nettoyer(re.sub(r"\.[a-z0-9]{2,4}$", "", nom, flags=re.I))
+    if genre in DESSINES and RE_ROMAN_TIRE.search(s):
+        return None  # « Berserk - Roman T01 », au milieu des hors-séries : ce n'est pas le tome 1 du manga
     if m := RE_TOME.search(s):
         return _tome(m)
     if m := RE_CHAP.search(s):
@@ -284,7 +298,8 @@ def numero_fichier(nom, serie="", genre="manga"):
         s2 = re.sub(rf"\b{re.escape(re.sub(r'^(?:the|le|la|les|l) ', '', norm(serie)))}\b", " ", s2)
     s2 = RE_ANNEE.sub(" ", s2)
     s2 = re.sub(r"\b\d{3,4}p\b|\b\d{4,}\b", " ", s2)
-    n = re.findall(r"(?<![a-z0-9])0*(\d{1,3})(?![a-z0-9])", s2)
+    sigle = "".join(m[0] for m in norm(serie).split())
+    n = re.findall(r"(?<![a-z0-9])0*(\d{1,3})(?![a-z0-9])", s2) or re.findall(rf"(?<![a-z0-9])(?:fr|vf|en|vo{'|' + re.escape(sigle) if len(sigle) > 1 else ''})0*(\d{{1,3}})(?![a-z0-9])", s2)  # « FR01 », ou « HP1 » pour Harry Potter
     return int(n[0]) if n else None
 
 
@@ -298,17 +313,6 @@ def est_chapitre(nom):
 def _lettre(suite, auteurs):
     """« Gantz.G », « Gantz E T04 » : une lettre seule collée au nom annonce une autre série. Pas « l'intégrale », ni un tome II ou V, ni l'initiale de l'auteur."""
     return bool(suite) and suite[0] in set("befghkmopqruwyz") - {m[0] for a in auteurs or [] for m in mots(a, True)} and not (len(suite) > 1 and len(suite[1]) == 1)
-
-
-def autre_serie(serie, nom, connus, auteurs):
-    """Ce fichier d'un lot porte-t-il le nom d'une série dérivée ? Seul compte ce qui se trouve entre le nom de la série et le numéro."""
-    s, r = norm(nettoyer(nom)), re.sub(r"^(?:the|le|la|les|l) ", "", norm(serie))
-    if r not in s:
-        return False
-    entre = re.split(r"\b(?:t|tome|vol|volume|n)?\s*\d", s.split(r, 1)[1])[0]
-    if s.split(r, 1)[1][:1] in ("", " ") and _lettre(entre.split(), auteurs):
-        return True
-    return any(m not in connus and m not in VIDES and m not in TECHNIQUES and len(m) > 2 for m in entre.split())
 
 
 def _autre_oeuvre(ref, titre, connus, auteurs):
@@ -539,7 +543,7 @@ def noms_surs(voulu):
     """Les noms sous lesquels une version peut circuler, le sien d'abord. Un nom plus long que le sien n'est gardé que s'il est officiel : « Gantz/Osaka » n'est pas « Gantz »."""
     ref = voulu.get("serie") or voulu.get("titre") or ""
     if not voulu.get("serie"):
-        return [ref, re.split(r"\s+[-–:(]\s*|\s*:\s+", ref)[0], *(voulu.get("alias") or [])]
+        return [ref, titre_court(ref), *(voulu.get("alias") or [])]
     a, r = [n for n in voulu.get("alias") or [] if n], set(mots(ref))
     a = [*dict.fromkeys(f"{m[1]} {m[2]}" for n in [ref, *a] if (m := RE_A_COTE.match(n))), *a]
     seuls = [set(mots(n)) for n in a if not set(mots(n)) >= r]
@@ -712,8 +716,9 @@ def titres_propres(tomes, serie, auteurs):
 def tome_nomme(nom, tomes, serie, auteurs=(), titres=None):
     """Le tome dont ce fichier porte le titre, ou None. « [Fondation-4] Fondation et Empire » nomme le tome 2, quoi qu'en dise son numéro."""
     titres = titres_propres(tomes, serie, auteurs) if titres is None else titres
-    l = {tuple(b) for _, b, _ in _morceaux(nom, serie, auteurs) if b}
-    bons = [n for n, (_, b) in titres.items() if b and tuple(b) in l]
+    m = _morceaux(nom, serie, auteurs) if titres else []
+    l, colles = {tuple(b) for _, b, _ in m if b}, {"".join(a) for a, _, _ in m}  # « lordre du Phénix » : l'apostrophe s'est perdue en route
+    bons = [n for n, (a, b) in titres.items() if b and (tuple(b) in l or "".join(a) in colles)]
     return bons[0] if len(bons) == 1 else None
 
 
@@ -733,6 +738,10 @@ def au_titre(l, tomes, serie, auteurs=()):
     else:
         pris = {n for k, n in r.items() if k not in contre}
         r.update({k: dits[k] for k in contre if dits[k] not in pris})
+    if len({n for n in dits.values() if n is not None}) > 1:  # au milieu de tomes nommés par leur titre, « Fondation » tout court est celui qui porte le nom de la série
+        for k, (nom, _) in l.items():
+            if r[k] is None and len(nus := [t for t, (a, b) in titres.items() if not b and any(x == a and not porte for x, _, porte in _morceaux(nom, serie, auteurs))]) == 1 and nus[0] not in r.values():
+                r[k] = nus[0]
     return r
 
 
@@ -750,6 +759,20 @@ def _jusqu_au_numero(l):
             break
         r.append(m)
     return r
+
+
+TEXTE_SEUL = 9_000_000  # octets par tome : des planches pèsent davantage, un roman presque jamais
+ILLUSTRE = 22_000_000  # un EPUB japonais entre les deux est un roman illustré : un manga numérique en pèse le triple
+RE_PLANCHES = re.compile(r"\b(?:mangas?|manhwas?|manhuas?|scans?|webtoons?)\b", re.I)
+
+
+def est_roman(v, taille, genre="", titre=""):
+    """Un livre électronique trop léger pour contenir des planches. « Overlord » existe en manga et en roman, sous le même nom, le même auteur et les mêmes numéros."""
+    f = set(v["formats"])
+    if not taille or not f or not f <= {"epub", "azw3", "azw", "mobi", "fb2"}:
+        return False
+    p = v["tomes"] or v["chapitres"]
+    return taille / (max(1, round(p[1] - p[0]) + 1) if p else 1) < (ILLUSTRE if genre in ("manga", "webtoon") and not RE_PLANCHES.search(titre) else TEXTE_SEUL)
 
 
 def _meme_livre(voulu, titre, v):
@@ -782,7 +805,7 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
     if serie and not v["tomes"] and not v["chapitres"] and RE_LOT.search(nettoyer(entier)):
         v["integrale"] = True
     ref = serie or voulu.get("titre") or ""
-    principal = re.split(r"\s+[-–:(]\s*|\s*:\s+", ref)[0] if not serie else ref
+    principal = titre_court(ref) if not serie else ref
     taux = max(couverture(ref, titre), couverture(principal, titre) * (0.98 if len(mots(principal)) > 1 else 0.8))
     if serie and voulu.get("titre") and not taux >= 0.75:
         taux = max(taux, couverture(voulu["titre"], titre) * 0.95)
@@ -812,6 +835,9 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
         ok = False
     elif serie and genre in DESSINES and en_trop and not auteur_vu and v["formats"] and not set(v["formats"]) & {"cbz", "cbr", "cb7", "pdf", "zip", "rar"} and (not plage0 or (m := RE_SIGNE.search(brut)) and not set(mots(m[1], True)) & connus):
         ok, note = False, note - 30  # « Instinct (L'Intégrale) - Mary Matthews (epub) », « Dr. Stone (T1 à T5) - Alicia Nichols [epub] » : des romans du même nom
+    roman = genre in DESSINES and est_roman(v, taille, genre, titre)
+    if roman:
+        ok, note = False, note - 30
     if ok and not serie and not auteur_vu:
         if voulu.get("tome_livre") is not None:  # le titre d'un tome, cherché seul : « Pistolets et revolvers » peut être le livre de n'importe qui
             sur = couverture(voulu.get("serie_livre") or "", titre) == 1 or len(parlants(ref)) > 2
@@ -882,7 +908,7 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
     if g.get("lots") and serie:
         rang += (12 if tome == "pack" else -6) if g["lots"] == "entiers" else (-15 if tome == "pack" else 6)
     v["unite"] = "tome" if v["tomes"] else ("chapitre" if genre == "webtoon" else "extrait") if v["chapitres"] else None
-    doute = None if ok or v["langue"] not in (None, "multi", "fr", "en", mienne) else {"sorte": "edition", "dit": EDITIONS[coupe]} if coupe else _a_verifier(voulu, titre, v, auteur_vu, brut)
+    doute = None if ok or roman or v["langue"] not in (None, "multi", "fr", "en", mienne) else {"sorte": "edition", "dit": EDITIONS[coupe]} if coupe else _a_verifier(voulu, titre, v, auteur_vu, brut)
     return {**v, "doute": doute, "note": max(0, min(100, round(note))), "rang": round(rang, 1), "correspond": ok, "tome": tome, "ecarte": ecarte, "aimes": aimes, "evites": evites}
 
 
