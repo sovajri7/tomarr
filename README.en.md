@@ -26,6 +26,7 @@
 * **Search** by title, series, author, ISBN, EAN or link. Metadata: Apple Books, AniList, Audible, BnF, MangaDex, Open Library.
 * **Download** by torrent (qBittorrent with Prowlarr, Jackett or Torznab), OPDS catalogue, RSS feed or website.
 * **Release selection** by language, format, quality, size, seeds and keywords. Optional upgrade to a better release.
+* **Manual search**: releases available on every source, contents of each pack, choice of the volumes to download.
 * **Monitoring** of series and authors, release calendar.
 * **Suggestions** based on what each user reads, rates and likes.
 * **File checks** before import: wrong volume, damaged page, duplicate. Side-by-side comparison when in doubt.
@@ -333,14 +334,38 @@ The search bar accepts a title, a series, an author, an ISBN, an EAN, the addres
 2. For a series, select the volumes: all, some, or future ones too.
 3. Follow the progress in **Requests**.
 
+![Requests](images/en/demandes.jpg)
+
+| Tab | Contents |
+| --- | --- |
+| To decide | Pending questions: other language, other edition, audio version, similar title, doubtful file |
+| On the way | Downloads in progress |
+| Searching | Requests without an available release, with the date of the next attempt |
+| Arrived | Latest imported books |
+| Followed | Followed series and authors |
+
 Readers see their own requests. Moderators and admins see every request, who made it, and can filter by user.
 
 * A request without result is retried automatically.
+* Volumes missing from the catalogues are deduced from the series and searched for.
 * Another edition or language is offered when the requested one does not exist. A refusal is final.
 * A doubtful file is not imported. **Compare** shows it next to the existing book: cover, pages, length, beginning of the text.
 * Wrong file: **More > Manage this book > This is the wrong book**. The file is deleted and the search starts again.
 
 ![Comparison of two files](images/en/comparer.jpg)
+
+### Manual search
+
+**Requests > Manual search**. Restricted to moderators and admins.
+
+![Manual search](images/en/recherche.jpg)
+
+* Results from every source are grouped by work. Filter by language and category, sort by relevance, seeds, date or size.
+* With a number, for example `Les Misérables T3`, releases containing that volume are listed first.
+* **Choose** shows the contents of a pack. The requested volume is ticked, books already in the library are marked.
+* Each file is imported as the series and volume it contains, not as the volume searched for. A pack covering several series is listed series by series.
+
+![Contents of a pack](images/en/contenu.jpg)
 
 ### Adding files
 
@@ -387,7 +412,7 @@ OPDS catalogue: `http://<IP address>:7979/opds`, with the name and password of t
 | Role | Rights |
 | --- | --- |
 | Reader | Read and request |
-| Moderator | Read, request, approve requests, edit metadata |
+| Moderator | Read, request, approve requests, search manually, edit metadata |
 | Admin | All |
 
 Sign-up without invitation and the number of requests per user are set in the same place.
