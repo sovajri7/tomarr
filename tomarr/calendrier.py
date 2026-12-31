@@ -10,7 +10,7 @@ import time
 
 from . import adultes, avoir, base, bibliotheque, classement, comptes, demandes, fonds, gouts, parcourir, regles
 from .sources import JOUR, apple, calme, audible, digne
-from .texte import cle_serie, norm
+from .texte import cle_serie, debut, norm
 
 journal = logging.getLogger("tomarr")
 PAR_MOIS, AVANT, APRES = 10, 45, 240  # jours gardés derrière nous, et devant
@@ -35,7 +35,7 @@ def _garder(l):
     for o in l:
         if _date(-AVANT) <= (o["date"] or "") <= _date(APRES) and o["langue"] == regles.maison() and (o["image"] or o["serie"]) and not RE_NON.search(o["titre"]):
             neufs += o["id"] not in p
-            p[o["id"]] = {**o, "resume": o["resume"][:600]}
+            p[o["id"]] = {**o, "resume": debut(o["resume"], 600)}
     if neufs or l:
         base.cache_ecrire("parutions", list(p.values()), 60 * JOUR)
     return neufs
@@ -155,6 +155,10 @@ def _calculer(u):
     return r
 
 
+def pour_toi(l):
+    return [x for x in l if x["sorte"] != "autre"]
+
+
 _memo = {}
 
 
@@ -168,4 +172,8 @@ async def pour(u, garder=None):
     marquees = await asyncio.to_thread(_leger, [x["oeuvre"] for x in l])
     for x, o in zip(l, marquees):
         x["oeuvre"] = {**o, "resume": ""}  # le calendrier n'en montre pas, et la fiche rend le texte entier
-    return {"sorties": l, "releve": bool(base.cache_lire("parutions relevés"))}
+    autres, jour = {}, _date(0)
+    for x in _memo[u["id"]][1] if garder is pour_toi else ():
+        if x["sorte"] == "autre" and x["date"] >= jour:
+            autres[x["oeuvre"]["genre"]] = autres.get(x["oeuvre"]["genre"], 0) + 1
+    return {"sorties": l, "autres": autres, "releve": bool(base.cache_lire("parutions relevés"))}
