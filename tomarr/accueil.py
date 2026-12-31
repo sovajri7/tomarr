@@ -78,7 +78,7 @@ def _liste(u):
             lus = sum((e.get(str(f["id"])) or [""])[0] == "lu" for f in lot)
             r.append({"livre": chezsoi.carte(lot, f"{lus} lu{'s' if lus > 1 else ''} sur {len(lot)}" if lus and len(lot) > 1 else "")})
         else:
-            r.append({"oeuvre": {**_leger([x["oeuvre"]])[0], "aime": bool(x["aime"]), "liste": True}})
+            r.append({"oeuvre": {**_leger([x["oeuvre"]], False)[0], "aime": bool(x["aime"]), "liste": True}})
     return r
 
 
