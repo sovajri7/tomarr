@@ -206,6 +206,25 @@ FORMATS = {"dessin": ["cbz", "cbr", "epub", "pdf"], "livre": ["epub", "azw3", "m
 RE_COUPE = re.compile(r"(?<![a-z])(int[ée]grale?|french|truefrench|vff|ebook|epub|pdf|cbz|cbr|fr|fre|s[ée]rie compl[èe]te|m4b|mp3)(?![a-z])", re.I)
 
 
+FORMES = {"cbz": "images", "cbr": "images", "cb7": "images", "zip": "images", "rar": "images", "7z": "images", "azw": "mobi", "azw3": "mobi"}
+RE_A_PART = re.compile(r"\b(?:partie|part|bonus|annexes?|guide|artbook|art book|livret|cahier|carte|extraits?|special|speciale|collector|couleurs?|color|noir et blanc|n b|hors serie|coffret)\b")
+
+
+def en_trop(l, ordre):
+    """`l` : (clé, nom, numéro) des fichiers d'un même lot. Rend les clés de ceux qui répètent un tome dans un format moins bon : « Fondation 1.epub » et « Asimov, T1.pdf » sont le même livre.
+    Deux fichiers du même format ne sont jamais pris l'un pour l'autre : une suite, une édition spéciale, on ne sait pas."""
+    par, r = {}, set()
+    for cle, nom, n in l:
+        if n is not None and not RE_A_PART.search(norm(nom.rsplit("/", 1)[-1].rsplit(".", 1)[0])):
+            e = nom.rsplit(".", 1)[-1].lower()
+            par.setdefault((n, est_chapitre(nom.rsplit("/", 1)[-1])), {}).setdefault(FORMES.get(e, e), []).append((cle, e))
+    rang = lambda g: min((ordre.index(e) if e in ordre else 99) for _, e in g)
+    for g in par.values():
+        mieux = min(g, key=lambda k: rang(g[k]))
+        r |= {cle for k, x in g.items() if k != mieux and len(x) <= len(g[mieux]) for cle, _ in x}
+    return r
+
+
 def nom_probable(titre):
     """Le nom de l'œuvre, sans tome, année, langue ni format : « Dr.Walker.T05.Le.Secret.FR.[EPUB] » donne « Dr Walker »."""
     s = nettoyer(re.sub(r"^\s*(\[[^\]]*\]\s*)+", "", titre or ""))
@@ -627,6 +646,61 @@ def _a_verifier(voulu, titre, v, auteur_vu, brut=""):
 def parlants(s):
     """Les mots d'un titre qui le font reconnaître : ni article, ni lettre seule. « A à L » n'en a aucun."""
     return [m for m in mots(s) if len(m) > 2 and m not in VIDES and m not in TECHNIQUES]
+
+
+RE_MORCEAUX = re.compile(r"[\[\](){}|,;:«»\"]+|\s[-–—]+\s?|[-–—]+\s")
+RE_BORD = re.compile(r"\d+|(?:t|v|vol|tome|n)\d*|tomes|volumes?|livre|no|part|partie")
+
+
+def _morceaux(nom, serie, auteurs):
+    """Les morceaux d'un nom de fichier qui peuvent être un titre : [(ses mots, ceux qui le distinguent dans la série, porte-t-il un numéro)]."""
+    plumes, siens, r = {m for a in auteurs or [] for m in norm(a).split()}, {_son(m) for m in norm(serie).split()} | {"cycle", "saga", "serie", "trilogie"}, []
+    for x in RE_MORCEAUX.split(re.sub(r"_|\.(?!\d)|(?<!\d)\.", " ", nom)):
+        tout = l = norm(x).split()
+        while l and (RE_BORD.fullmatch(l[0]) or l[0] in plumes):
+            l = l[1:]
+        while l and (RE_BORD.fullmatch(l[-1]) or l[-1] in TECHNIQUES or l[-1] in plumes or l[-1] == "ocr"):
+            l = l[:-1]
+        if l and (len(l) > 1 or l[0] not in VIDES):
+            r.append(([_son(m) for m in l], [_son(m) for m in l if _son(m) not in siens and m not in VIDES and m not in plumes and not RE_BORD.fullmatch(m)], any(m[-1].isdigit() for m in tout)))
+    return r
+
+
+def titres_propres(tomes, serie, auteurs):
+    """{numéro: (les mots du titre, ceux qui le distinguent)} des tomes qui ont un vrai titre, à eux seuls."""
+    r = {}
+    for t in tomes or []:
+        if t.get("numero") is not None and (l := _morceaux(" ".join(re.split(r"\s*:\s*|\s+-\s+", t.get("titre") or "")), serie, auteurs)):
+            r[t["numero"]] = l[0][:2]
+    vus = [tuple(a) for a, _ in r.values()]
+    return {n: x for n, x in r.items() if vus.count(tuple(x[0])) == 1}
+
+
+def tome_nomme(nom, tomes, serie, auteurs=(), titres=None):
+    """Le tome dont ce fichier porte le titre, ou None. « [Fondation-4] Fondation et Empire » nomme le tome 2, quoi qu'en dise son numéro."""
+    titres = titres_propres(tomes, serie, auteurs) if titres is None else titres
+    l = {tuple(b) for _, b, _ in _morceaux(nom, serie, auteurs) if b}
+    bons = [n for n, (_, b) in titres.items() if b and tuple(b) in l]
+    return bons[0] if len(bons) == 1 else None
+
+
+def au_titre(l, tomes, serie, auteurs=()):
+    """Un lot compte parfois ses livres autrement que le catalogue, par exemple dans l'ordre de l'histoire. Quand les titres écrits dans les noms contredisent les numéros, les titres ont raison.
+    `l` : {clé: (nom, numéro)}. Rend {clé: numéro}, None pour un livre que le catalogue ne connaît pas."""
+    r, titres = {k: n for k, (_, n) in l.items()}, titres_propres(tomes, serie, auteurs)
+    dits = {k: tome_nomme(nom, tomes, serie, auteurs, titres) for k, (nom, _) in l.items()} if titres else {}
+    contre, pour = {k for k, n in dits.items() if n is not None and r[k] is not None and n != r[k]}, {k for k, n in dits.items() if n is not None and n == r[k]}
+    r.update({k: n for k, n in dits.items() if n is not None and r[k] is None})
+    if len({dits[k] for k in contre}) > len({dits[k] for k in pour}):  # tout le lot est décalé : ses numéros ne valent rien, seuls les titres comptent
+        for k, (nom, n) in l.items():
+            if n is not None:
+                m = _morceaux(nom, serie, auteurs)
+                nus = [t for t, (a, b) in titres.items() if not b and any(x == a and not porte for x, _, porte in m)] if any(porte and not b for _, b, porte in m) else []  # « [Fondation-3] Fondation » : le tome qui a le nom de la série
+                r[k] = dits[k] if dits[k] is not None else nus[0] if len(nus) == 1 else None
+    else:
+        pris = {n for k, n in r.items() if k not in contre}
+        r.update({k: dits[k] for k in contre if dits[k] not in pris})
+    return r
 
 
 def _d_affilee(noms, titre):
