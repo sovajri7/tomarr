@@ -3,7 +3,7 @@ import json
 import time
 
 from . import avoir, base, bibliotheque, comptes
-from .texte import cle_serie, norm
+from .texte import cle_serie, debut, norm
 
 CODES = {"texte": 0, "dessin": 1, "audio": 2}
 SORTES = ("aime", "liste")
@@ -27,6 +27,11 @@ def cles(o):
 
 def poser(u, o, **k):
     """`aime` ou `liste`, vrai ou faux. L'œuvre est gardée avec : on la retrouve même si aucun catalogue ne la propose plus."""
+    with base.ensemble():  # un cœur puis un signet, coup sur coup : le second doit voir le premier
+        return _poser(u, o, k)
+
+
+def _poser(u, o, k):
     l, ici = cles(o), {x["cle"]: x for x in toutes(u)}
     x = next((ici[c] for c in l if c in ici), None) or next((x for x in ici.values() if set(l) & set(cles(x["oeuvre"]))), None)
     v = {s: (x or {}).get(s, 0) for s in SORTES}
@@ -37,8 +42,7 @@ def poser(u, o, **k):
     if not any(v.values()):
         base.executer("DELETE FROM envies WHERE utilisateur=? AND cle=?", u["id"], c)
     else:
-        if (o.get("resume") or "") and len(o["resume"]) > 600:
-            o = {**o, "resume": o["resume"][:600]}
+        o = {**o, "resume": debut(o.get("resume"), 600)}
         base.executer("INSERT INTO envies(utilisateur,cle,aime,liste,oeuvre) VALUES(?,?,?,?,?) ON CONFLICT(utilisateur,cle) DO UPDATE SET aime=excluded.aime, liste=excluded.liste",
                       u["id"], c, v["aime"], v["liste"], json.dumps(o, ensure_ascii=False))
     return {s: bool(v[s]) for s in SORTES}
