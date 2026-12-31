@@ -1,5 +1,6 @@
-import { S, GENRES, h, api, annoncer, majuscule, icone, fenetre, image } from "./outils.js";
-import { basculer, envieDe, lireEnvies } from "./envies.js";
+import { S, GENRES, h, api, annoncer, majuscule, icone, fenetre, pluriel } from "./outils.js";
+import { basculer, envieDe, envies, lireEnvies } from "./envies.js";
+import { piocher } from "./piocher.js";
 import { cibleDe } from "./cartes.js";
 import { carteIdee } from "./idee.js";
 
@@ -27,22 +28,10 @@ export async function queLire(humeur = "", tete = []) {
 }
 
 /* ---------- dire ses goûts : toucher ce que l'on a aimé, et les conseils partent de là ---------- */
-export async function direSesGouts() {
-  const d = fenetre("Qu'as-tu aimé ?", { class: "choix-livre dire-gouts" }), place = h("div", { class: "mur serre" }), n = h("p", { class: "dit" }), vus = []; let choisis = 0;
-  const suite = h("button", { type: "button", class: "bouton doux", onclick: () => remplir() }, icone("recharger"), "D'autres titres");
-  d.append(h("header", {}, h("h2", {}, "Qu'as-tu aimé ?"), n), h("div", { class: "corps" }, place), h("footer", {}, h("button", { type: "button", class: "bouton", onclick: () => d.close() }, "Terminé"), suite));
-  const compter = () => { n.textContent = choisis ? `${choisis} choisi${choisis > 1 ? "s" : ""}. Plus tu en donnes, mieux Tomarr te conseille.` : "Touche ceux que tu as aimés."; }; compter();
-  function carte(x) {
-    const cible = cibleDe(x), e = h("button", { type: "button", class: "gout", "aria-pressed": String(!!envieDe(cible).aime), "aria-label": x.serie || x.titre, onclick: async () => {
-      const oui = e.getAttribute("aria-pressed") !== "true"; e.setAttribute("aria-pressed", String(oui)); choisis += oui ? 1 : -1; compter();
-      try { await basculer(cible, "aime", true); } catch (y) { e.setAttribute("aria-pressed", String(!oui)); choisis -= oui ? 1 : -1; compter(); annoncer(majuscule(y.message), true); }
-    } }, image(x.image, x.serie || x.titre, false, "petite", x.auteur), h("i", {}, icone("coeur")), h("span", {}, x.serie || x.titre)); return e;
-  }
-  async function remplir() {
-    suite.disabled = true;
-    try { const r = await api("gouts?sauf=" + vus.join()); vus.push(...r.livres.map(x => x.id)); suite.hidden = !r.livres.length; if (r.livres.length) { place.replaceChildren(...[...place.children].filter(e => e.getAttribute("aria-pressed") === "true"), ...r.livres.map(carte)); d.querySelector(".corps").scrollTop = 0; } } catch (x) { annoncer(majuscule(x.message), true); }
-    suite.disabled = false;
-  }
-  d.addEventListener("close", () => { if (choisis > 0) { annoncer("C'est noté, tes conseils changent"); S.vues.accueil.rafraichir(true); } });
-  await lireEnvies().catch(() => null); await remplir(); d.showModal();
+export async function direSesGouts(fini) {
+  const vus = []; await lireEnvies().catch(() => null);
+  await piocher({ titre: "Qu'as-tu aimé ?", signe: "coeur", pris: c => !!envieDe(c).aime, toucher: c => basculer(c, "aime", true),
+    dire: () => { const n = envies().filter(x => x.aime).length; return n ? `${pluriel(n, "coup de cœur", "coups de cœur")}. Plus tu en donnes, mieux Tomarr te conseille.` : "Touche ceux que tu as aimés."; },
+    proposer: async () => { const r = await api("gouts?sauf=" + vus.join()); vus.push(...r.livres.map(x => x.id)); return r.livres.map(x => ({ cible: cibleDe(x), nom: x.serie || x.titre, image: x.image, auteur: x.auteur, genre: x.genre })); },
+    fini: n => { if (n) { annoncer("C'est noté, tes conseils changent"); S.vues.accueil.rafraichir(true); } fini?.(n); } });
 }
