@@ -32,7 +32,7 @@ PEPPER = {"titre": "Pepper et Carrot", "auteur": "David Revoy", "lien": "https:/
 
 
 def _nom(a):
-    a = re.sub(r"\s*\([^)]*\d[^)]*\)", "", a or "").replace("(", "").replace(")", "")
+    a = re.sub(r"(?:(?<!\s)\s++)?\([^()\d]*+\d[^()]*+\)", "", a or "").replace("(", "").replace(")", "")
     p = [x.strip() for x in a.split(",")]
     return re.sub(r"\s+", " ", " ".join([*p[1:], p[0]]) if len(p) == 2 else a).strip()
 
