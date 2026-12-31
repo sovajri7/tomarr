@@ -1,4 +1,4 @@
-import { S, h, api, annoncer, majuscule, icone, image, cadre, couleur, aller, afficher, retour, pluriel, taille, tirages, num, moi, lire as ouvrirLivre, mesure, fenetre, oublierEcrans, delai, admin } from "./outils.js";
+import { S, h, api, annoncer, majuscule, icone, image, cadre, couleur, aller, afficher, pluriel, taille, tirages, num, moi, lire as ouvrirLivre, mesure, fenetre, oublierEcrans, delai, admin } from "./outils.js";
 
 /* ---------- lire sans réseau : ce qui est gardé sur cet appareil ---------- */
 const INDEX = "tomarr-hors", AILLEURS = "tomarr-ici-", BOUT = 2 << 20, cache = id => "tomarr-livre-" + id;
