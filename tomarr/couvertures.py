@@ -9,6 +9,7 @@ import httpx
 from PIL import Image
 
 from . import fichiers
+from .logos import nature
 from .sources import IMAGES as CATALOGUES
 
 journal = logging.getLogger("uvicorn.error")
@@ -43,6 +44,18 @@ def reduire(b, large, leger=250_000):
         return s.getvalue()
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return b
+
+
+def lisible(b):
+    """L'image si tout le monde sait la lire, sinon la même en JPEG. None : ce n'est pas une image."""
+    if nature(b or b"") in ("image/jpeg", "image/png", "image/webp"):
+        return b
+    try:
+        s = io.BytesIO()
+        Image.open(io.BytesIO(b or b"")).convert("RGB").save(s, "JPEG", quality=92)
+        return s.getvalue()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None
 
 
 def empreinte(b, mini=120):
