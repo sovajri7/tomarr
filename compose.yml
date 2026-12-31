@@ -1,5 +1,5 @@
-# Tomarr seul. Les dossiers, le port et l'utilisateur se choisissent dans le fichier .env.
-name: tomarr-maison  # un nom à part : relancer ce dossier ne remplace jamais un Tomarr installé autrement
+# Tomarr. Dossiers, port et utilisateur : fichier .env
+name: tomarr-maison  # nom distinct, pour ne pas remplacer un Tomarr installé autrement
 services:
   tomarr:
     image: ghcr.io/sovajri7/tomarr:latest
@@ -11,12 +11,12 @@ services:
       - "${TOMARR_PORT:-7979}:7979"
     environment:
       TZ: ${TZ:-Europe/Paris}
-      TOMARR_QBITTORRENT_DOSSIER: ${QBITTORRENT_DOSSIER:-}               # un qBittorrent déjà installé : le nom qu'il donne au dossier ci-dessous
+      TOMARR_QBITTORRENT_DOSSIER: ${QBITTORRENT_DOSSIER:-}               # qBittorrent existant : nom du dossier de téléchargement chez lui
     volumes:
-      - ./donnees/tomarr:/config                                         # réglages, comptes et mots de passe : à sauvegarder, à ne jamais partager
-      - ${LIVRES:-./donnees/livres}:/bibliotheque:ro                     # ta bibliothèque, en lecture seule
-      - ${BOOKDROP:-./donnees/bookdrop}:/bookdrop                        # le même dossier de dépôt que Grimmory
-      - ${TELECHARGEMENTS:-./donnees/telechargements}:/telechargements:ro  # là où qBittorrent télécharge
+      - ./donnees/tomarr:/config                                         # réglages, comptes et mots de passe
+      - ${LIVRES:-./donnees/livres}:/bibliotheque:ro                     # livres de Grimmory, en lecture seule
+      - ${BOOKDROP:-./donnees/bookdrop}:/bookdrop                        # dossier de dépôt de Grimmory
+      - ${TELECHARGEMENTS:-./donnees/telechargements}:/telechargements:ro  # dossier de téléchargement de qBittorrent
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     mem_limit: 4g
