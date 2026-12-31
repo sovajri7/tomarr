@@ -9,7 +9,7 @@ import time
 from . import auteurs as fiches_auteurs
 from . import avoir, base, bibliotheque, homonymie, indexeurs, qbit, regles, sources, suivi
 from .texte import _auteur_vu as texte_auteur
-from .texte import DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, PARLEES, RE_CHAP, autre_livre, autre_serie, cle_serie, code_langue, contient, couverture, dans, groupe, mots, norm, numero_fichier, parlants, rang_format
+from .texte import au_titre, DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, PARLEES, RE_CHAP, autre_livre, autre_serie, cle_serie, code_langue, contient, couverture, dans, en_trop, groupe, mots, norm, numero_fichier, parlants, rang_format
 
 journal = logging.getLogger("tomarr")
 H, JOUR = 3600, 86400
@@ -702,6 +702,10 @@ async def prendre(d, v, reste, connu, ouvert, remplace=None):
                 nums = {k: next(iter(prevus)) for k in nums}
             else:
                 nums = _une_fois(nums, {f["index"]: f["nom"] for f in utiles}, o)
+            if o["genre"] != "audio" and not par_chapitres(v):
+                nums = au_titre({f["index"]: (f["nom"].rsplit("/", 1)[-1].rsplit(".", 1)[0], nums[f["index"]]) for f in utiles}, d["tomes"], o["serie"], o["auteurs"])  # ce lot compte-t-il ses tomes comme le catalogue ?
+            for k in en_trop([(f["index"], f["nom"], nums[f["index"]]) for f in utiles], regles.pour(o["genre"])["formats"][groupe(o["genre"])]) if o["genre"] != "audio" else ():
+                nums[k] = None  # le même tome dans un format moins bon : inutile de le télécharger
             pris = {k: n for k, n in nums.items() if (n is not None and n > connu if ouvert else n in reste)}
             if v["tomes"] and v["tomes"][1] > v["tomes"][0] and _en_chapitres(utiles, v["tomes"][1]):
                 pris = nums  # « Tome 1 à Tome 13 », et dedans « Chapitre 1 » à « Chapitre 126 » : le nom dit les tomes, les chapitres les composent
