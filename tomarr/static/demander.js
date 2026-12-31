@@ -1,5 +1,5 @@
 import { noterDemande } from "./decouvrir.js";
-import { NOMS, h, api, annoncer, majuscule, minuscule, num, image, pluriel, dateFr, tirages, fenetre, partout, modere, moi } from "./outils.js";
+import { NOMS, h, api, annoncer, minuscule, num, image, pluriel, dateFr, tirages, fenetre, partout, modere, moi } from "./outils.js";
 
 /* ---------- ajouter aux demandes ---------- */
 export const famille = g => g === "audio" ? "audio" : g === "livre" ? "livre" : "dessin";
