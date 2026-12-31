@@ -27,7 +27,7 @@
 * **Téléchargement** par torrent (qBittorrent avec Prowlarr, Jackett ou Torznab), catalogue OPDS, flux RSS ou site web.
 * **Choix de la version** selon la langue, le format, la qualité, la taille, les seeds et des mots-clés. Remplacement possible par une meilleure version.
 * **Suivi** des séries et des auteurs, calendrier des sorties.
-* **Contrôle** des fichiers avant rangement : mauvais tome, page abîmée, doublon.
+* **Contrôle** des fichiers avant rangement : mauvais tome, page abîmée, doublon. En cas de doute, comparaison côte à côte.
 * **Rangement** dans [Grimmory](https://github.com/grimmory-tools/grimmory), avec fiche et couverture.
 * **Lecture** dans le navigateur, sur ordinateur et téléphone, y compris hors connexion. Position synchronisée entre les appareils.
 * **Liseuses** : Kindle, Kobo, PocketBook, Vivlio, Tolino, Boox. Catalogue OPDS pour les autres applications.
