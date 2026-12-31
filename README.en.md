@@ -27,7 +27,7 @@
 * **Download** by torrent (qBittorrent with Prowlarr, Jackett or Torznab), OPDS catalogue, RSS feed or website.
 * **Release selection** by language, format, quality, size, seeds and keywords. Optional upgrade to a better release.
 * **Monitoring** of series and authors, release calendar.
-* **File checks** before import: wrong volume, damaged page, duplicate.
+* **File checks** before import: wrong volume, damaged page, duplicate. Side-by-side comparison when in doubt.
 * **Import** into [Grimmory](https://github.com/grimmory-tools/grimmory), with metadata and cover.
 * **Reading** in the browser, on desktop and mobile, offline included. Position synced between devices.
 * **E-readers**: Kindle, Kobo, PocketBook, Vivlio, Tolino, Boox. OPDS catalogue for other applications.
