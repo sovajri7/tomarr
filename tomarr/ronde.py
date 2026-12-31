@@ -2,7 +2,6 @@
 celui qui porte la couverture d'un autre tome, et le livre qui n'est pas le bon. L'admin ne voit que ceux-là : il remplace ou il garde, et la question ne revient pas."""
 import asyncio
 import collections
-import io
 import json
 import logging
 import os
@@ -12,9 +11,8 @@ import zipfile
 import zlib
 
 import httpx
-from PIL import Image
 
-from . import avoir, base, bibliotheque, controle, demandes, fichiers, grimmory, lecture, parcourir, soin, sources
+from . import avoir, base, bibliotheque, bornes, controle, demandes, fichiers, grimmory, lecture, parcourir, soin, sources
 from .texte import EXT_IMAGE, code_langue
 
 journal = logging.getLogger("uvicorn.error")
@@ -58,7 +56,9 @@ def saine(b):
     if debut[:4] == b"RIFF" and debut[8:] == b"WEBP" and int.from_bytes(debut[4:8], "little") + 8 <= len(b) + 1:
         return True
     try:
-        Image.open(io.BytesIO(b)).load()
+        i = bornes.image(b, 10 ** 12)
+        if i.width * i.height <= bornes.PIXELS:  # au-delà on ne la dessine pas ici, et on ne lui reproche rien
+            i.load()
         return True
     except Exception:
         return False
@@ -66,14 +66,18 @@ def saine(b):
 
 def _zip(f, souffler):
     """(traces des pages, combien, celles qui ne s'ouvrent pas)."""
-    with zipfile.ZipFile(f) as z:
+    with bornes.ouvrir(f.name) as z:
         l = [i for i in z.infolist() if not i.is_dir() and fichiers.utile(i.filename)]
         pages = sorted((i for i in l if fichiers.ext(i.filename) in EXT_IMAGE), key=lambda i: fichiers.ordre(i.filename))
         rang, mal = {i.filename: k for k, i in enumerate(pages, 1)}, []
         for i in l:
             try:
-                b = z.read(i)
-                ok = i.filename not in rang or fichiers.ext(i.filename) in ("svg", "jxl") or saine(b)
+                if i.filename in rang and i.file_size <= fichiers.PAGE:
+                    b = bornes.lire(z, i)
+                    ok = fichiers.ext(i.filename) in ("svg", "jxl") or saine(b)
+                else:
+                    bornes.parcourir(z, i)
+                    ok = True
             except Exception:
                 ok = False
             if not ok:
@@ -123,7 +127,7 @@ def _somme(p):
 def _pareils(a, b):
     """Deux archives montrent-elles les mêmes pages ?"""
     try:
-        with zipfile.ZipFile(a) as x, zipfile.ZipFile(b) as y:
+        with bornes.ouvrir(a) as x, bornes.ouvrir(b) as y:
             x, y = ({i.CRC for i in z.infolist() if fichiers.ext(i.filename) in EXT_IMAGE} for z in (x, y))
             return len(x & y) >= 0.8 * max(len(x), len(y), 1)
     except (OSError, zipfile.BadZipFile):
@@ -252,9 +256,12 @@ def _une_serie(l, d, tomes, fin):
     for f, p, v in l:
         if time.time() > fin:
             return False
+        essais = (_lire(f["id"])[1].get("chute") or 0) + 1  # noté avant de l'ouvrir : un fichier qui fait tomber Tomarr n'est pas rouvert sans fin
+        soin._noter(f"ronde {f['id']}", v if essais > 2 else "", json.dumps({"chute": essais}))
         try:
             r = regarder(f, p, o if d or o["est_serie"] else _oeuvre(f, None), tomes, souffler)
         except (OSError, subprocess.SubprocessError):
+            soin._noter(f"ronde {f['id']}")
             continue
         if r.get("mal"):
             journal.info("ronde, %s : %s", f["titre"], r.get("dit") or r["mal"])
