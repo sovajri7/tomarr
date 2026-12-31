@@ -21,10 +21,10 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import accueil as chez_toi
-from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, calendrier, comics, communaute, comparer, comptes, connus, conseils, demandes, envies, fichiers, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, listes, livres, logos, miniatures, opds, parcourir, personnes, portraits, pose, qbit, rayons, soin, regles, relais, releve, reponses, ronde, souhaits, sources, suivi, vf
+from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, calendrier, comics, communaute, comparer, comptes, connus, conseils, demandes, envies, fichiers, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, listes, livres, logos, manuel, miniatures, opds, parcourir, personnes, portraits, pose, qbit, rayons, soin, regles, relais, releve, reponses, ronde, souhaits, sources, suivi, vf
 from . import VERSION
 from .comptes import connecte
-from .texte import FORMATS, GENRES, PARLEES, debut, est_chapitre, numero_fichier
+from .texte import FORMATS, GENRES, PARLEES, debut, est_chapitre
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # ses lignes contiendraient les clés API
@@ -317,9 +317,7 @@ def _marquer(l):
     attendus = souhaits.attendus(u["id"]) if u and not u["direct"] else None
     noms = None  # qui l'a demandé : pour ceux qui s'occupent des demandes, et eux seuls
     for o in l:
-        if o["source"] == "AniList" and (nom := base.cache_lire("nom " + o["id"])) and nom != o["serie"]:
-            o["alias"] = [o["serie"], *o["alias"]]  # le nom sous lequel la série se vend en France, appris en ouvrant sa fiche
-            o["serie"] = o["titre"] = nom
+        o.update(sources.nom_appris(o))
         d = demandes.trouver(o)
         o["demande"] = {"id": d["id"], "suivre": bool(d["suivre"]), "attend": bool(d["voulus"]) or not d["pret"], "priorite": d["priorite"]} if d else {"id": None, "suivre": False, "attend": True, "priorite": 1, "accord": True} if attendus and attendus & demandes.cles(o) else None
         if d and d["par"] and u and u["niveau"] >= comptes.MODERER:
@@ -539,6 +537,7 @@ async def fiche(oeuvre: dict = Body(), rapide: bool = Body(False)):
         f = tiens.get(t["numero"])
         t["lire"], t["secours"] = parcourir.lire(f), parcourir.image(f) if f else None
         t["image"] = t["image"] or t["secours"]
+    relais.prevoir([t["image"] for t in tomes], devant=True)
     o["lire"] = parcourir.lire(tiens.get(None))
     return {"oeuvre": o, "tomes": tomes, "auteurs": _suivis(o), "partiel": partiel, "numero": numero}
 
@@ -576,35 +575,60 @@ async def versions(oeuvre: dict = Body(), numero: float | None = Body(None), tex
     return StreamingResponse(flux(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
 
 
+@app.post("/api/fouiller", dependencies=[Depends(connecte)])
+async def fouiller(texte: str = Body(), genre: str = Body(""), oeuvre: dict | None = Body(None)):
+    """Une recherche à la main sur toutes les sources. Chaque version arrive avec l'œuvre qu'elle contient."""
+    if not texte.strip():
+        raise HTTPException(400, "Écris ce que tu cherches.")
+    voulue = sources.nettoyer(oeuvre) if oeuvre else None
+
+    async def flux():
+        async for e in manuel.chercher(texte, genre if genre in GENRES else "", voulue if voulue and voulue["titre"] else None):
+            if e["type"] == "oeuvres":
+                l = await asyncio.to_thread(_leger, list(e["oeuvres"].values()), False)
+                e = {**e, "oeuvres": dict(zip(e["oeuvres"], l))}
+            yield json.dumps(e, ensure_ascii=False) + "\n"
+        yield json.dumps({"type": "fin"}) + "\n"
+    return StreamingResponse(flux(), media_type="application/x-ndjson", headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"})
+
+
 @app.get("/api/versions/{vid}/contenu", dependencies=[Depends(connecte)])
 async def contenu(vid: str, serie: str = ""):
     try:
-        c = (await indexeurs.recuperer(vid))["contenu"]
+        v = await indexeurs.recuperer(vid)
     except indexeurs.Erreur as e:
         raise HTTPException(502, str(e))
-    if c["fichiers"] is None:
-        return {"nom": c["nom"], "fichiers": None}
-    return {"nom": c["nom"], "fichiers": [{"index": f["index"], "nom": f["nom"], "titre": f.get("titre") or "", "taille": f["taille"], "chapitre": est_chapitre(f["nom"].split("/")[-1]),
-                                           "numero": numero_fichier(f["nom"].split("/")[-1], serie)} for f in c["fichiers"] if not f["bourrage"]]}
+    o = await manuel.cible(v)
+    return await asyncio.to_thread(manuel.contenu, v, "" if o is not v.get("pour") else serie[:300], await manuel.tomes_de(o), o)
 
 
 @app.post("/api/telecharger", dependencies=[Depends(connecte)])
-async def telecharger(version: str = Body(), oeuvre: dict = Body(), tomes: list = Body([]), numero: float | None = Body(None), fichiers: list[int] | None = Body(None)):
+async def telecharger(version: str = Body(), oeuvre: dict | None = Body(None), tomes: list = Body([]), numero: float | None = Body(None), fichiers: list[int] | None = Body(None), titre: str = Body(""), genre: str = Body("")):
+    """Prend une version choisie à la main. `numero` : le tome de la page ouverte, une indication ; ce que disent le nom et les fichiers passe avant."""
     numero = _tome(numero)
-    o = sources.nettoyer(oeuvre)
-    if o["genre"] not in GENRES or not o["titre"]:
-        raise HTTPException(400, "œuvre inconnue")
     try:
         v = await indexeurs.recuperer(version)
         c = v["contenu"]
         if fichiers is not None:
             connus = {f["index"] for f in c["fichiers"] or []}
             fichiers = sorted(set(fichiers) & connus) or None
+        o = sources.nettoyer(oeuvre) if oeuvre else manuel.sans_fiche(v, titre, genre)
+        if o["genre"] not in GENRES or not o["titre"]:
+            raise HTTPException(400, "Donne un titre et une catégorie.")
+        serie, livres = await manuel.livres_audio(v, o, fichiers) if o["genre"] == "audio" and c["fichiers"] else ("", [])
+        parts = [] if livres else await manuel.parts(v, o, numero, fichiers, _tomes(tomes))
         neuf = await suivi.lancer(c, fichiers)
     except (indexeurs.Erreur, qbit.Erreur) as e:
         raise HTTPException(502, str(e))
-    d = demandes.trouver(o)
-    return {"id": suivi.ajouter(c["hash"], o, _tomes(tomes), numero, v, fichiers, demande=d["id"] if d else None, attendus=[numero] if d and numero is not None else []), "neuf": neuf}
+    if livres:  # un lot de livres audio : chacun arrive pour lui-même, sous sa fiche
+        l = [suivi.ajouter(c["hash"], x, [], None, {**v, "choisie": True}, index, demande=d["id"] if (d := demandes.trouver(x)) else None) for x, index in livres]
+        x = livres[0][0]
+        return {"id": l[0], "neuf": neuf, "oeuvre": {"titre": x["titre"] if len(l) == 1 else serie, "serie": x["serie"] if len(l) == 1 else serie, "genre": "audio"}, "tomes": sorted(x["numero"] for x, _ in livres if x["numero"] is not None), "livres": len(l)}
+    r = []
+    for (o, numero, dedans, tomes), index in parts:  # un lot de plusieurs séries : chacune arrive pour elle-même
+        d = demandes.trouver(o)
+        r.append({"id": suivi.ajouter(c["hash"], o, tomes, numero, {**v, "choisie": True}, index, demande=d["id"] if d else None, attendus=manuel.attendus(d, numero, dedans)), "oeuvre": {k: o[k] for k in ("titre", "serie", "genre")}, "tomes": sorted(dedans)})
+    return {**r[0], "neuf": neuf, "autres": len(r) - 1}
 
 
 # ---------- demandes et suivis ----------
