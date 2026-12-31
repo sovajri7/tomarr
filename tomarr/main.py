@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import accueil as chez_toi
-from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, communaute, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, relais, releve, reponses, ronde, souhaits, sources, suivi
+from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, communaute, comparer, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, pose, qbit, rayons, soin, regles, relais, releve, reponses, ronde, souhaits, sources, suivi
 from . import VERSION
 from .comptes import connecte
 from .texte import FORMATS, GENRES, PARLEES, debut, est_chapitre, numero_fichier
@@ -166,6 +166,7 @@ async def vie(app):
     connaitre.add_done_callback(lambda t: t.cancelled() or t.exception())
     taches = [asyncio.create_task(f()) for f in (suivi.boucle, demandes.boucle, rayons.boucle, grimmory.boucle, liens.boucle, soin.boucle, ronde.boucle, chez_toi.boucle, relais.boucle)]
     await asyncio.to_thread(bibliotheque.charger)
+    await asyncio.to_thread(pose.reprendre)
     liseuses.ouvrir_atelier()
     yield
     for t in taches:
@@ -249,7 +250,7 @@ app.add_middleware(Compresser)
 app.add_middleware(Peser)
 
 
-for r in (personnes.routes, inscription.routes, chez_toi.routes, souhaits.routes, livres.routes, communaute.routes, identite.routes, grimoire.routes, liseuses.routes, opds.routes, liens.routes, apports.routes, installation.routes):
+for r in (personnes.routes, inscription.routes, chez_toi.routes, souhaits.routes, livres.routes, communaute.routes, identite.routes, grimoire.routes, liseuses.routes, opds.routes, liens.routes, apports.routes, comparer.routes, installation.routes):
     app.include_router(r)
 
 
@@ -680,9 +681,14 @@ def dire_complet(oeuvre: dict = Body(), complet: bool | None = Body(None)):
 
 
 @app.patch("/api/demandes/{i}", dependencies=[Depends(connecte)])
-async def modifier(i: int, suivre: bool | None = Body(None), priorite: int | None = Body(None), langue: str | None = Body(None)):
-    if not demandes.lire(i):
+async def modifier(i: int, suivre: bool | None = Body(None), priorite: int | None = Body(None), langue: str | None = Body(None), par: list[int] | None = Body(None)):
+    if not (d := demandes.lire(i)):
         raise HTTPException(404, "cette demande n'existe plus")
+    if par is not None:  # dire qui l'a demandée, à la place de quelqu'un d'autre : à l'admin seulement
+        if not _admin():
+            raise HTTPException(403, "réservé à l'admin")
+        souhaits.signer(d, par)
+        return {"ok": True}
     demandes.toucher(i)
     if suivre is not None:
         demandes.maj(i, suivre=suivre, **({"prochain": 0} if suivre else {}))
@@ -776,7 +782,7 @@ def oublier_auteur(i: int):
 # ---------- téléchargements ----------
 @app.get("/api/telechargements", dependencies=[Depends(connecte)])
 def telechargements(req: Request):
-    return reponses.garder(req, "telechargements", base.version("telechargements", "depots"), suivi.liste)
+    return reponses.garder(req, "telechargements", (*base.version("telechargements", "depots"), parcourir.etat_collection()), suivi.liste)
 
 
 @app.post("/api/telechargements/{i}/reessayer", dependencies=[Depends(connecte)])
@@ -809,12 +815,14 @@ def vider(ids: list[int] = Body(embed=True)):
 
 
 @app.post("/api/depots/trancher", dependencies=[Depends(connecte)])
-def trancher(nom: str = Body(), geste: str = Body()):
-    if geste not in ("ranger", "jeter"):
+def trancher(nom: str = Body(), geste: str = Body(), livre: int | None = Body(None), numero: float | None = Body(None)):
+    if geste not in ("ranger", "jeter", "remplacer"):
         raise HTTPException(400, "geste inconnu")
+    if geste == "remplacer" and livre not in {f["id"] for f in comparer.freres(*comparer._depot(nom))}:  # on n'efface que le livre auquel celui-ci a été comparé
+        raise HTTPException(409, "Ce livre n'est plus celui que ce fichier répète. Rouvre la comparaison.")
     try:
         avant = [dict(l) for l in base.sql("SELECT d.message, d.numero, t.demande, t.signature, t.oeuvre FROM depots d JOIN telechargements t ON t.id=d.telechargement WHERE d.nom=?", nom)]
-        grimmory.trancher(nom, geste)
+        grimmory.trancher(nom, geste, livre, _tome(numero))
         for t in avant if geste == "jeter" else ():
             if t["message"].startswith(grimmory.A_VERIFIER) and t["demande"]:  # ce n'était pas le bon : on cherche le vrai
                 demandes.reprendre(json.loads(t["oeuvre"])["oeuvre"], t["numero"], t["demande"], t["signature"], comptes.en_mon_nom())
@@ -824,14 +832,6 @@ def trancher(nom: str = Body(), geste: str = Body()):
         raise HTTPException(409, str(e))
     grimmory.reveiller()
     return {"ok": True}
-
-
-@app.get("/api/depots/image", dependencies=[Depends(connecte)])
-def image_depot(nom: str):
-    """La première page d'un fichier qui attend ta réponse, à comparer avec la couverture du catalogue."""
-    if not base.sql("SELECT 1 FROM depots WHERE nom=? AND etat='choix'", nom) or not (b := couvertures.premiere_page(base.BOOKDROP / nom)):
-        raise HTTPException(404, "pas d'image dans ce fichier")
-    return Response(couvertures.reduire(b, 360, 0), media_type="image/webp", headers={"Cache-Control": "private, max-age=86400"})
 
 
 # ---------- réglages ----------
