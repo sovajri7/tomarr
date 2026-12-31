@@ -12,7 +12,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
-from . import base, bibliotheque, comptes, envies, langue, lecture, lectures, liseuses, livres, parcourir
+from . import base, bibliotheque, communaute, comptes, langue, lecture, lectures, liseuses, listes, livres, miniatures, parcourir
 from .liseuses import MIMES, extension, lisible, nom_de, nom_fichier
 from .texte import norm
 
@@ -83,19 +83,14 @@ def _envoyes(lis):
     return _choisis([e["livre"] for e in base.sql("SELECT livre FROM envois WHERE liseuse=? AND etat='pret' ORDER BY pris>0, id DESC LIMIT 200", lis["id"])])
 
 
-def _a_lire(u):
-    """Ta liste de lecture : le premier tome pas encore lu quand c'est une série."""
+def _prets(u, oeuvres):
+    """Ce qui se lit tout de suite dans une liste : le livre, ou le premier tome pas encore lu quand c'est une série."""
     lus, r = lectures.etats(u)["livres"], []
-    for e in envies.liste(u):
-        if not e["liste"]:
-            continue
-        if e["livre"]:
-            r.append(e["livre"])
-        elif e["serie"]:
-            code, _, c = e["serie"].partition("|")
-            t = sorted((f for f in _fiches() if f["serie"] == c and envies.CODES[f["sorte"]] == code and f["numero"] is not None), key=lambda f: f["numero"])
-            if n := next((f for f in t if (lus.get(str(f["id"])) or [""])[0] != "lu"), None):
-                r.append(n["id"])
+    for o in oeuvres:
+        l = communaute.exemplaires(o)
+        if len(l) > 1:
+            l = [f for f in l if (lus.get(str(f["id"])) or [""])[0] != "lu"]
+        r += [f["id"] for f in l[:1]]
     return _choisis(r)
 
 
@@ -116,9 +111,9 @@ def noeud(u, lis, chemin, page=1, q=""):
         for f in _fiches():
             g = parcourir.categorie(f)
             n[g] = n.get(g, 0) + 1
-        envoyes, listes = _envoyes(lis), [t for t in lectures.etats(u)["etageres"] if t["livres"]]
-        return _noeud("Tomarr", [*([("Envoyés ici", "envoyes", f"{len(envoyes)} livre{'s' if len(envoyes) > 1 else ''}")] if envoyes else []), ("En cours de lecture", "en-cours", ""), ("Derniers arrivés", "arrivees", ""), ("Ma liste", "liste", ""),
-                                 *((nom, f"rayon/{g}", f"{n[g]} livre{'s' if n[g] > 1 else ''}") for g, nom in GENRES.items() if n.get(g)), *([("Mes étagères", "etageres", f"{len(listes)} étagère{'s' if len(listes) > 1 else ''}")] if listes else [])])
+        envoyes, rangs, miennes = _envoyes(lis), [t for t in lectures.etats(u)["etageres"] if t["livres"]], [x for x in listes.de(u)[1:] if x["oeuvres"]]
+        return _noeud("Tomarr", [*([("Envoyés ici", "envoyes", f"{len(envoyes)} livre{'s' if len(envoyes) > 1 else ''}")] if envoyes else []), ("En cours de lecture", "en-cours", ""), ("Derniers arrivés", "arrivees", ""), ("À lire", "liste", ""), *([("Mes listes", "listes", f"{len(miennes)} liste{'s' if len(miennes) > 1 else ''}")] if miennes else []),
+                                 *((nom, f"rayon/{g}", f"{n[g]} livre{'s' if n[g] > 1 else ''}") for g, nom in GENRES.items() if n.get(g)), *([("Mes étagères", "etageres", f"{len(rangs)} étagère{'s' if len(rangs) > 1 else ''}")] if rangs else [])])
     if p == ["envoyes"]:
         return _suite("Envoyés ici", _envoyes(lis), page)
     if p == ["en-cours"]:
@@ -126,7 +121,13 @@ def noeud(u, lis, chemin, page=1, q=""):
     if p == ["arrivees"]:
         return _suite("Derniers arrivés", sorted(_fiches(), key=lambda f: -f["id"])[:400], page)
     if p == ["liste"]:
-        return _suite("Ma liste", _a_lire(u), page)
+        return _suite("À lire", _prets(u, [x["oeuvre"] for x in listes.a_lire(u)["oeuvres"]]), page)
+    if p == ["listes"]:
+        return _noeud("Mes listes", [(x["nom"], f"liste/{x['id']}", f"{len(x['oeuvres'])} livre{'s' if len(x['oeuvres']) > 1 else ''}") for x in listes.de(u)[1:] if x["oeuvres"]])
+    if len(p) == 2 and p[0] == "liste":
+        t = next((x for x in listes.de(u)[1:] if str(x["id"]) == p[1]), None)
+        if t:
+            return _suite(t["nom"], _prets(u, [x["oeuvre"] for x in t["oeuvres"]]), page)
     if p == ["chercher"]:
         return _suite(f"« {q[:60]} »", _trouver(q[:120]), page)
     if p == ["etageres"]:
@@ -170,7 +171,7 @@ def _donner(lis, i):
 
 def _face(i):
     try:
-        c = parcourir.couverture(i, str(lecture.fiche(i).get("couv") or ""))
+        c = miniatures.prendre(i, str(lecture.fiche(i).get("couv") or ""), 2)
     except lecture.Erreur:
         c = None
     if not c:
