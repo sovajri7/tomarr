@@ -12,7 +12,7 @@ from urllib.parse import urljoin
 import httpx
 from defusedxml import ElementTree
 
-from . import adultes, autrenom, base, enligne, flux, fonds, homonymie, libres, palmares, regles, torrent
+from . import adultes, autrenom, base, enligne, flux, fonds, homonymie, libres, palmares, regles, reseau, torrent
 from .texte import PARLEES, RE_AILLEURS, RE_NUMEROTE, couverture, dans, mots, norm, noms_surs, noter, ordonner, titre_court
 
 CATEGORIES = {"livre": [7000, 7020], "bd": [7000, 7030, 7020], "comic": [7000, 7030, 7020], "manga": [7000, 7030, 7020], "webtoon": [7000, 7030, 7020], "audio": [3030]}
@@ -31,7 +31,7 @@ class Erreur(Exception):
 def client():
     global _client
     if _client is None:
-        _client = httpx.AsyncClient(timeout=httpx.Timeout(40, connect=20), headers={"User-Agent": "Tomarr/1.0"}, transport=flux.Transport(limits=httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=60)))  # une connexion ouverte sert longtemps : certains sites mettent plusieurs secondes à en accepter une
+        _client = reseau.Client(True, httpx.Limits(max_connections=100, max_keepalive_connections=20, keepalive_expiry=60), timeout=httpx.Timeout(40, connect=20), headers={"User-Agent": "Tomarr/1.0"})  # une connexion ouverte sert longtemps : certains sites mettent plusieurs secondes à en accepter une
     return _client
 
 
@@ -109,6 +109,8 @@ def _xml(r):
 
 async def lister(src, essai=False):
     """Les indexeurs configurés derrière une source. `essai` : on vient de l'ajouter, on vérifie qu'elle répond."""
+    if essai and src.get("url"):
+        reseau.essayer(src["url"])
     if src["type"] == "jackett":
         x = _xml(await _get(src, "/api/v2.0/indexers/all/results/torznab/api", t="indexers", configured="true"))
         return [{"id": i.get("id"), "nom": i.findtext("title") or i.get("id"), "langue": i.findtext("language") or "", "acces": i.findtext("type") or "", "lien": i.findtext("link") or "",
@@ -141,6 +143,7 @@ async def lister(src, essai=False):
 
 async def reconnaitre(src):
     """Une adresse collée telle quelle : site, catalogue ou flux ?"""
+    reseau.essayer(src["url"])
     try:
         return await flux.reconnaitre(client(), src)
     except ValueError as e:
@@ -155,14 +158,16 @@ def _entier(v):
 
 
 def _octets(t):
-    m = re.match(r"([\d.]+)\s*([KMGT]?)i?B", t or "")
+    m = re.match(r"(\d{1,12}(?:\.\d{1,9})?)\s{0,3}([KMGT]?)i?B", t or "")
     return int(float(m[1]) * 1024 ** " KMGT".index(m[2] or " ")) if m else None
 
 
 async def _nyaa(src, texte):
     """Nyaa sans intermédiaire : son flux donne tout, et seulement le rayon littérature."""
     try:
-        r = await client().get((src.get("url") or NYAA).rstrip("/") + "/", params={"page": "rss", "q": texte, "c": "3_0", "f": "0"}, follow_redirects=True)
+        r = await flux.suivre(client(), (src.get("url") or NYAA).rstrip("/") + "/", {"url": src.get("url") or NYAA}, params={"page": "rss", "q": texte, "c": "3_0", "f": "0"})
+    except flux.Illisible as e:
+        raise Erreur(str(e))
     except httpx.TimeoutException:
         raise Erreur("pas de réponse à temps")
     except (httpx.HTTPError, httpx.InvalidURL):
@@ -294,10 +299,16 @@ async def _cache(src, idx, texte, cats):
         return await _demander(src, idx, texte, cats, cle)
 
 
+def _titre_borne(t):
+    """Le nom d'une version, tel quel. Seul un nom fait pour bloquer la lecture est raccourci."""
+    t = t if isinstance(t, str) else ""
+    return " ".join(t[:2000].split())[:400] if len(t) > 400 or re.search(r"\s{4}", t) else t
+
+
 async def _demander(src, idx, texte, cats, cle):
     t = time.monotonic()
     try:
-        l = await interroger(src, idx, texte, cats)
+        l = [{**v, "titre": _titre_borne(v.get("titre"))} for v in (await interroger(src, idx, texte, cats))[:2000]]
     except Exception as e:
         err = str(e) if isinstance(e, Erreur) else "réponse inattendue (" + _masquer(e, src)[:80] + ")"
         _noter_sante(src, idx, round((time.monotonic() - t) * 1000), erreur=err)
@@ -353,6 +364,15 @@ async def _relais(o):
 def _assez(vus, src, o):
     """A-t-on déjà une bonne version, dans la bonne langue, que quelqu'un partage encore ?"""
     return any(v["correspond"] and v["sources"] != 0 and v["tome"] != "autre" and (src["type"] == "nyaa" or o.get("langue") == "en" or dans(v, o.get("langue") if o.get("langue") in PARLEES else "fr")) for v in vus)
+
+
+# la clé personnelle d'un compte, dans l'adresse d'un site fermé : « ?passkey=… », « /rss/download/12/9f3a… »
+RE_CLE = re.compile(r"[?&](?:\w*pass\w*|\w*key|\w*token|auth\w*|secret|sig(?:nature)?|secure|sid|session)=|/(?:rss|download|dl|get|telecharger)\b[^?#]*/[0-9a-z]{16,}(?:[/.?]|$)", re.I)
+
+
+def page_montrable(page, lien):
+    """La page d'une version, sauf si c'est le lien de téléchargement ou si elle porte la clé du compte : elle s'affiche chez ceux qui choisissent, pas seulement chez l'admin."""
+    return page if re.match(r"https?://", page or "") and page != lien and not RE_CLE.search(page) else None
 
 
 async def chercher(o, numero, texte, tout, sous_titre="", **plus):
@@ -429,8 +449,8 @@ async def chercher(o, numero, texte, tout, sous_titre="", **plus):
             if v.get("direct"):
                 v["note"], v["rang"] = min(100, v["note"] + 6), v["rang"] + 6  # toujours disponible, sans attendre de source
             v["rang"] += {"haute": 12, "basse": -12}.get((src.get("priorites") or {}).get(idx["id"]), 0)
+            v["page"] = page = page_montrable(v["page"], v["lien"])
             VERSIONS[vid] = {**v, "quand": time.time(), "source": src}
-            page = v["page"] if re.match(r"https?://", v["page"] or "") else None
             vus.append({**{k: v[k] for k in v if k != "lien"}, "page": page, "date": _date(v["date"])})
         return vus
     attente, dit = {asyncio.ensure_future(un(s, i)): (s, i) for s, i in visees}, False
@@ -518,7 +538,10 @@ async def recuperer(vid):
         return v
     for _ in range(6):
         if lien.startswith("magnet:"):
-            v["contenu"] = {"magnet": lien, "hash": torrent.hash_magnet(lien), "nom": v["titre"], "fichiers": None}
+            try:
+                v["contenu"] = {"magnet": lien, "hash": torrent.hash_magnet(lien), "nom": v["titre"], "fichiers": None}
+            except ValueError:
+                raise Erreur("ce lien magnet est illisible")
             return v
         try:
             if not await flux.permis(v["source"], lien, v["source"]["type"] not in flux.TYPES):
@@ -533,7 +556,7 @@ async def recuperer(vid):
             raise Erreur(f"l'indexeur refuse de donner le fichier (erreur {r.status_code})")
         try:
             v["contenu"] = {**torrent.lire(r.content), "octets": r.content}
-        except (ValueError, KeyError, IndexError):
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError):
             raise Erreur("l'indexeur n'a pas renvoyé un vrai fichier torrent")
         return v
     raise Erreur("trop de redirections")
