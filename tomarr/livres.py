@@ -1,4 +1,6 @@
 """Les routes de la bibliothèque : la feuilleter, lire, écouter, noter, ranger sur une étagère, corriger une fiche."""
+import asyncio
+import collections
 import gzip
 import hashlib
 import json
@@ -6,13 +8,14 @@ import logging
 import re
 import time
 
+import anyio
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
-from . import affinites, avoir, base, bibliotheque, calendrier, classement, communaute, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, ronde, souhaits, sources
+from . import avoir, base, bibliotheque, calendrier, classement, communaute, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, ronde, souhaits, sources
 from .comptes import connecte
 from .reponses import repondre
-from .texte import GENRES, cle_serie, dos
+from .texte import GENRES, cle_serie, code_langue, dos
 
 routes = APIRouter(dependencies=[Depends(connecte)])
 journal = logging.getLogger("uvicorn.error")
@@ -116,7 +119,7 @@ def ouvrir(i: int):
     g = lecture.genre(f)
     if not g:
         raise HTTPException(415, "Ce format ne se lit pas dans Tomarr. Tu peux le télécharger.")
-    r = {"id": i, "genre": g, "titre": f["titre"], "serie": f["nom_serie"] if f["numero"] is not None else "", "numero": f["numero"], "auteur": ", ".join(f["auteurs"][:2]), "image": parcourir.image(f), "categorie": parcourir.categorie(f), "v": f"{f.get('fid') or 0}-{f.get('ko') or 0}"}
+    r = {"id": i, "genre": g, "titre": f["titre"], "serie": f["nom_serie"] if f["numero"] is not None else "", "numero": f["numero"], "auteur": ", ".join(f["auteurs"][:2]), "image": parcourir.image(f), "categorie": parcourir.categorie(f), "langue": code_langue(f["langue"]) or "", "v": f"{f.get('fid') or 0}-{f.get('ko') or 0}"}
     if g in ("page", "pdf"):
         r["pages"] = _ouvrir(lecture.pages, f)
         r["doubles"] = lecture.doubles(f, r["categorie"] == "manga", attendre=False)
@@ -141,9 +144,20 @@ def les_doubles(i: int):
     return {"doubles": _ouvrir(lecture.doubles, f, parcourir.categorie(f) == "manga")}
 
 
+_lecteurs, _tables = collections.defaultdict(lambda: asyncio.Semaphore(5)), {}
+
+
+async def _au_calme(f, *a):
+    """Une page demande du travail : cinq à la fois par personne, et jamais plus de seize en tout, pour que le reste de Tomarr réponde toujours."""
+    if "l" not in _tables:
+        _tables["l"] = anyio.CapacityLimiter(16)
+    async with _lecteurs[(comptes.moi() or {}).get("id")]:
+        return await anyio.to_thread.run_sync(lambda: _ouvrir(f, *a), limiter=_tables["l"])
+
+
 @routes.get("/api/livre/{i}/page/{n}")
-def une_page(i: int, n: int, l: int = 0):
-    t, b = _ouvrir(lecture.page, _ouvrir(lecture.fiche, i), n, l if l in (800, 1200, 1600, 2400) else 0)
+async def une_page(i: int, n: int, l: int = 0):
+    t, b = await _au_calme(lambda: lecture.page(_ouvrir(lecture.fiche, i), n, l if l in (800, 1200, 1600, 2400) else 0))
     return Response(b, media_type=t, headers=LONG)
 
 
