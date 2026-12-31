@@ -98,7 +98,7 @@ async function vueLivre(e) {
     if (!plus) return;
     const texte = h("p", { class: "resume court" }, plus.resume), suite = h("button", { type: "button", class: "lien", hidden: true, onclick: () => { texte.classList.toggle("court"); suite.textContent = texte.classList.contains("court") ? "Lire la suite" : "Réduire"; } }, "Lire la suite");
     recit.replaceChildren(...(plus.resume ? [texte, suite] : [])); requestAnimationFrame(() => { suite.hidden = texte.scrollHeight <= texte.clientHeight + 4; });
-    const infos = [["Éditeur", plus.editeur], ["Parution", plus.date && /^\d{4}-\d\d-\d\d$/.test(plus.date) && !plus.date.endsWith("-01-01") ? dateFr(plus.date) : plus.date?.slice(0, 4)], ["Genres", plus.genres?.slice(0, 6).join(", ")], ["ISBN", plus.isbn], ["Fichier", `${FORMATS[plus.format] || plus.format.toUpperCase()}, ${taille((plus.poids || 0) * 1000)}`]].filter(i => i[1]), ouvert = recit.querySelector("details")?.open;
+    const infos = [["Éditeur", plus.editeur], ["Parution", plus.date && /^\d{4}-\d\d-\d\d$/.test(plus.date) && !plus.date.endsWith("-01-01") ? dateFr(plus.date) : plus.date?.slice(0, 4)], ["Genres", plus.genres?.slice(0, 6).join(", ")], ["ISBN", plus.isbn], ["Fichier", `${FORMATS[plus.format] || plus.format.toUpperCase()}, ${taille((plus.poids || 0) * 1000)}`], ["Demandé par", !moi().seul && plus.demandeurs?.join(", ")]].filter(i => i[1]), ouvert = recit.querySelector("details")?.open;
     recit.append(...[h("details", { class: "pli", open: !!ouvert }, h("summary", {}, "Détails"), h("dl", { class: "infos" }, infos.map(([a, b]) => [h("dt", {}, a), h("dd", {}, b)]))), (lu || etat.note > 0) && h("div", { class: "ma-note" }, h("span", {}, "Ta note"), note())].filter(Boolean));
     peindreTomes();
   }
