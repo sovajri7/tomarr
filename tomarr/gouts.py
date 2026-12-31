@@ -3,7 +3,7 @@ import collections
 import re
 import time
 
-from . import avoir, base, bibliotheque, classement, envies, grimmory, lectures
+from . import avoir, bibliotheque, classement, envies, grimmory, lectures
 from .texte import cle_serie, norm
 
 JOUR = 86400
@@ -114,25 +114,20 @@ def auteurs(u):
     return {k: v for k, v in r.items() if len(k) > 4 and not re.search(r"\d|collectif|anonyme", k)}
 
 
-def dessins(u, maxi=15):
-    """Les séries dessinées d'où tirer des suggestions : {nom: (auteur, poids, mot)}."""
-    r = {x["nom"]: (", ".join(x["auteurs"]), x["poids"], x["mot"]) for x in graines(u) if x["sorte"] == "dessin" and x["poids"] > 0 and x["serie"]}
-    r = dict(list(r.items())[:maxi])
-    if len(r) < (4 if maxi <= 15 else maxi):  # les séries les plus fournies de la bibliothèque complètent, avec moins de poids
-        from . import rayons
-        for n, a, _ in rayons.mes_series()[:maxi]:
-            if len(r) < maxi and cle_serie(n) not in {cle_serie(x) for x in r}:
-                r[n] = (a, .5 if maxi <= 15 else .3, "as")
-    return r
+def voisines_de(o):
+    """{(famille, nom écrit simplement): force} : ce que les lecteurs de cette œuvre aiment aussi. Seulement ce que l'on sait déjà, sans rien demander."""
+    from . import voisins
+    return {(avoir.famille(x["genre"]), cle_serie(n)): f for f, x in reversed(voisins.connus(o) or []) for n in avoir.noms_de(x)}
 
 
 def voisines(u):
-    """{nom écrit simplement: la série d'où elle vient} : ce que les lecteurs de ses séries aiment aussi, d'après AniList. Seulement ce que l'on sait déjà, sans rien demander."""
+    """{(famille, nom écrit simplement): (l'œuvre d'où elle vient, son mot, force)}, toutes ses œuvres préférées ensemble, la plus forte raison gardée."""
+    from . import conseils
     r = {}
-    for nom, (_, _, mot) in dessins(u).items():
-        for _, o in (base.cache_lire("suites2 " + cle_serie(nom)) or {}).get("suites") or []:
-            for n in avoir.noms_de(o):
-                r.setdefault(cle_serie(n), nom)
+    for force, nom, mot, o in conseils._depart(u):
+        for c, f in voisines_de(o).items():
+            if c not in r or r[c][2] < f * force:
+                r[c] = (nom, mot, f * force)
     return r
 
 
