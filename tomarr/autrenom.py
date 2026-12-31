@@ -28,7 +28,7 @@ def trier(pages, titre, auteurs):
         if " ".join(mots(_nu(p["title"]))) != ref or famille not in norm(p.get("extract") or "").split() or re.search(r"\b(film|téléfilm|chanson|album de|jeu vidéo)\b", (p.get("description") or "").lower()):
             continue
         r += [_nu(x.get("title") or x.get("*") or "") for x in p.get("langlinks") or []]
-        r += [_nu(m) for m in re.findall(r"titre original\s*:?\s*([^,;)(\n]{3,80})", p.get("extract") or "", re.I)]
+        r += [_nu(m) for m in re.findall(r"titre original\s*+(?::\s*+)?([^,;)(\n]{3,80})", p.get("extract") or "", re.I)]
     vus = {norm(titre)}
     r = [t for t in r if "«" not in t and not re.match(r"(?:se|est|signifie|qui|traduit)\b", t, re.I)]  # « titre original : se traduit par… » est une phrase, pas un titre
     return [t for t in r if norm(t) and norm(t) not in vus and not vus.add(norm(t))][:3]
