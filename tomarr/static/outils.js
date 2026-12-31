@@ -90,6 +90,7 @@ export function tirages(l, lettre = "T") {  /* [1,2,3,7] donne « T1 à T3, T7 �
   return t.slice(0, 4).join(", ") + (t.length > 4 ? "…" : "");
 }
 const TRACES = {
+  deux: "M4 5.5h6.5v13H4zM13.5 5.5H20v13h-6.5z",
   liseuse: "M7.5 3.5h9A1.5 1.5 0 0118 5v14a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 016 19V5a1.5 1.5 0 011.5-1.5zM9 8h6M9 11h6M9 14h3.5",
 
   lecture: "M8 5.5v13l10.5-6.5z", pauser: "M8.5 5.5v13M15.5 5.5v13", recule: "M11 6L5 12l6 6M19 6l-6 6 6 6", avance: "M13 6l6 6-6 6M5 6l6 6-6 6",
@@ -343,7 +344,9 @@ export function isbnDe(q) {
 export const cherchePour = () => PARTIES[S.ecran?.vue] === "decouvrir" ? "recherche" : "chez";
 let coquille = null, compteur = 0;
 const ecrans = new Map();  // les pages quittées : revenir en arrière les retrouve telles quelles
-const GARDEES = ["accueil", "recherche", "chez", "categorie", "auteur", "collection", "serie", "calendrier", "liste", "communaute"];
+const GARDEES = ["accueil", "recherche", "chez", "categorie", "auteur", "collection", "serie", "calendrier", "liste", "communaute", "demandes"];  // une fiche et un livre aussi, une fois complets : `pret`
+/* une porte du menu rend sa page comme on l'a laissée ; la toucher encore remonte en haut, puis la renouvelle. `dedans` : une page plus loin, derrière la même porte */
+const PORTES = { accueil: "accueil", decouvrir: "categorie", collection: "collection", liste: "liste", calendrier: "calendrier", demandes: "demandes", communaute: "communaute" }, laissee = vue => [...ecrans.values()].findLast(x => x.vue === vue && !x.dedans);
 export const versGenre = id => id === "tout" || id === "accueil" ? { vue: "accueil" } : { vue: "categorie", genre: id };
 /* un interrupteur qui cache ce que tu possèdes en entier, là où l'on flâne */
 export function cacher() {
@@ -388,7 +391,7 @@ export function monter() {
 }
 export const refaireMenu = () => { if (!coquille) return; coquille.remplir(); situer(S.ecran.vue); };
 export const demonter = () => { coquille = null; ecrans.clear(); };
-export const oublierEcrans = () => ecrans.clear();
+export const oublierEcrans = vue => { for (const [cle, x] of ecrans) if (!vue || x.vue === vue) ecrans.delete(cle); };
 export function situer(vue) {
   const { nav, champ, effacer } = coquille, ici = PARTIES[vue] || "";
   for (const b of nav.querySelectorAll("button")) b.dataset.vue === ici || b.dataset.plus?.split(" ").includes(ici) ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
@@ -403,12 +406,25 @@ export function cadre(vue, ...contenu) {
   coquille.main.replaceChildren(S.ecran.noeud); situer(vue); poserTete();
   return S.jeton;
 }
-function memoriser() {
-  if (S.cle && S.ecran && GARDEES.includes(S.ecran.vue) && !document.querySelector(".liseuse")) {
-    ecrans.delete(S.cle); ecrans.set(S.cle, { ...S.ecran, y: scrollY, couleur: S.couleur, teint: S.teint, quand: Date.now(), q: coquille?.champ.value });
-    if (ecrans.size > 8) ecrans.delete(ecrans.keys().next().value);
+/* sortie de la page, une rangée revient à son début : on note celles qui ont bougé, pour les remettre où elles étaient */
+document.addEventListener("scroll", e => { const t = e.target; if (t.nodeType === 1 && S.ecran?.noeud.contains(t)) (S.ecran.rangs ||= new Set()).add(t); }, { capture: true, passive: true });
+function memoriser(etat) {
+  if (S.cle && S.ecran && (GARDEES.includes(S.ecran.vue) || S.ecran.pret) && !document.querySelector(".liseuse")) {
+    const places = [...S.ecran.rangs || []].filter(t => t.isConnected).map(t => [t, t.scrollLeft, t.scrollTop]);
+    ecrans.delete(S.cle); ecrans.set(S.cle, Object.assign(S.ecran, { cle: S.cle, etat: etat || S.ecran.etat, places, y: scrollY, couleur: S.couleur, teint: S.teint, quand: Date.now(), texte: coquille?.champ.value }));
+    if (ecrans.size > 14) { const portes = Object.values(PORTES).map(laissee); ecrans.delete([...ecrans].find(([, x]) => !portes.includes(x))?.[0]); }
   }
 }
+/* une page qui n'est plus gardée se refait : elle redescend où on l'avait laissée dès qu'elle est assez longue, sauf si on l'a touchée avant */
+function redescendre(y) {
+  const cle = S.cle, touches = ["wheel", "touchstart", "pointerdown", "keydown"], stop = () => { veille.disconnect(); clearTimeout(fin); touches.forEach(t => removeEventListener(t, stop)); };
+  const voir = () => { if (S.cle !== cle) return stop(); if (document.documentElement.scrollHeight - innerHeight >= y - 4) { scrollTo(0, y); stop(); } }, veille = new ResizeObserver(voir), fin = setTimeout(stop, 8000);
+  touches.forEach(t => addEventListener(t, stop, { passive: true })); veille.observe(racine);
+}
+const noterY = () => { if (S.cle && history.state?.cle === S.cle) history.replaceState({ ...history.state, y: Math.round(scrollY) }, ""); };
+/* rechargée, ou retrouvée après un autre site : la même place aussi */
+addEventListener("pagehide", () => { try { sessionStorage.setItem("tomarr-place", `${S.cle} ${Math.round(scrollY)}`); } catch { /* navigation privée */ } });
+const placeDe = e => { let l = []; try { l = (sessionStorage.getItem("tomarr-place") || "").split(" "); sessionStorage.removeItem("tomarr-place"); } catch { /* navigation privée */ } return e.vue === "lire" ? 0 : l[0] === e.cle ? +l[1] : e.y || 0; };
 /* une page remplace l'autre d'un coup : deux pages en transparence l'une sur l'autre se lisent mal. Seule la couverture que l'on ouvre glisse jusqu'à sa fiche, et en revient */
 const choisie = n => n?.querySelector("[style*=view-transition-name]"), glisse = (e, garde) => document.startViewTransition && !doux.matches && document.visibilityState === "visible" && (garde ? S.ecran?.vue === "fiche" && choisie(garde.noeud) : e.vue === "fiche" && choisie(S.ecran?.noeud));
 function adresse(e) {
@@ -417,16 +433,16 @@ function adresse(e) {
     : e.vue === "serie" ? `#/serie/${e.dessin}/${x(e.nom)}` : ["livre", "lire"].includes(e.vue) ? `#/${e.vue}/${e.id}` : e.vue === "collection" ? "#/bibliotheque" : e.vue === "liste" ? "#/ma-liste" + (e.sorte === "aime" ? "/aime" : "") : e.vue === "reglages" && e.partie ? "#/reglages/" + e.partie : e.vue === "communaute" && e.qui ? "#/communaute/" + e.qui : "#/" + e.vue;
 }
 export function aller(e, remplacer) {
-  const url = adresse(e);
-  memoriser();
-  // l'accueil et la bibliothèque quittés il y a peu reviennent tels quels, même par un lien
-  const ancien = ["accueil", "collection"].includes(e.vue) && S.ecran?.vue !== e.vue && [...ecrans].reverse().find(([, x]) => x.vue === e.vue && x.quand > Date.now() - 9e5);
-  e = { ...e, cle: ancien ? ancien[0] : `${Date.now()}-${++compteur}` };
-  history[remplacer ? "replaceState" : "pushState"](e, "", url);
+  const porte = Object.keys(e).length === 1 && PORTES[e.vue], ici = porte && S.ecran?.vue === porte && !S.ecran.dedans;
+  if (ici && scrollY > 60 && !document.querySelector(".liseuse")) return scrollTo({ top: 0, behavior: doux.matches ? "auto" : "smooth" });
+  noterY(); memoriser(history.state?.cle === S.cle ? history.state : null);
+  let ancien = porte && !ici ? laissee(porte) : null; if (ancien?.quand < Date.now() - 9e5) ancien = null;  // au-delà d'un quart d'heure, une page neuve
+  e = ancien ? { ...ancien.etat || e, cle: ancien.cle } : { ...e, cle: `${Date.now()}-${++compteur}` };
+  history[remplacer ? "replaceState" : "pushState"](e, "", adresse(e));
   if (S.perime) return location.reload();
-  afficher(e, !!ancien, !!ancien);
+  afficher(e, !!ancien);
 }
-export function afficher(e, retour, haut) {
+export function afficher(e, retour) {
   e ||= {};
   if (!e.cle) { e = { vue: "accueil", ...e, cle: `${Date.now()}-${++compteur}` }; history.replaceState(e, ""); }  // la toute première page se retrouve aussi
   const garde = retour && ecrans.get(e.cle);
@@ -436,23 +452,23 @@ export function afficher(e, retour, haut) {
     if (garde) {
       S.ecran = garde; S.jeton = garde.jeton; S.genre = garde.genre;
       monter().main.replaceChildren(garde.noeud); situer(garde.vue);
-      if (["recherche", "chez"].includes(garde.vue)) { coquille.champ.value = garde.q || e.q; coquille.effacer.hidden = false; }
+      if (["recherche", "chez"].includes(garde.vue)) { coquille.champ.value = garde.texte || garde.q || e.q; coquille.effacer.hidden = false; }
       couleur(garde.couleur); if (garde.teint) teindre(garde.teint);
-      window.scrollTo(0, haut ? 0 : garde.y); poserTete(); S.ecran.revenir?.(); return;
+      for (const [t, left, top] of garde.places) t.scrollTo({ left, top, behavior: "instant" });
+      window.scrollTo(0, garde.y); poserTete(); S.ecran.revenir?.(); return;
     }
     window.scrollTo(0, 0);
     if (S.hors) e = S.sansReseau(e);
-    (S.vues[e.vue] || S.vues.accueil)(e);
+    const y = placeDe(e); (S.vues[e.vue] || S.vues.accueil)(e); if (y > 0) redescendre(y);
   };
-  glisse(e, garde) ? document.startViewTransition(changer) : changer();
+  if (!glisse(e, garde)) return changer(); const t = document.startViewTransition(changer); t.ready.catch(() => {}); t.finished.catch(() => {});  // un navigateur qui renonce à l'effet change quand même de page
 }
 /* ce que l'on regarde reste sous les yeux : quand une rubrique apparaît, disparaît ou grandit au-dessus, la page suit d'autant. On tient d'abord ce que le doigt vient de toucher */
-let doigt = [];
-addEventListener("pointerdown", e => { if (S.ecran?.noeud.contains(e.target)) doigt = [".livre,.conseil,li", "section"].map(s => e.target.closest(s)).filter(Boolean); }, { capture: true, passive: true });
+addEventListener("pointerdown", e => { if (S.ecran?.noeud.contains(e.target)) S.ecran.doigt = [".livre,.conseil,li", "section"].map(s => e.target.closest(s)).filter(Boolean); }, { capture: true, passive: true });
 export function fixe(f) {
   const la = S.ecran?.noeud; if (!la?.isConnected) return f();
   const vu = e => { const r = e.getBoundingClientRect(); return r.height > 0 && r.bottom > 80 && r.top < innerHeight - 40; };
-  const reperes = doigt.filter(e => la.contains(e) && vu(e)); if (scrollY > 80) reperes.push(...[...la.querySelectorAll(".page>*,section")].filter(vu).sort((a, b) => Math.abs(a.getBoundingClientRect().top - 80) - Math.abs(b.getBoundingClientRect().top - 80)).slice(0, 4));
+  const reperes = (S.ecran.doigt || []).filter(e => la.contains(e) && vu(e)); if (scrollY > 80) reperes.push(...[...la.querySelectorAll(".page>*,section")].filter(vu).sort((a, b) => Math.abs(a.getBoundingClientRect().top - 80) - Math.abs(b.getBoundingClientRect().top - 80)).slice(0, 4));
   const avant = reperes.map(e => e.getBoundingClientRect().top), r = f(), k = reperes.findIndex(e => e.isConnected && e.offsetHeight);
   if (k >= 0) { const d = reperes[k].getBoundingClientRect().top - avant[k]; if (Math.abs(d) >= 1) scrollBy({ top: d, behavior: "instant" }); }
   return r;
