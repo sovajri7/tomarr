@@ -57,7 +57,7 @@ DROITS = {
     # tenir la maison
     **dict.fromkeys(("GET /api/demandes", "PATCH /api/demandes/{i}", "DELETE /api/demandes/{i}", "POST /api/demandes/{i}/refuser", "POST /api/demandes/{i}/a-part", "POST /api/demandes/refuser", "POST /api/demandes/retirer", "POST /api/demandes/{i}/chercher", "POST /api/complet",
                      "POST /api/souhaits/{i}/repondre", "POST /api/auteurs", "DELETE /api/auteurs/{i}", "GET /api/telechargements", "POST /api/telechargements/vider", "POST /api/telechargements/{i}/reessayer",
-                     "DELETE /api/telechargements/{i}", "POST /api/depots/trancher", "GET /api/comparer/depot", "GET /api/comparer/page", "GET /api/comparer/couverture", "GET /api/comparer/demande/{i}", "GET /api/comparer/livre/{i}", "POST /api/versions", "GET /api/versions/{vid}/contenu", "POST /api/telecharger", "POST /api/lien", "POST /api/lien/prendre",
+                     "DELETE /api/telechargements/{i}", "POST /api/depots/trancher", "GET /api/comparer/depot", "GET /api/comparer/page", "GET /api/comparer/couverture", "GET /api/comparer/demande/{i}", "GET /api/comparer/livre/{i}", "POST /api/versions", "POST /api/fouiller", "GET /api/versions/{vid}/contenu", "POST /api/telecharger", "POST /api/lien", "POST /api/lien/prendre",
                      "POST /api/apports", "PUT /api/apports/{i}/{k}", "DELETE /api/apports/{i}", "POST /api/apports/{i}/lire", "POST /api/apports/{i}/ranger", "DELETE /api/veilles/{i}", "PATCH /api/livre/{i}"), MODERER),
 }
 
