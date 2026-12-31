@@ -1,3 +1,4 @@
+import { LOC } from "./langue.js";
 import { S, NOMS, LANGUES, h, api, fil, annoncer, majuscule, taille, num, duree, image, couleur, teindre, teinteDe, jours, pluriel, cadre, aller, retour, fenetre, icone, logo, visage, partout, lire, modere, moi, fixe } from "./outils.js";
 import { tetes } from "./demandes.js";
 import { demander, famille } from "./demander.js";
@@ -9,6 +10,7 @@ import { auteur, alentours, autourDe, montrerTout } from "./autour.js";
 import { prendreLien } from "./lien.js";
 import { deposer } from "./deposer.js";
 import { geste, plus as boutonPlus } from "./menu.js";
+import { classer } from "./liste.js";
 
 /* pour ceux qui s'occupent des demandes */
 const demandePar = l => moi().seul ? "" : h("p", { class: "lu-ici" }, tetes(l), h("span", {}, "Demandé par ", l.flatMap((n, k) => [k && (k === l.length - 1 ? " et " : ", "), h("b", { translate: "no" }, n)].filter(Boolean))));
@@ -16,7 +18,7 @@ const demandePar = l => moi().seul ? "" : h("p", { class: "lu-ici" }, tetes(l), 
 /* ---------- fiche ---------- */
 async function vueFiche(e) {
   if (!e.oeuvre) return S.vues.accueil({});
-  let o = e.oeuvre, ailleurs = [], tomes = [], numero = e.numero ?? null, suivis = {}, tousVus = false, vueDe = -1, commences = [], lue = false, choisie = false, suite = null;
+  let o = e.oeuvre, ailleurs = [], tomes = [], numero = e.numero ?? null, suivis = {}, tousVus = false, vueDe = -1, commences = [], lue = false, choisie = false, suite = null, signatures = false;
   const face = h("div", { class: "face" }), tete = h("div"), actions = h("div", { class: "agir" }), blocTomes = h("section", { class: "bloc", hidden: true }), blocVersions = h("section", { class: "bloc" }), autour = h("div", { class: "autour" });
   const recit = h("div", { class: "recit" });
   const j = cadre("fiche", h("div", { class: "page" }, retour(), h("article", { class: "fiche" }, h("div", { class: "cote" }, face), h("div", { class: "propos" }, tete, actions, recit, blocTomes, blocVersions)), autour)); couleur(o.genre);
@@ -26,13 +28,14 @@ async function vueFiche(e) {
     const src = t?.image || o.image, toutes = [t?.image, t?.secours, o.image];
     if (face.src !== src || !face.firstChild) { face.src = src; face.replaceChildren(image(toutes, t ? `${o.serie} ${num(numero)}` : o.titre, true, "grande", o.auteurs[0])); }
     face.querySelector(".obi")?.remove(); const b = t ? (t.possede ? bande({ complet: true, possede: 1 }) : t.depose ? bande({ complet: true, depose: 1 }) : t.demande ? bande({ demande: {} }) : null) : bande(o); if (b) face.append(b);
-    const faits = [NOMS[o.genre], o.etat, o.est_serie && o.demande?.suivre && "suivie", t?.annee || o.annee, (t?.pages || o.pages) && pluriel(t?.pages || o.pages, "page"), duree(o.duree), o.lecteurs?.length && "lu par " + o.lecteurs.slice(0, 2).join(" et "), o.note && o.avis > 4 && `noté ${num(o.note)} sur 5 par ${o.avis.toLocaleString("fr-FR")} auditeurs`].filter(Boolean), infos = [["Éditeur", t?.editeur || o.editeur], ["ISBN", t ? t.isbn13 : o.isbn13]].filter(x => x[1]), ouvert = recit.querySelector("details")?.open;
-    const texte = t?.resume || o.resume || "";
+    const faits = [NOMS[o.genre], o.etat, o.est_serie && o.demande?.suivre && "suivie", t?.annee || o.annee, (t?.pages || o.pages) && pluriel(t?.pages || o.pages, "page"), duree(o.duree), o.lecteurs?.length && "lu par " + o.lecteurs.slice(0, 2).join(" et "), o.note && o.avis > 4 && `noté ${num(o.note)} sur 5 par ${o.avis.toLocaleString(LOC)} auditeurs`].filter(Boolean), infos = [["Éditeur", t?.editeur || o.editeur], ["ISBN", t ? t.isbn13 : o.isbn13]].filter(x => x[1]), ouvert = recit.querySelector("details")?.open;
+    const texte = t?.resume || o.resume || "", tous = signatures || o.auteurs.length < 7;
     const long = !!recit.querySelector(".resume:not(.court)"), resume = h("p", { class: "resume" + (long ? "" : " court") }, texte);
     const plus = h("button", { type: "button", class: "lien", hidden: !long, onclick: () => { resume.classList.toggle("court"); plus.textContent = resume.classList.contains("court") ? "Lire la suite" : "Réduire"; } }, long ? "Réduire" : "Lire la suite");
     const seul = !o.est_serie && o.serie && o.numero != null && o.genre !== "audio";  // un tome porte le nom de sa série, comme quand on y arrive par elle
     const sur = seul ? `Tome ${num(o.numero)}${/tome \d+$/i.test(o.titre) || o.titre === o.serie ? "" : " : " + o.titre}` : !o.est_serie && o.serie ? `${o.serie}${o.numero != null ? ", tome " + num(o.numero) : ""}` : t ? `Tome ${num(numero)}${t.titre ? " : " + t.titre : ""}` : null;
-    tete.replaceChildren(h("h1", { translate: "no" }, seul ? o.serie : o.titre), h("p", { class: "auteurs" }, sur, sur && o.auteurs.length ? ", par " : null, o.auteurs.map((a, i) => [i ? (o.libre || i > 3 ? ", " : " ") : null, auteur(a, { genre: o.genre, ref: o.refs?.[a], photo: i < 3 && !o.libre }, i < 3 && !o.libre && modere() && cloche(a))])),
+    tete.replaceChildren(h("h1", { translate: "no" }, seul ? o.serie : o.titre), h("p", { class: "auteurs" }, sur, sur && o.auteurs.length ? ", par " : null, (tous ? o.auteurs : o.auteurs.slice(0, 5)).map((a, i, l) => [i > 0 && " ", auteur(a, { genre: o.genre, ref: o.refs?.[a], photo: i < 3 && !o.libre }, i < 3 && !o.libre && modere() && cloche(a), (o.libre || i > 2) && i < l.length - 1 && ",")]),
+      !tous && [" ", h("button", { type: "button", class: "lien", onclick: () => { signatures = true; peindreTete(); } }, `et ${o.auteurs.length - 5} autres`)]),
       h("p", { class: "faits" }, etiquetteLangue(o.langue), faits.join(", ")), o.demande?.qui?.length ? demandePar(o.demande.qui) : "");
     recit.replaceChildren(...(texte ? [resume, plus] : []), ...(infos.length ? [h("details", { class: "pli", open: !!ouvert }, h("summary", {}, "Détails"), h("dl", { class: "infos" }, infos.map(([a, b]) => [h("dt", {}, a), h("dd", {}, b)])))] : []));
     requestAnimationFrame(() => { plus.hidden = !long && resume.scrollHeight <= resume.clientHeight + 4; });
@@ -74,6 +77,7 @@ async function vueFiche(e) {
       boutonPlus(serie ? o.serie || o.titre : o.titre, () => [
         ou && { signe: "collection", nom: "Voir dans la bibliothèque", f: async () => { const x = (await lireBiblio()).par.get(ou); x?.s ? aller({ vue: "serie", dessin: x.s.dessin, nom: x.s.cle }) : aller({ vue: "livre", id: ou }); } },
         ...(chez.length ? [] : sites),
+        { signe: "listes", nom: "Ajouter à une liste", f: () => classer({ o }, serie ? o.serie || o.titre : o.titre) },
         modere() && acquis(o, tomes, numero) && { signe: "loupe", nom: "Chercher une autre version", detail: "Une meilleure image, une autre langue", f: () => { versions(blocVersions, () => ({ o, tomes, numero }), j, "", false, true); blocVersions.scrollIntoView({ behavior: "smooth", block: "start" }); } },
         !modere() ? null : o.complet ? { signe: "croix", nom: serie ? "Il m'en manque" : "Je ne l'ai pas", f: dire(o.choisi === true ? null : false) } : { signe: "coche", nom: serie ? "J'ai déjà tout" : "Je l'ai déjà", detail: "Tomarr ne le cherchera plus", f: dire(true) },
         !(o.possede || o.complet || demande) && { signe: "masquer", nom: "Ne plus me proposer", f: async () => { await pasPourMoi(o); await relire(); } }])].filter(Boolean));
