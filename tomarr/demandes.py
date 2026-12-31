@@ -71,7 +71,7 @@ def en_serie(o):
 
 def _ligne(l):
     d = dict(l)
-    for k in ("oeuvre", "tomes", "voulus", "vus", "propose", "vus_mieux", "refus"):
+    for k in ("oeuvre", "tomes", "voulus", "vus", "propose", "vus_mieux", "refus", "par"):
         d[k] = json.loads(d[k])
     return d
 
@@ -181,13 +181,19 @@ def a_prendre(o, a, nums, montres=()):
 
 
 # ---------- création ----------
-def creer(o, choix="tout", numeros=(), suivre=False, priorite=None):
-    """Ajoute à la demande de la même série s'il y en a une. Deux ajouts rapprochés passent l'un après l'autre : jamais de doublon."""
+def auteurs_de(i):
+    """Les comptes qui ont fait cette demande."""
+    l = base.sql("SELECT par FROM demandes WHERE id=?", i)
+    return json.loads(l[0]["par"]) if l else []
+
+
+def creer(o, choix="tout", numeros=(), suivre=False, priorite=None, par=()):
+    """Ajoute à la demande de la même série s'il y en a une. Deux ajouts rapprochés passent l'un après l'autre : jamais de doublon. `par` : les comptes qui la font."""
     with base.ensemble():
-        return _creer(o, choix, numeros, suivre, priorite)
+        return _creer(o, choix, numeros, suivre, priorite, list(par))
 
 
-def _creer(o, choix, numeros, suivre, priorite):
+def _creer(o, choix, numeros, suivre, priorite, par):
     o, seul = en_serie(o)
     if seul and choix != "tout":
         numeros = numeros or seul
@@ -196,7 +202,7 @@ def _creer(o, choix, numeros, suivre, priorite):
     c = cles(o)
     d = next((d for d in toutes() if c & cles(d["oeuvre"]) and not homonymes(o, d["oeuvre"])), None)
     if d:
-        k = {"suivre": bool(suivre or d["suivre"]), "vus": [], "essais": 0, "prochain": 0, "message": "", **({"priorite": priorite} if priorite is not None else {})}
+        k = {"suivre": bool(suivre or d["suivre"]), "vus": [], "essais": 0, "prochain": 0, "message": "", "par": reunir(d["par"], par), **({"priorite": priorite} if priorite is not None else {})}
         if d["pret"]:
             nums = [t["numero"] for t in d["tomes"]]
             a = acquis(d["oeuvre"])
@@ -213,10 +219,15 @@ def _creer(o, choix, numeros, suivre, priorite):
         i = d["id"]
     else:
         t = time.time()
-        i = base.executer("INSERT INTO demandes(cree,maj,oeuvre,choix,voulus,suivre,prochain,priorite,mieux) VALUES(?,?,?,?,?,?,0,?,?)", t, t, json.dumps(o, ensure_ascii=False),
-                          choix, json.dumps(sorted(set(numeros)) if o["est_serie"] and o["genre"] != "audio" else [None]), int(suivre), NORMALE if priorite is None else priorite, t + attente("mieux"))
+        i = base.executer("INSERT INTO demandes(cree,maj,oeuvre,choix,voulus,suivre,prochain,priorite,mieux,par) VALUES(?,?,?,?,?,?,0,?,?,?)", t, t, json.dumps(o, ensure_ascii=False),
+                          choix, json.dumps(sorted(set(numeros)) if o["est_serie"] and o["genre"] != "audio" else [None]), int(suivre), NORMALE if priorite is None else priorite, t + attente("mieux"), json.dumps(par))
     _reveil.set()
     return i
+
+
+def reunir(a, b):
+    """Ceux qui la demandaient déjà, puis les nouveaux, chacun une fois."""
+    return list(dict.fromkeys([*a, *b]))
 
 
 def _alleger(d):
@@ -244,7 +255,7 @@ def reconcilier():
         # Un manga en EPUB a pu passer pour un roman : sa vraie demande suffit.
         if o["est_serie"] and o["genre"] == "livre" and not avoir.eus(o, "livre") and (v := par.get(("dessin", cle_serie(o["serie"] or o["titre"])))) \
                 and {m for a in o["auteurs"] for m in mots(a)} & {m for a in v["oeuvre"]["auteurs"] for m in mots(a)}:
-            maj(v["id"], voulus=sorted({*v["voulus"], *d["voulus"]}), prochain=0)
+            maj(v["id"], voulus=sorted({*v["voulus"], *d["voulus"]}), prochain=0, par=reunir(v["par"], d["par"]))
             base.executer("UPDATE telechargements SET demande=? WHERE demande=?", v["id"], d["id"])
             base.executer("DELETE FROM demandes WHERE id=?", d["id"])
     for d in toutes():
@@ -387,13 +398,13 @@ def refuser_version(i, s):
             toucher(i)
 
 
-def reprendre(o, n, i, s):
-    """Un livre rangé à tort : sa version est refusée, et le vrai est cherché de nouveau. Rend faux quand ce tome n'existe pas encore : il n'y a rien à chercher."""
+def reprendre(o, n, i, s, par=()):
+    """Un livre rangé à tort : sa version est refusée, et le vrai est cherché de nouveau. `par` : qui le dit, quand plus aucune demande n'existait. Rend faux quand ce tome n'existe pas encore : il n'y a rien à chercher."""
     n = int(n) if n is not None and n == int(n) else n
     with base.ensemble():
         d = lire(i) if i else None
         if not d:
-            i = creer(o, "liste" if o["est_serie"] and n is not None else "tout", [n] if o["est_serie"] and n is not None else ())
+            i = creer(o, "liste" if o["est_serie"] and n is not None else "tout", [n] if o["est_serie"] and n is not None else (), par=par)
             d = lire(i)
         seul = not d["oeuvre"]["est_serie"] or d["oeuvre"]["genre"] == "audio"
         connus = [t["numero"] for t in d["tomes"] if t["numero"] is not None]
@@ -413,12 +424,12 @@ def reprendre(o, n, i, s):
     return existe
 
 
-def assainir(o, n, i, s):
+def assainir(o, n, i, s, par=()):
     """Ce livre est le bon, mais son fichier est abîmé : on en cherche un sain, qui prendra sa place une fois rangé."""
     n = int(n) if n is not None and n == int(n) else n
     with base.ensemble():
         if not (i and lire(i)):
-            i = creer(o, "liste")
+            i = creer(o, "liste", par=par)
         d = lire(i)
         maj(i, mieux=0, propose=[{"ok": True, "mieux": True}], refus=list(dict.fromkeys([*(r for r in d["refus"] if r != f"mieux|{n}"), *([s] if s else [])]))[-600:])
         toucher(i)
@@ -1036,15 +1047,16 @@ def echec(i, attendus=()):
 
 # ---------- auteurs ----------
 def auteurs():
-    return [{**dict(l), "nouveautes": json.loads(l["nouveautes"]), "connus": None} for l in base.sql("SELECT * FROM auteurs ORDER BY nom")]
+    return [{**dict(l), "nouveautes": json.loads(l["nouveautes"]), "connus": None, "par": json.loads(l["par"])} for l in base.sql("SELECT * FROM auteurs ORDER BY nom")]
 
 
-def suivre_auteur(nom, fam, ref=None):
+def suivre_auteur(nom, fam, ref=None, par=()):
     c = " ".join(sorted(mots(nom, True)))
-    for l in base.sql("SELECT id, nom, famille FROM auteurs"):
+    for l in base.sql("SELECT id, nom, famille, par FROM auteurs"):
         if " ".join(sorted(mots(l["nom"], True))) == c and l["famille"] == fam:
+            base.executer("UPDATE auteurs SET par=? WHERE id=?", json.dumps(reunir(json.loads(l["par"]), par)), l["id"])
             return l["id"]
-    i = base.executer("INSERT INTO auteurs(cree,nom,famille,ref) VALUES(?,?,?,?)", time.time(), nom.strip()[:120], fam, str(ref) if ref else None)
+    i = base.executer("INSERT INTO auteurs(cree,nom,famille,ref,par) VALUES(?,?,?,?,?)", time.time(), nom.strip()[:120], fam, str(ref) if ref else None, json.dumps(list(par)))
     _reveil.set()
     return i
 
@@ -1064,7 +1076,7 @@ async def traiter_auteur(a):
             recent = (o["date"] or "") >= seuil if o["date"] else (o["annee"] or 0) >= int(seuil[:4])
             if _cle_auteur(o) in connus or not recent:
                 continue  # une réédition d'un vieux livre n'est pas une nouveauté
-            creer(o, "tout" if o["est_serie"] else "liste", suivre=o["est_serie"])
+            creer(o, "tout" if o["est_serie"] else "liste", suivre=o["est_serie"], par=json.loads(a["par"]))
             news.insert(0, {"titre": o["titre"], "image": o["image"], "date": o["date"], "quand": time.time()})
     base.executer("UPDATE auteurs SET ref=?, connus=?, pret=1, prochain=?, nouveautes=?, message=? WHERE id=?", str(ref) if ref else a["ref"],
                   json.dumps(sorted(connus | {_cle_auteur(o) for o in l}), ensure_ascii=False), time.time() + attente("auteur"), json.dumps(news[:12], ensure_ascii=False),
