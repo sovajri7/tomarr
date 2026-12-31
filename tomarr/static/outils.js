@@ -73,6 +73,8 @@ export function annoncer(t, ko, geste) {  /* geste : [nom, fonction], le temps d
   setTimeout(() => d.remove(), ko || geste ? 7000 : 3500);
 }
 export const minuscule = t => t ? t[0].toLowerCase() + t.slice(1) : t;
+/* « Parce que tu aimes Dune » : sur une carte étroite, c'est Dune qu'il faut pouvoir lire */
+export const pourquoi = r => typeof r === "string" ? r.replace(/^Parce que t(?=u .)/, "T") : r;
 export const majuscule = t => t && !t.startsWith("qBit") ? t[0].toUpperCase() + t.slice(1) : t;
 export const taille = o => !o ? "taille inconnue" : o > 1e9 ? (o / 1e9).toFixed(1).replace(".", ",") + " Go" : Math.max(1, Math.round(o / 1e6)) + " Mo";
 export const num = n => String(n).replace(".", ",");
@@ -96,7 +98,7 @@ const TRACES = {
   lecture: "M8 5.5v13l10.5-6.5z", pauser: "M8.5 5.5v13M15.5 5.5v13", recule: "M11 6L5 12l6 6M19 6l-6 6 6 6", avance: "M13 6l6 6-6 6M5 6l6 6-6 6",
   ecouter: "M4.5 15a7.5 7.5 0 0115 0M4.5 15v3.5h3V14h-3zM19.5 15v3.5h-3V14h3z", texte: "M4 18L8.5 6h1L14 18M5.8 14h6.4M15 18l2.8-7h.9L21.5 18M16.1 15.5h4.4",
   pleinecran: "M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15", partager: "M12 15V4M8 7.5L12 4l4 3.5M6 11v8.5h12V11", personne: "M12 11.5a3.8 3.8 0 100-7.6 3.8 3.8 0 000 7.6zM4.5 20a7.5 7.5 0 0115 0", personnes: "M9 11.5a3.3 3.3 0 100-6.6 3.3 3.3 0 000 6.6zM2.8 19a6.3 6.3 0 0112.4 0M15.5 5.2a3.3 3.3 0 010 6.1M17.5 13.6a6.3 6.3 0 013.7 5.4",
-  etagere: "M4 19.5h16M6 19.5v-13h3.5v13M9.5 8.5H13v11M14.2 9.3l3.2-.9 2.9 10.7", signet: "M7 4h10v16l-5-4-5 4z", corriger: "M5 19l1-4L16.5 4.5l3 3L9 18z", telecharger: "M12 4v11M7.5 11L12 15.5 16.5 11M5 19.5h14", corbeille: "M5 7h14M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10.5 11v5M13.5 11v5",
+  etagere: "M4 19.5h16M6 19.5v-13h3.5v13M9.5 8.5H13v11M14.2 9.3l3.2-.9 2.9 10.7", signet: "M7 4h10v16l-5-4-5 4z", listes: "M4.5 6.5h.01M9 6.5h10.5M4.5 12h.01M9 12h10.5M4.5 17.5h.01M9 17.5h10.5", cadenas: "M6.5 11h11v8.5h-11zM9 11V8.2a3 3 0 016 0V11M12 14.5v1.6", corriger: "M5 19l1-4L16.5 4.5l3 3L9 18z", telecharger: "M12 4v11M7.5 11L12 15.5 16.5 11M5 19.5h14", corbeille: "M5 7h14M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10.5 11v5M13.5 11v5",
   sommaire: "M8.5 6H20M8.5 12H20M8.5 18H20M4 6v.01M4 12v.01M4 18v.01", minuteur: "M12 20.5a7.5 7.5 0 100-15 7.5 7.5 0 000 15zM12 9v4l2.5 1.5M9.5 2.5h5", ajuster: "M4 7h9M17 7h3M4 17h3M11 17h9M15 9.5v-5M9 19.5v-5", sortir: "M14 5H5v14h9M10 12h10M17 8.5L20.5 12 17 15.5",
   calendrier: "M4.5 6h15v13.5h-15zM4.5 10.5h15M8.5 3.5V8M15.5 3.5V8M8.5 14.5h3",
   amphore: "M9 4h6M10 4v3c-3 1.5-4.5 4-4.5 6.5C5.5 17 8 20 12 20s6.5-3 6.5-6.5C18.5 11 17 8.5 14 7V4M6.2 11h11.6",
@@ -142,7 +144,7 @@ const TRACES = {
   glisser: "M9 6v.01M9 12v.01M9 18v.01M15 6v.01M15 12v.01M15 18v.01",
   points: "M6 12a1 1 0 11-2 0 1 1 0 012 0zM13 12a1 1 0 11-2 0 1 1 0 012 0zM20 12a1 1 0 11-2 0 1 1 0 012 0z", plus: "M12 5v14M5 12h14", copier: "M9 9h10.5v10.5H9zM15 9V4.5H4.5V15H9", coche: "M5 12.5l4.5 4.5L19 7.5", cloche: "M6 16.5V11a6 6 0 0112 0v5.5l1.5 2h-15zM10 21h4", loupe: "M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L21 21",
   gauche: "M14.5 5.5L8 12l6.5 6.5", droite: "M9.5 5.5L16 12l-6.5 6.5", croix: "M6 6l12 12M18 6L6 18", recharger: "M19 12a7 7 0 1 1-2.05-4.95L19 9.1M19 4.6v4.5h-4.5",
-  collection: "M4 5.5h4v14H4zM10 4.5h4v15h-4zM16.2 6.4l3.6-.9 3 13.2-3.6.9z", demandes: "M6.5 4h11v16.5L12 16l-5.5 4.5zM12 7v5M9.5 9.5h5", telechargements: "M12 4v11M7 10.5l5 5 5-5M5 20h14",
+  collection: "M4 5.5h4v14H4zM10 4.5h4v15h-4zM16.2 6.4l3.6-.9 3 13.2-3.6.9z", demandes: "M3.5 19.5h17M5 16.2a7 7 0 0114 0zM12 9.2V6.1M9.5 5.8h5", telechargements: "M12 4v11M7 10.5l5 5 5-5M5 20h14",
   livre: "M12 6.5C10 5 7 4.5 4 5v13.5c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5zM12 6.5V20", bd: "M4 4.5h16v15H4zM4 12h16M11 4.5V12M14.5 12v7.5", manga: "M6 4h12v16H6zM15 4v16M8.5 8h3.5M8.5 11.5h3.5",
   webtoon: "M8 3h8a1.5 1.5 0 011.5 1.5v15A1.5 1.5 0 0116 21H8a1.5 1.5 0 01-1.5-1.5v-15A1.5 1.5 0 018 3zM12 7.5V15M9.5 12.5L12 15l2.5-2.5", audio: "M4.5 15v-3a7.5 7.5 0 0115 0v3M4.5 14h3v6H6a1.5 1.5 0 01-1.5-1.5zM19.5 14h-3v6H18a1.5 1.5 0 001.5-1.5z",
   plume: "M5 19.5C5 10.5 10 5 19.5 4.5c0 9.5-5 14.5-14.5 15zM5 19.5l8-8", colonne: "M4 9l8-5 8 5zM6.5 11.5v5.5M12 11.5v5.5M17.5 11.5v5.5M4 20h16",
@@ -178,74 +180,76 @@ export function fenetre(titre, attrs = {}) {
 }
 
 /* ---------- images ---------- */
-/* chaque catalogue sait servir ses couvertures en plusieurs tailles : une étagère n'a pas besoin de l'affiche */
-/* timbre : une ligne du calendrier. petite : une étagère. moyenne : la même sur l'écran fin d'un téléphone. grande : la page du livre */
-const APPLE = { mini: "60x90", timbre: "120x180", petite: "300x450", moyenne: "450x675", grande: "600x900" };
+/* toutes les images passent par Tomarr, déjà à la bonne taille : rien ne part d'ici vers un autre site.
+   timbre : une ligne. petite : une étagère. moyenne : une carte. grande : la page du livre */
+const TAILLES = { mini: 3, timbre: 3, petite: 0, moyenne: 2, grande: 1 };
 export function vignette(u, t) {
-  if (!u) return u;
-  if (u.startsWith("/api/couverture/")) return t === "grande" ? u + "&g=1" : u;
-  if (u.includes(".pstatic.net/")) return "/api/image?u=" + encodeURIComponent(u) + (t === "grande" ? "&g=1" : "");  // WEBTOON ne donne ses images qu'à Tomarr
-  if (u.includes("mzstatic.com")) return u.replace(/\/\d+x\d+bb(\.\w+)?/, (_, e) => `/${APPLE[t]}bb${e ? ".webp" : ""}`);  // trois fois plus léger que le même en JPEG
-  if ((/anilist\.co\/.*\.png$/.test(u) || u.includes("epagine.fr/")) && t !== "mini") return "/api/image?u=" + encodeURIComponent(u) + (t === "grande" ? "&g=1" : "");  // jusqu'à un demi-méga chacune chez eux, trente kilos une fois réduites
-  if (u.includes("anilist.co")) return u.replace(/\/cover\/(large|medium|small)\//, (_, a) => `/cover/${t === "mini" ? "small" : ["moyenne", "grande"].includes(t) && a === "large" ? "large" : "medium"}/`);
-  if (u.includes("openlibrary.org")) return u.replace(/-L\.jpg$/, { mini: "-S.jpg", timbre: "-M.jpg", petite: "-M.jpg" }[t] || "-L.jpg");
-  return u.replace(/\._SL500_/, { mini: "._SL75_", timbre: "._SL160_", petite: "._SL300_", moyenne: "._SL450_", grande: "._SL500_" }[t]);
+  if (!u) return u; const g = TAILLES[t] || 0;
+  if (u.startsWith("/api/couverture/")) return g === 1 || g === 2 ? `${u}&g=${g}` : u;
+  if (/^https:/.test(u)) u = "/api/image?u=" + encodeURIComponent(u);
+  return u.startsWith("/api/image?") && g ? `${u}&g=${g}` : u;
+}
+/* une couverture se montre entière. Presque à la forme des autres, elle la prend tout à fait : un doigt de moins ne se voit pas, une rangée inégale, si. Sinon elle garde la sienne, posée sur l'étagère */
+const FORMES = { bd: 1.36, webtoon: 1.36, audio: 1 };
+export const formeDe = (r, g) => { const f = FORMES[g] || 1.5; return Math.abs(r / f - 1) <= .06 ? f : Math.max(.55, Math.min(2.2, r)); };
+export function asseoir(i, r = i.naturalHeight / i.naturalWidth) {
+  if (!(r > 0)) return; const f = formeDe(r, i.closest("[data-g]")?.dataset.g).toFixed(3); i.style.setProperty("--r", f); i.closest(".livre,.gout")?.style.setProperty("--r", f);
 }
 /* un livre sans couverture reçoit une reliure de toile, avec son titre et son auteur */
 export function sansImage(texte, qui) {
   let s = 0; for (const c of texte) s = (s * 31 + c.charCodeAt(0)) >>> 0;
   return h("span", { class: "sans-image", style: `--s:${s % 12 * 30 + 10}` }, h("b", { translate: "no" }, texte), qui && h("small", { translate: "no" }, qui));
 }
-/* `src` : une adresse, ou plusieurs par ordre de préférence. Un catalogue qui flanche est redemandé par Tomarr avant de passer à la suivante */
+/* `src` : une adresse, ou plusieurs par ordre de préférence */
 export function image(src, texte, tot, t = "petite", qui = "") {
-  const l = [src].flat().filter(Boolean); if (!l.length) return sansImage(texte, qui);
-  const petite = vignette(l[0], t), fine = l[0].startsWith("/api/couverture/") ? petite : vignette(l[0], { mini: "timbre", petite: "moyenne" }[t] || t);  // la petite d'un de tes livres est déjà nette sur un écran fin
-  const relais = u => /^https:/.test(u) ? ["/api/image?u=" + encodeURIComponent(vignette(u, t)) + (t === "grande" ? "&g=1" : "")] : [];
-  const essais = [...new Set([petite, ...(petite !== l[0] ? [l[0]] : []), ...relais(l[0]), ...l.slice(1).flatMap(u => [vignette(u, t), ...relais(u)])])];
+  const l = [...new Set([src].flat().filter(Boolean).map(u => vignette(u, t)))]; if (!l.length) return sansImage(texte, qui);
   const attente = sansImage(texte, qui); attente.classList.add("arrive");
-  /* le titre tient la place. L'image se pose dès qu'elle est là ; si le catalogue ne répond pas, on lui redemande deux fois, plus tard, sans le montrer */
+  /* le titre tient la place. L'image se pose dès qu'elle est là ; si le catalogue ne répond pas, on redemande deux fois, plus tard, sans le montrer */
   const chercher = async (tour = 0) => {
-    let peut = false, vide = false;
-    for (const u of essais) {
-      if (vide && u.startsWith("/api/image")) continue;  // le catalogue a répondu qu'il n'a rien : inutile d'insister
-      try { const i = await charger(u, u === petite && fine !== petite ? `${petite} 1x, ${fine} 2x` : null); vues.add(petite); if (vues.size > 4000) vues.delete(vues.values().next().value); return poser(attente, i); }
-      catch (x) { vide = x === "vide"; peut ||= !vide; }
+    let peut = false;
+    for (const u of l) {
+      try { const i = await charger(u, attente); vues.set(u, i.naturalHeight / i.naturalWidth); if (vues.size > 4000) vues.delete(vues.keys().next().value); return poser(attente, i); }
+      catch (x) { peut ||= x !== "vide"; }
     }
     attente.classList.remove("arrive");
     if (peut && tour < 2) setTimeout(() => attente.isConnected ? chercher(tour + 1) : enVue(attente, () => chercher(tour + 1)), [5000, 25000][tour]);
   };
-  if (vues.has(petite)) {  // déjà montrée depuis l'ouverture de Tomarr : le navigateur l'a sous la main
-    const i = h("img", { alt: "", decoding: "async", referrerpolicy: "no-referrer", src: petite, srcset: fine !== petite ? `${petite} 1x, ${fine} 2x` : null });
-    i.addEventListener("error", () => { vues.delete(petite); i.replaceWith(attente); chercher(); }, { once: true }); return i;
+  const la = l.find(u => vues.has(u));
+  if (la) {  // déjà montrée depuis l'ouverture de Tomarr : le navigateur l'a sous la main
+    const i = h("img", { alt: "", decoding: "async", src: la }); queueMicrotask(() => asseoir(i, vues.get(la)));
+    i.addEventListener("error", () => { vues.delete(la); i.replaceWith(attente); chercher(); }, { once: true }); return i;
   }
   tot ? chercher() : enVue(attente, () => chercher()); return attente;
 }
-const vues = new Set();
+const vues = new Map();
 /* une image toute neuve prend la place de ce qui l'attendait, même si la page n'est pas encore montée */
 function poser(attente, i, reste = 40) {
-  if (attente.parentNode) { i.classList.add("neuve"); attente.replaceWith(i); } else if (reste) setTimeout(() => poser(attente, i, reste - 1), 120);
+  if (attente.parentNode) { attente.replaceWith(i); if (!i.matches(".logo,.visage")) asseoir(i); } else if (reste) setTimeout(() => poser(attente, i, reste - 1), 120);
 }
 /* ---------- chacune son tour : un navigateur n'ouvre que six liaisons vers Tomarr. Les images n'en prennent jamais plus de quatre, et l'application répond toujours ---------- */
 const PLACES = location.protocol === "https:" ? 10 : 4, file = []; let prises = 0;
-const avancer = () => { while (prises < PLACES && file.length) { prises++; file.shift()(); } };
+const avancer = () => { while (prises < PLACES && file.length) { prises++; const k = file.findIndex(x => x.e?.vue); file.splice(k < 0 ? 0 : k, 1)[0].partir(); } };
+/* ce que l'on a sous les yeux passe devant ce que l'on n'a pas encore atteint */
+const oeil = new IntersectionObserver(l => { for (const { target: e, isIntersecting } of l) e.vue = isIntersecting; });
 /* l'image prête à montrer. Sinon "vide" (il n'y en a pas), "rate" ou "long" */
-export function charger(u, srcset, lisible) {
-  const i = h("img", { alt: "", decoding: "async", referrerpolicy: "no-referrer" }), ici = !/^https?:/.test(u); if (lisible) i.crossOrigin = "anonymous";
+export function charger(u, e) {
+  const i = h("img", { alt: "", decoding: "async" });
   return new Promise((ok, non) => {
     const partir = () => {
-      let t = 0; const finir = (f, x) => { if (!t) return; clearTimeout(t); t = 0; i.onload = i.onerror = null; if (ici) { prises--; avancer(); } f(x); };
-      i.onload = () => i.naturalWidth < 20 && !u.startsWith("/api/logo") ? finir(non, "vide") : finir(ok, i);  // Amazon renvoie un point vide quand il n'a rien
-      i.onerror = () => finir(non, "rate"); t = setTimeout(() => { finir(non, "long"); i.removeAttribute("srcset"); i.removeAttribute("src"); }, 11000);
-      if (srcset) i.srcset = srcset; i.src = u;
+      let t = 0; const finir = (f, x) => { if (!t) return; clearTimeout(t); t = 0; i.onload = i.onerror = null; prises--; avancer(); f(x); };
+      i.onload = () => i.naturalWidth < 20 && !u.startsWith("/api/logo") ? finir(non, "vide") : finir(ok, i);  // un point vide : le catalogue n'a rien
+      i.onerror = () => finir(non, "rate"); t = setTimeout(() => { finir(non, "long"); i.removeAttribute("src"); }, 11000);
+      if (e) { oeil.unobserve(e); if (e.vue) i.fetchPriority = "high"; }
+      i.src = u;
     };
-    if (ici) { file.push(partir); avancer(); } else partir();
+    if (e && prises >= PLACES) oeil.observe(e); file.push({ partir, e }); avancer();
   });
 }
 /* rien ne se charge avant d'approcher de l'écran. Dans une rangée, les suivantes partent avec elle : on ne les voit jamais arriver */
 const guettes = new WeakMap(), partez = e => { const f = guettes.get(e); if (!f) return; guettes.delete(e); guet.unobserve(e); f(); };
 const guet = new IntersectionObserver(l => { for (const { target: e, isIntersecting } of l) if (isIntersecting) {
   partez(e); let c = e.closest(".piste>*"); for (let n = 0; c && n < 8; n++) { c = c.nextElementSibling; c?.querySelectorAll(".arrive").forEach(partez); }
-} }, { rootMargin: "600px 200px", scrollMargin: "0px 900px" });
+} }, { rootMargin: "1200px 200px", scrollMargin: "0px 900px" });
 export function enVue(e, f) { guettes.set(e, f); guet.observe(e); }
 
 /* le logo d'un site, ou son initiale quand il n'en a pas */
@@ -257,7 +261,7 @@ export function logo(chemin, nom) {
 /* un visage, ou les initiales */
 export function visage(src, nom) {
   const e = h("span", { class: "visage" }, nom.split(/\s+/).map(m => m[0]).filter(c => /\p{L}/u.test(c)).slice(0, 2).join("").toUpperCase());
-  if (src) enVue(e, () => charger(src).then(i => { i.className = "visage"; poser(e, i); }, () => {})); return e;
+  if (src) enVue(e, () => charger(vignette(src, "petite")).then(i => { i.className = "visage"; poser(e, i); }, () => {})); return e;
 }
 export const masquer = oui => { S.etat.masquer = oui; document.body.classList.toggle("masquer", !!oui); };
 /* clair, sombre, ou comme l'appareil ; retenu ici aussi pour que la page s'ouvre tout de suite dans la bonne teinte */
@@ -300,7 +304,7 @@ export function teinteDe(src) {
   const u = vignette(src, "mini"); if (!u) return Promise.resolve(null);
   if (!lues.has(u)) {
     if (lues.size > 200) lues.delete(lues.keys().next().value);
-    lues.set(u, charger(u, null, true).then(peser).catch(() => { lues.delete(u); return null; }));
+    lues.set(u, charger(u).then(peser).catch(() => { lues.delete(u); return null; }));
   }
   return lues.get(u);
 }
@@ -325,14 +329,15 @@ function peser(i) {
 }
 
 /* ---------- cadre : le menu et la recherche restent, seule la page change ---------- */
-export const MENU = [["accueil", "Accueil", "maison"], ["decouvrir", "Découvrir", "boussole"], ["collection", "Bibliothèque", "collection"], ["liste", "Ma liste", "signet"], ["hors", "Téléchargés", "telecharger"], ["calendrier", "Calendrier", "calendrier"], ["demandes", "Demandes", "demandes"], ["communaute", "Communauté", "foule"]];
+export const MENU = [["accueil", "Accueil", "maison"], ["decouvrir", "Découvrir", "boussole"], ["collection", "Bibliothèque", "collection"], ["liste", "Mes listes", "signet"], ["hors", "Téléchargés", "telecharger"], ["calendrier", "Calendrier", "calendrier"], ["demandes", "Demandes", "demandes"], ["communaute", "Communauté", "foule"]];
 /* le menu de chacun : son ordre, et ses liens à la suite */
 export function auMenu() {
   const e = S.etat.ecran || {}, par = new Map([...MENU.map(([id, nom, signe]) => [id, { id, nom, signe }]), ...(e.liens || []).map(x => [x.id, { ...x, lien: true }])]);
   return [...(e.ordre || par.keys())].map(id => par.get(id)).filter(x => x && !(x.id === "communaute" && moi().seul)).map(x => ({ ...x, vu: x.id === "accueil" || !e.menu?.includes(x.id) }));
 }
+const REGLAGES = { id: "reglages", nom: "Réglages", signe: "reglages" };
 /* dans quelle partie du menu vit chaque page, et où l'on y cherche */
-const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "hors", liste: "liste", calendrier: "calendrier", demandes: "demandes", communaute: "communaute", reglages: "reglages", "premiers-pas": "reglages" };
+const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "hors", liste: "liste", laliste: "communaute", profil: "profil", calendrier: "calendrier", demandes: "demandes", communaute: "communaute", reglages: "reglages", "premiers-pas": "reglages" };
 const INVITES = { decouvrir: "À ajouter : titre, auteur, ISBN, EAN", collection: "Dans la bibliothèque : titre, auteur, ISBN", liste: "Dans la bibliothèque : titre, auteur, ISBN", "": "Titre, auteur, ISBN ou EAN" };
 /* un ISBN ou l'EAN d'un livre, avec ou sans tirets, avec ou sans les petits chiffres à droite du code-barres : toujours rendu à treize chiffres, ou rien */
 export function isbnDe(q) {
@@ -344,9 +349,9 @@ export function isbnDe(q) {
 export const cherchePour = () => PARTIES[S.ecran?.vue] === "decouvrir" ? "recherche" : "chez";
 let coquille = null, compteur = 0;
 const ecrans = new Map();  // les pages quittées : revenir en arrière les retrouve telles quelles
-const GARDEES = ["accueil", "recherche", "chez", "categorie", "auteur", "collection", "serie", "calendrier", "liste", "communaute", "demandes"];  // une fiche et un livre aussi, une fois complets : `pret`
+const GARDEES = ["accueil", "recherche", "chez", "categorie", "auteur", "collection", "serie", "calendrier", "liste", "laliste", "profil", "communaute", "demandes"];  // une fiche et un livre aussi, une fois complets : `pret`
 /* une porte du menu rend sa page comme on l'a laissée ; la toucher encore remonte en haut, puis la renouvelle. `dedans` : une page plus loin, derrière la même porte */
-const PORTES = { accueil: "accueil", decouvrir: "categorie", collection: "collection", liste: "liste", calendrier: "calendrier", demandes: "demandes", communaute: "communaute" }, laissee = vue => [...ecrans.values()].findLast(x => x.vue === vue && !x.dedans);
+const PORTES = { accueil: "accueil", decouvrir: "categorie", collection: "collection", liste: "liste", calendrier: "calendrier", demandes: "demandes", communaute: "communaute", profil: "profil" }, laissee = vue => [...ecrans.values()].findLast(x => x.vue === vue && !x.dedans);
 export const versGenre = id => id === "tout" || id === "accueil" ? { vue: "accueil" } : { vue: "categorie", genre: id };
 /* un interrupteur qui cache ce que tu possèdes en entier, là où l'on flâne */
 export function cacher() {
@@ -376,13 +381,12 @@ export function monter() {
     const d = fenetre("Menu", { class: "suite-menu" }), un = x => { const dedans = [h("i", {}, icone(x.signe)), h("span", {}, h("b", x.lien && { translate: "no" }, x.nom)), icone("droite")]; return x.lien ? h("a", { class: "vers", href: x.url, target: "_blank", rel: "noopener noreferrer", onclick: () => d.close() }, dedans) : h("button", { type: "button", class: "vers", onclick: () => { d.close(); aller({ vue: x.id }); } }, dedans); };
     d.append(h("header", {}, h("h2", {}, "Menu"), h("button", { type: "button", class: "rond", "aria-label": "Fermer", onclick: () => d.close() }, icone("croix"))), h("div", { class: "corps" }, l.map(un))); d.showModal();
   } }, h("i", {}, icone("points")), h("span", {}, "Plus"));
-  /* une seule porte vers tous les réglages : sa photo, avec un engrenage */
-  const visage = () => h("span", { class: "moi-la" }, pastille(moi().nom), h("em", { "aria-hidden": "true" }, icone("reglages")));
-  const chezMoi = h("button", { type: "button", class: "chez-moi", title: "Réglages", "aria-label": "Réglages", onclick: () => aller({ vue: "reglages" }) }, visage());  // au téléphone, en haut à droite
+  /* son visage mène à son profil ; les réglages ont leur propre porte, juste dessous */
+  const chezMoi = h("button", { type: "button", class: "chez-moi", title: "Mon profil", "aria-label": "Mon profil", onclick: () => aller({ vue: "profil" }) }, pastille(moi().nom));  // au téléphone, en haut à droite
   const chezLui = h("button", { type: "button", class: "vers-hors", title: "Téléchargements", "aria-label": "Téléchargements", onclick: () => aller({ vue: "hors" }) }, icone("telecharger"), h("b", { class: "compte en-chemin", hidden: true }));  // au téléphone, à côté
   const nav = h("nav", { class: "pages", "aria-label": "Menu" }), remplir = () => {
     const l = auMenu().filter(x => x.vu), petits = l.filter(x => x.id !== "hors"), trop = petits.length > 6 ? petits.length - 5 : 0, reste = petits.filter(x => x.id !== "demandes").slice(petits.length - trop - (petits.some(x => x.id === "demandes") ? 1 : 0)).slice(0, trop);  // les demandes portent un compteur : elles restent en vue
-    nav.replaceChildren(...l.map(x => { const e = porte(x); if (reste.includes(x)) e.classList.add("apres-coup"); return e; }), ...(reste.length ? [autres(reste)] : []), h("div", { class: "bas" }, porte({ id: "reglages", nom: "Réglages", signe: visage() })));
+    nav.replaceChildren(...l.map(x => { const e = porte(x); if (reste.includes(x)) e.classList.add("apres-coup"); return e; }), ...(reste.length ? [autres([...reste, REGLAGES])] : []), h("div", { class: "bas" }, porte({ id: "profil", nom: "Profil", signe: pastille(moi().nom) }), porte(REGLAGES)));
   }; remplir();
   const main = h("main", {});
   racine.replaceChildren(h("aside", { class: "menu" }, h("button", { type: "button", class: "marque", "aria-label": "Tomarr, accueil", onclick: () => aller({ vue: "accueil" }) }, h("img", { src: fichier("logo.svg"), alt: "" })), nav),
@@ -395,7 +399,7 @@ export const oublierEcrans = vue => { for (const [cle, x] of ecrans) if (!vue ||
 export function situer(vue) {
   const { nav, champ, effacer } = coquille, ici = PARTIES[vue] || "";
   for (const b of nav.querySelectorAll("button")) b.dataset.vue === ici || b.dataset.plus?.split(" ").includes(ici) ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
-  nav.classList.toggle("en-reglages", ici === "reglages"); document.querySelector(".vers-hors")?.toggleAttribute("aria-current", ici === "hors");
+  nav.classList.toggle("en-reglages", ici === "reglages"); for (const [q, x] of [[".vers-hors", "hors"], [".chez-moi", "profil"]]) document.querySelector(q)?.toggleAttribute("aria-current", ici === x);
   champ.placeholder = INVITES[ici] || INVITES[""]; champ.setAttribute("aria-label", champ.placeholder);
   if (!["recherche", "chez"].includes(vue) && document.activeElement !== champ) { champ.value = ""; effacer.hidden = true; }
 }
@@ -422,6 +426,8 @@ function redescendre(y) {
   touches.forEach(t => addEventListener(t, stop, { passive: true })); veille.observe(racine);
 }
 const noterY = () => { if (S.cle && history.state?.cle === S.cle) history.replaceState({ ...history.state, y: Math.round(scrollY) }, ""); };
+/* une page ouverte par quelqu'un d'autre sur cet appareil ne revient pas */
+export const sienne = e => !e || !e.de || e.de === moi().id ? e : history.replaceState(null, "", "/");
 /* rechargée, ou retrouvée après un autre site : la même place aussi */
 addEventListener("pagehide", () => { try { sessionStorage.setItem("tomarr-place", `${S.cle} ${Math.round(scrollY)}`); } catch { /* navigation privée */ } });
 const placeDe = e => { let l = []; try { l = (sessionStorage.getItem("tomarr-place") || "").split(" "); sessionStorage.removeItem("tomarr-place"); } catch { /* navigation privée */ } return e.vue === "lire" ? 0 : l[0] === e.cle ? +l[1] : e.y || 0; };
@@ -430,21 +436,21 @@ const choisie = n => n?.querySelector("[style*=view-transition-name]"), glisse =
 function adresse(e) {
   const x = encodeURIComponent;
   return e.vue === "recherche" ? "#" + x(e.q) : e.vue === "chez" ? "#/chez/" + x(e.q) : e.vue === "accueil" ? "/" : e.vue === "categorie" ? "#/" + [e.genre, e.coin, e.liste].filter(Boolean).join("/") : ["fiche", "auteur"].includes(e.vue) ? "#" + e.vue
-    : e.vue === "serie" ? `#/serie/${e.dessin}/${x(e.nom)}` : ["livre", "lire"].includes(e.vue) ? `#/${e.vue}/${e.id}` : e.vue === "collection" ? "#/bibliotheque" : e.vue === "liste" ? "#/ma-liste" + (e.sorte === "aime" ? "/aime" : "") : e.vue === "reglages" && e.partie ? "#/reglages/" + e.partie : e.vue === "communaute" && e.qui ? "#/communaute/" + e.qui : "#/" + e.vue;
+    : e.vue === "serie" ? `#/serie/${e.dessin}/${x(e.nom)}` : ["livre", "lire"].includes(e.vue) ? `#/${e.vue}/${e.id}` : e.vue === "collection" ? "#/bibliotheque" : e.vue === "liste" ? "#/ma-liste" + (e.sorte && e.sorte !== "liste" ? "/" + e.sorte : "") : e.vue === "laliste" ? "#/liste/" + e.id : e.vue === "reglages" && e.partie ? "#/reglages/" + e.partie : e.vue === "communaute" && e.qui ? "#/communaute/" + e.qui : "#/" + e.vue;
 }
 export function aller(e, remplacer) {
   const porte = Object.keys(e).length === 1 && PORTES[e.vue], ici = porte && S.ecran?.vue === porte && !S.ecran.dedans;
   if (ici && scrollY > 60 && !document.querySelector(".liseuse")) return scrollTo({ top: 0, behavior: doux.matches ? "auto" : "smooth" });
   noterY(); memoriser(history.state?.cle === S.cle ? history.state : null);
   let ancien = porte && !ici ? laissee(porte) : null; if (ancien?.quand < Date.now() - 9e5) ancien = null;  // au-delà d'un quart d'heure, une page neuve
-  e = ancien ? { ...ancien.etat || e, cle: ancien.cle } : { ...e, cle: `${Date.now()}-${++compteur}` };
+  e = ancien ? { ...ancien.etat || e, cle: ancien.cle } : { ...e, de: moi().id, cle: `${Date.now()}-${++compteur}` };
   history[remplacer ? "replaceState" : "pushState"](e, "", adresse(e));
   if (S.perime) return location.reload();
   afficher(e, !!ancien);
 }
 export function afficher(e, retour) {
   e ||= {};
-  if (!e.cle) { e = { vue: "accueil", ...e, cle: `${Date.now()}-${++compteur}` }; history.replaceState(e, ""); }  // la toute première page se retrouve aussi
+  if (!e.cle) { e = { vue: "accueil", ...e, de: moi().id, cle: `${Date.now()}-${++compteur}` }; history.replaceState(e, ""); }  // la toute première page se retrouve aussi
   const garde = retour && ecrans.get(e.cle);
   S.fermerLecture?.();  // le livre ouvert par-dessus se referme avant que la page change
   const changer = () => {
