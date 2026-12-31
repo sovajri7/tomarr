@@ -10,7 +10,7 @@ import httpx
 
 from . import adultes, auteurs, avoir, base, bibliotheque, connus, fonds, grimmory, regles, sources
 from .sources import JOUR
-from .texte import DESSINES, cle_serie, mots, norm
+from .texte import DESSINES, cle_serie, debut, mots, norm
 
 journal = logging.getLogger("tomarr")
 MAXI = 30
@@ -147,6 +147,6 @@ async def de(o, quoi):
         else:
             s, l = await meme_auteur(o)
             v = {"serie": s, "oeuvres": l}
-        v = {k: [{**x, "resume": x["resume"][:500]} for x in l] for k, l in v.items()}
+        v = {k: [{**x, "resume": debut(x["resume"], 500)} for x in l] for k, l in v.items()}
         base.cache_ecrire(cle, v, JOUR if any(v.values()) else 60)
     return v
