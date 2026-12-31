@@ -1,10 +1,12 @@
-import { S, GENRES, NOMS, PARLEES, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, admin, cherchePour, mesure, lettre, isbnDe, lue } from "./outils.js";
+import { S, GENRES, NOMS, PARLEES, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, admin, cherchePour, mesure, lettre, isbnDe, lue, vignette, charger, asseoir } from "./outils.js";
 import { tranches, mur, ecarter, avanceDe, lecture, livre, lireVite as lireLa } from "./cartes.js";
 import { allees, choixGenre, piste, derouler, couler, attente, memesRangs } from "./etal.js";
 import { lireEnvies, oublierEnvies, envies, envieDe, gestes, duo, suivreEnvies } from "./envies.js";
 import { demander } from "./demander.js";
 import { chercherAilleurs, desAuteurs } from "./recherche.js";
 import { choisirEtageres, nouvelleEtagere, marquer } from "./livre.js";
+import { classer } from "./liste.js";
+import { changerCouverture } from "./identite.js";
 import { envoyerSerie } from "./liseuses.js";
 import { estLien, prendreLien } from "./lien.js";
 import { deposer } from "./deposer.js";
@@ -59,6 +61,7 @@ export const biblio = () => B;
 export const etatDe = id => { const e = L?.livres[id]; return { statut: e?.[0] || "", part: e?.[1] || 0, note: e?.[2] || null, quand: e?.[3] || 0 }; };
 export function poserEtat(ids, k) { if (!L) return; for (const id of ids) { const e = L.livres[id] || ["", 0, null, 0, 0]; if ("statut" in k) e[0] = k.statut; if ("part" in k) e[1] = k.part; if ("note" in k) e[2] = k.note; if ("quand" in k) e[3] = k.quand; L.livres[id] = e; } }
 export const etageres = () => L?.etageres || [];
+export const mesEtageres = () => etageres().filter(t => t.livres.length || !["Kobo", "Favoris"].includes(t.nom));  // celles que Grimmory crée d'office, vides, n'intéressent personne
 export const poserEtageres = l => { if (L) L.etageres = l; };
 export function lectureDe(s) {
   let lus = 0, ouvert = null, quand = 0;
@@ -200,8 +203,8 @@ async function vueCollection(e) {
     const cible = B.rayons.findIndex(r => r.id === coin), garde = x => (!g || x.genre === g) && (cible < 0 || x.rayons.has(cible));
     const compte = id => tous.filter(x => TESTS[id](x) && garde(x)).length + (["liste", "aime"].includes(id) ? envies().filter(x => x[id] && !x.serie && !x.livre).length : 0);
     const prendre = id => () => { f = id; retenir("biblio-filtre", f); peindre(); }, onglet = (id, t, n, signe) => h("button", { type: "button", "aria-pressed": String(id === f), onclick: prendre(id) }, signe && icone(signe), t, n > 0 && h("small", {}, String(n)));
-    (S.ecran.onglets = () => onglets.replaceChildren(...[["", "Tout"], ["encours", "En cours"], ["commencer", "À commencer"], ["lus", "Lus"], ["liste", "Ma liste"], ["aime", "J'aime"], ["manque", "Il manque des tomes"], ["laisse", "Laissées ainsi"]].map(([id, t]) => { const n = id ? compte(id) : 0; return !id || n || id === f ? onglet(id, t, n) : null; }).filter(Boolean),
-      ...rangs.filter(t => t.livres.length || !["Kobo", "Favoris"].includes(t.nom)).map(t => onglet("e" + t.id, t.nom, t.livres.length, "signet")), h("button", { type: "button", class: "nouvelle", title: "Créer une étagère", "aria-label": "Créer une étagère", onclick: () => nouvelleEtagere(null, id => { f = "e" + id; retenir("biblio-filtre", f); peindre(); }) }, icone("plus"), !rangs.some(t => t.livres.length) && "Étagère")))();
+    (S.ecran.onglets = () => onglets.replaceChildren(...[...[["", "Tout"], ["encours", "En cours"], ["commencer", "À commencer"], ["lus", "Lus"], ["liste", "À lire"], ["aime", "J'aime"], ["manque", "Il manque des tomes"], ["laisse", "Laissées ainsi"]].map(([id, t]) => { const n = id ? compte(id) : 0; return !id || n || id === f ? onglet(id, t, n) : null; }).filter(Boolean),
+      ...mesEtageres().map(t => onglet("e" + t.id, t.nom, t.livres.length, "signet")), mesEtageres().length > 0 && h("button", { type: "button", class: "nouvelle", title: "Créer une étagère", "aria-label": "Créer une étagère", onclick: () => nouvelleEtagere(null, id => { f = "e" + id; retenir("biblio-filtre", f); peindre(); }) }, icone("plus"))].filter(Boolean)))();
     const o = onglets.querySelector("[aria-pressed=true]"); if (o && onglets.scrollWidth > onglets.clientWidth && (o.offsetLeft < onglets.scrollLeft || o.offsetLeft + o.offsetWidth > onglets.scrollLeft + onglets.clientWidth)) onglets.scrollLeft = o.offsetLeft - 40;
     /* la catégorie, puis ses genres, puis les filtres : chaque choix ne propose que ce qui mène quelque part */
     const la = GENRES.filter(([id]) => lot.some(x => x.genre === id) || aussi.some(x => x.oeuvre.genre === id)); if (!la.some(x => x[0] === g)) g = "";
@@ -270,9 +273,11 @@ async function vueSerie(e) {
       s.oeuvre && s.etat !== "Terminée" && (modere() || !suivie) && { signe: suivie ? "coche" : "cloche", nom: suivie ? "Ne plus suivre la série" : "Suivre la série", detail: suivie ? "Les nouveautés ne seront plus demandées" : `Chaque nouveau ${unite(s)} sera demandé`, f: async () => { if (s.demande && modere()) await api("demandes/" + s.demande.id, "PATCH", { suivre: !suivie }); else await api("demandes", "POST", { oeuvre: s.oeuvre, choix: "futurs", suivre: true }); annoncer(suivie ? `Tu ne suis plus ${s.nom}` : `${s.nom} : chaque nouveau ${unite(s)} sera demandé`); await relire(); } },
       l.lus < l.n && { signe: "coche", nom: "Tout marquer comme lu", f: faire(async () => { await marquer(ids, "lu"); annoncer(`${s.nom} : tout est marqué comme lu`); }) },
       l.etat && { signe: "recharger", nom: "Tout remettre à non lu", f: faire(async () => { await marquer(ids, "nonlu"); annoncer(`${s.nom} : remise à zéro`); }) },
-      { signe: "etagere", nom: "Étagères", detail: "Ranger toute la série", f: () => choisirEtageres(ids, s.nom) },
+      { signe: "listes", nom: "Ajouter à une liste", f: () => classer({ s }, s.nom) },
+      mesEtageres().length > 0 && { signe: "etagere", nom: "Étagères", detail: "Ranger toute la série", f: () => choisirEtageres(ids, s.nom) },
       !audio && { signe: "liseuse", nom: "Envoyer sur ma liseuse", f: () => envoyerSerie(s.nom, s.livres, l.etat === "lu" ? null : t) },
       s.laisse?.length > 0 && { signe: "plus", nom: "Compléter la série", detail: `Il manque ${tirages(s.laisse)}`, f: async () => { await ecarter("serie", s.genre, s.nom, false); await relire(); } },
+      admin() && !audio && { signe: "appareil", nom: "Changer les couvertures", f: async () => changerCouverture(await api("livre/" + s.livres[0].id), { relire, montrer: src => charger(src.startsWith("/api/couverture/") ? vignette(src, "grande") : src).then(i => { if (j === S.jeton) { face_.replaceChildren(i); asseoir(i); } }, () => {}) }, true) },
       s.oeuvre && { signe: "boussole", nom: "Voir la fiche complète", detail: "Résumé, auteur, livres proches", f: () => aller({ vue: "fiche", oeuvre: s.oeuvre, numero: null }) },
       admin() && { signe: "croix", nom: "Ce n'est pas la bonne série", detail: "Elle s'en va, la vraie est cherchée", sur: `Retirer ${pluriel(ids.length, unite(s))} et chercher la vraie série ?`, f: async () => { const r = await api("serie/mauvaise", "POST", { livres: ids }); annoncer(r.restent ? `${pluriel(r.retires, "fichier")} en cours de retrait. Le reste n'est pas venu de Tomarr` : "La série s'en va, Tomarr cherche la vraie"); aller({ vue: "demandes" }); } }])].filter(Boolean));
     const m = new Map(s.livres.map(x => [x.numero, unLivre(x, true)])); for (const n of manque) if (!m.has(n)) m.set(n, h("div", { class: "livre absent" }, h("button", { type: "button", class: "ouvrir", title: reste.includes(n) ? `Demander le ${unite(s)} ${num(n)}` : null, onclick: () => demander(s.oeuvre, { numero: n, apres: relire }) }, h("span", { class: "dos" }, h("span", { class: "trou" }, icone(reste.includes(n) ? "plus" : "coche"), reste.includes(n) ? "Demander" : "Demandé")), h("span", { class: "nom" }, `${majuscule(unite(s))} ${num(n)}`))));
