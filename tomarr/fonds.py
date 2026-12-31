@@ -8,7 +8,7 @@ import threading
 import time
 
 from . import adultes, base
-from .texte import RE_AILLEURS, VEDETTES, cle_serie, mots, nommes, norm, ordonner
+from .texte import RE_AILLEURS, VEDETTES, cle_serie, debut, mots, nommes, norm, ordonner
 
 PAR = 40
 # En plus des éditeurs du calendrier, relus tous les deux jours : ceux-là le sont toutes les trois semaines, pour la profondeur des rayons.
@@ -46,7 +46,7 @@ def retenir(l):
                 continue
             themes = " ".join(k for k, m in THEMES.items() if m.search(f"{o['titre']} {o['resume']}")) if o["genre"] == "bd" else ""
             base.executer("INSERT INTO fonds VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET texte=excluded.texte, avis=excluded.avis, date=excluded.date, oeuvre=excluded.oeuvre, themes=excluded.themes, rayon=excluded.rayon, genre=excluded.genre, vu=excluded.vu",
-                          o["id"], o["genre"], str(o["rayon"]), cle_serie(o["serie"] or o["titre"]), o["numero"], o["avis"], o["date"] or "", themes, json.dumps({**o, "resume": o["resume"][:500]}, ensure_ascii=False), time.time(), _texte(o))
+                          o["id"], o["genre"], str(o["rayon"]), cle_serie(o["serie"] or o["titre"]), o["numero"], o["avis"], o["date"] or "", themes, json.dumps({**o, "resume": debut(o["resume"], 500)}, ensure_ascii=False), time.time(), _texte(o))
             n += 1
     return n
 
