@@ -8,9 +8,9 @@ import re
 import time
 from pathlib import Path
 
-from . import adultes, avoir, base, bibliotheque, comptes, connus, demandes, departements, fonds, gouts, homonymie, indexeurs, libres, palmares, regles, sources, tirage
+from . import adultes, avoir, base, bibliotheque, comptes, connus, demandes, departements, fonds, gouts, homonymie, indexeurs, libres, palmares, regles, relais, sources, tirage, vf
 from .sources import JOUR, _CHAMPS, _json, _anilist, _series, apple, audible, digne, doucement, fiche, norm, oeuvre, un_genre
-from .texte import cle_serie, couverture, mots, nom_probable
+from .texte import cle_serie, couverture, debut, mots, nom_probable, sans_habit
 
 journal = logging.getLogger("tomarr")
 PAR_PAGE = 40
@@ -21,7 +21,6 @@ RAYONS = {
     "completer-manga": ("Des tomes te manquent", "completer", ("manga", "webtoon")), "completer-bd": ("Des tomes te manquent", "completer", ("bd",)), "completer-comic": ("Des tomes te manquent", "completer", ("comic",)),
     "frais": ("Fraîchement arrivés sur tes sources", "frais", None), "frais-livre": ("Livres fraîchement arrivés sur tes sources", "frais", ("livre",)),
     "frais-bd": ("Fraîchement arrivées sur tes sources", "frais", ("bd",)), "frais-comic": ("Fraîchement arrivés sur tes sources", "frais", ("comic",)), "frais-manga": ("Fraîchement arrivés sur tes sources", "frais", ("manga", "webtoon")),
-    "parceque1": ("", "parceque", 0), "parceque2": ("", "parceque", 1), "parceque3": ("", "parceque", 2), "parceque4": ("", "parceque", 3), "parceque5": ("", "parceque", 4),
     "auteurs": ("De tes auteurs", "auteurs", None),
     "mangas": ("Mangas du moment", "moment", "manga"),
     "mangas-neufs": ("Nouvelles séries manga", "anilist", {"countryOfOrigin": "JP", "sort": "POPULARITY_DESC", "neuf": True}),
@@ -102,7 +101,7 @@ def _une_par_licence(l):
 
 def _en_series(l):
     """Les tomes d'une même série deviennent une seule fiche, à la place du premier."""
-    r, series, tomes, titres = [], {}, collections.defaultdict(list), set()
+    r, series, tomes, titres, habits = [], {}, collections.defaultdict(list), set(), {}
     for o in l:
         if o["genre"] != "audio" and o["serie"] and o["numero"] is not None:
             tomes[(cle_serie(o["serie"]), o["genre"] == "livre")].append(o)
@@ -116,9 +115,15 @@ def _en_series(l):
                 r.append(series[k])
                 titres.add(cle_serie(o["serie"]))
             series[k]["image"] = series[k]["image"] or o["image"]
-        elif cle_serie(o["titre"]) not in titres:
-            titres.add(cle_serie(o["titre"]))
+            continue
+        c = cle_serie(o["titre"])
+        if (nu := sans_habit(c)) not in titres:
+            titres.add(nu)
+            if nu != c:
+                habits[nu] = len(r)
             r.append(o)
+        elif nu == c and nu in habits:  # l'édition abrégée passait la première : le livre prend sa place
+            r[habits.pop(nu)] = o
     return r
 
 
@@ -182,7 +187,7 @@ async def _du_moment(genre, page):
 
 def _webtoons_de_france():
     """Le classement français de Webtoon, avec les fiches que l'on a déjà retrouvées."""
-    listes = [[{**v["oeuvre"]} for x in palmares.lu(site) if (v := base.cache_lire("suites2 " + cle_serie(x["nom"]))) and v["oeuvre"] and v["oeuvre"]["genre"] == "webtoon"] for site in ("webtoon", "webtoon-aimes")]
+    listes = [[{**v["oeuvre"]} for x in palmares.lu(site) if (v := _reconnue(x["nom"])) and v["oeuvre"] and v["oeuvre"]["genre"] == "webtoon"] for site in ("webtoon", "webtoon-aimes")]
     return palmares.meler(listes)
 
 
@@ -260,39 +265,40 @@ def _la_bonne(nom, auteur, medias):
     return max(l, key=lambda x: x[0])[1:] if l else (None, None)
 
 
+def _cle_suites(nom, auteur=""):
+    """Deux séries portent parfois le même nom : la réponse qui ne tient qu'à l'auteur donné se range avec lui, et ne change pas celle des autres."""
+    return f"suites3 {cle_serie(nom)}" + (f" | {norm(auteur)[:80]}" if auteur else "")
+
+
+def _reconnue(nom, auteur=""):
+    """Ce que l'on sait déjà d'une série chez AniList : {"oeuvre", "suites"}, ou None."""
+    return auteur and base.cache_lire(_cle_suites(nom, auteur)) or base.cache_lire(_cle_suites(nom)) or base.cache_lire("suites2 " + cle_serie(nom))
+
+
 async def _identifier(noms, fond=False):
     """Retrouve chaque série sur AniList, avec ce que ses lecteurs aiment aussi. `noms` : {nom: auteur}."""
-    cle = lambda n: "suites2 " + cle_serie(n)
-    r = {n: base.cache_lire(cle(n)) for n in noms}
+    r = {n: (a and base.cache_lire(_cle_suites(n, a))) or base.cache_lire(_cle_suites(n)) for n, a in noms.items()}
     manque = [n for n in noms if r[n] is None]
     for k in range(0, len(manque), 3):
         lot = manque[k:k + 3]
         if fond:
             await doucement()
         q = "query(" + ",".join(f"$q{i}:String" for i in range(len(lot))) + "){" + "".join(
-            f"p{i}:Page(perPage:5){{media(search:$q{i},type:MANGA,isAdult:false,format_in:[MANGA,ONE_SHOT]){{{_CHAMPS} popularity recommendations(sort:RATING_DESC,perPage:9){{nodes{{rating mediaRecommendation{{type {_CHAMPS}}}}}}}}}}}"
+            f"p{i}:Page(perPage:5){{media(search:$q{i},type:MANGA,isAdult:false,format_in:[MANGA,ONE_SHOT]){{{_CHAMPS} popularity recommendations(sort:RATING_DESC,perPage:25){{nodes{{rating mediaRecommendation{{type popularity averageScore {_CHAMPS}}}}}}}}}}}"
             for i in range(len(lot))) + "}"
         j = await _json("https://graphql.anilist.co", 60, "POST", json={"query": q, "variables": {f"q{i}": n for i, n in enumerate(lot)}})
         for i, n in enumerate(lot):
-            m, o = _la_bonne(n, noms[n], ((j.get("data") or {}).get(f"p{i}") or {}).get("media") or [])
+            medias = ((j.get("data") or {}).get(f"p{i}") or {}).get("media") or []
+            m, o = _la_bonne(n, noms[n], medias)
             if not o:
                 r[n] = {"oeuvre": None, "suites": []}
             else:
                 s = [(x.get("rating") or 0, x["mediaRecommendation"]) for x in m["recommendations"]["nodes"] if x.get("mediaRecommendation")]
-                r[n] = {"oeuvre": o, "suites": [[note, _anilist(x)] for note, x in s if x.get("type") == "MANGA" and not x.get("isAdult") and x.get("format") == "MANGA"]}
-            base.cache_ecrire(cle(n), r[n], 14 * JOUR)
+                r[n] = {"oeuvre": o, "suites": [[note, {**(y := _anilist(x)), "resume": debut(y["resume"], 500), "_lu": x.get("popularity") or 0, "_note": x.get("averageScore")}] for note, x in s if x.get("type") == "MANGA" and not x.get("isAdult") and x.get("format") == "MANGA"]}
+            seule = not noms[n] or bool(o) and ((_la_bonne(n, "", medias)[1] or {}).get("id") == o["id"])  # la réponse que ce nom donnerait à n'importe qui
+            base.cache_ecrire(_cle_suites(n, "" if seule else noms[n]), r[n], 14 * JOUR)
         await asyncio.sleep(0)
     return r
-
-
-def _deja(o):
-    return bool(avoir.eus(o))
-
-
-def _graines():
-    """Les séries d'où partent les suggestions de la personne qui regarde : ce qu'elle lit et ce qu'elle aime, sinon les plus fournies de la bibliothèque."""
-    u = comptes.moi()
-    return gouts.dessins(u) if u else {n: (a, 1, "as") for n, a, _ in mes_series()[:15]}
 
 
 _changes = {}
@@ -309,24 +315,10 @@ async def _pour_toi(genre, page):
     l = conseils.encore_bons(await conseils.pour(u), u)
     if u:
         vues, seul = _changes.pop(u["id"], (0, "")) if page == 1 else (0, "")
-        l = tirage.tirer("conseils", u, l, lambda o: cle_serie(o["serie"] or o["titre"]), lambda o: o["genre"], lambda o: o.get("raison"), vues, seul=seul)
+        l = tirage.tirer("conseils", u, l, lambda o: cle_serie(o["serie"] or o["titre"]), lambda o: o["genre"], lambda o: o.get("raison"), vues, 30, seul)
     if genre:
         l = tirage.varier([o for o in l if o["genre"] == genre], lambda o: o.get("raison"))
     return l[(page - 1) * PAR_PAGE:page * PAR_PAGE], len(l) > page * PAR_PAGE
-
-
-async def _parce_que(rang):
-    """Une série de ta bibliothèque, différente chaque jour, et ce qui s'en rapproche."""
-    graines = _graines()
-    if not graines:
-        return "", []
-    p = await _identifier({n: g[0] for n, g in graines.items()})
-    bons = [(n, [o for _, o in v["suites"] if not _deja(o)]) for n, v in p.items() if v["oeuvre"]]
-    bons = [(n, l) for n, l in bons if len(l) >= 3]
-    if len(bons) <= rang:
-        return "", []
-    n, l = bons[(int(time.time() // JOUR) * 3 + rang) % len(bons)]
-    return f"Parce que tu {graines[n][2]} {n}", l
 
 
 async def _de_auteurs(page):
@@ -338,7 +330,7 @@ async def _de_auteurs(page):
     d = int(time.time() // JOUR) * 8 % (len(autres) or 1)
     noms = lus + autres[d:] + autres[:d]
     lots = await asyncio.gather(*(oeuvres(n, "livre") for n in noms[(page - 1) * 8:page * 8]), return_exceptions=True)
-    l = [[o for o in x[1] if o["image"] and not o.get("gratuit") and not bibliotheque.possede(o["titre"], o["auteurs"], o["genre"])][:8] for x in lots if not isinstance(x, Exception)]
+    l = [[o for o in x[1] if o["image"] and not o.get("gratuit") and fonds.edite(o) and not bibliotheque.possede(o["titre"], o["auteurs"], o["genre"])][:8] for x in lots if not isinstance(x, Exception)]
     return _en_series([o for t in zip(*(x + [None] * (8 - len(x)) for x in l)) for o in t if o]), len(noms) > page * 8
 
 
@@ -415,7 +407,7 @@ async def preparer_frais():
 
 # ---------- ce que voit le navigateur ----------
 _refaits, _perimes = set(), {}
-A_SOI = ("toi", "parceque", "auteurs")  # ces rayons-là dépendent de qui regarde
+A_SOI = ("toi", "auteurs")  # ces rayons-là dépendent de qui regarde
 
 
 def _cle(ident, page):
@@ -474,6 +466,8 @@ def _une_fois(cle, ident, page):
 async def _garder(cle, ident, page):
     v = {**await _fabriquer(ident, page), "quand": time.time()}
     base.cache_ecrire(cle, v, 5 * JOUR if v["oeuvres"] else 1800)
+    vf.prevoir(v["oeuvres"][:40])
+    relais.prevoir([o["image"] for o in vf.habiller(v["oeuvres"][:40])])
     connus.retenir(v["oeuvres"])
     return v
 
@@ -506,8 +500,6 @@ async def _fabriquer(ident, page):
         l, suite = await sources.originaux(), False
     elif source == "toi":
         l, suite = await _pour_toi(r, page)
-    elif source == "parceque":
-        (titre, l), suite = await _parce_que(r), False
     elif source == "completer":
         l, suite = await asyncio.to_thread(_completer, r), False
     elif source == "frais":
@@ -520,12 +512,17 @@ async def _fabriquer(ident, page):
 async def boucle():
     """En arrière-plan, sans se presser : derniers arrivages, puis une série de la bibliothèque à la fois."""
     await asyncio.sleep(20)
+    try:
+        await fonds.purger()
+        await asyncio.to_thread(fonds.nettoyer)
+    except Exception as e:
+        journal.info("fonds : %s", type(e).__name__)
     dernier = 0
     while True:
         try:
             if await palmares.preparer():
                 _perimes["palmarès"] = time.time()
-            noms = [n for site in ("webtoon", "webtoon-aimes") for x in palmares.lu(site)[:40] if base.cache_lire("suites2 " + cle_serie(n := x["nom"])) is None]
+            noms = [n for site in ("webtoon", "webtoon-aimes") for x in palmares.lu(site)[:40] if base.cache_lire("suites3 " + cle_serie(n := x["nom"])) is None]
             if noms:
                 await _identifier(dict.fromkeys(noms[:60], ""), True)
                 _perimes["palmarès"] = time.time()
