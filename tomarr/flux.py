@@ -1,53 +1,25 @@
 """Tes propres sources, par leur adresse : un catalogue OPDS (Calibre-Web, Kavita, Komga, Feedbooks…), un flux RSS de livres ou de torrents, ou un site web (voir sites.py)."""
 import asyncio
 import contextlib
-import ipaddress
 import json
 import re
-import socket
-import ssl
 import time
 from urllib.parse import quote, urljoin
 
 import httpx
 from defusedxml import ElementTree
 
+from . import reseau
 from .texte import EXT_AUDIO, EXT_BD, EXT_LIVRE, PARLEES, couverture, mots
 
 TYPES = ("opds", "rss", "site")
+AILLEURS = {"url": "https://nulle-part.invalid"}  # aucune adresse n'a de passe-droit : toutes doivent être sur internet
 A, O = "{http://www.w3.org/2005/Atom}", "{http://a9.com/-/spec/opensearch/1.1/}"
 FORMES = {"application/epub+zip": "epub", "application/pdf": "pdf", "application/x-mobipocket-ebook": "mobi", "application/vnd.amazon.ebook": "azw3", "application/vnd.amazon.mobi8-ebook": "azw3", "application/x-mobi8-ebook": "azw3",
           "application/x-cbz": "cbz", "application/vnd.comicbook+zip": "cbz", "application/x-cbr": "cbr", "application/vnd.comicbook-rar": "cbr", "application/x-cb7": "cb7", "audio/mp4": "m4b", "audio/x-m4b": "m4b", "audio/mpeg": "mp3"}
 ORDRE = ("epub", "cbz", "m4b", "azw3", "mobi", "cbr", "cb7", "mp3", "pdf")
 RE_PLACE = re.compile(r"\{(?:recherche|searchTerms|q|query)\??\}")
 _plans, _flux = {}, {}  # adresse -> (quand, où chercher) ; adresse -> (quand, articles)
-
-
-class _Suite(httpx.AsyncByteStream):
-    def __init__(self, s):
-        self.s = s
-
-    async def __aiter__(self):
-        try:
-            async for m in self.s:
-                yield m
-        except (ssl.SSLError, ConnectionError) as e:
-            raise httpx.ReadError(str(e)) from e
-
-    async def aclose(self):
-        with contextlib.suppress(ssl.SSLError, ConnectionError):
-            await self.s.aclose()
-
-
-class Transport(httpx.AsyncHTTPTransport):
-    """Une connexion chiffrée qui casse remonte brute de Python, comme une erreur de disque : ici, c'est une coupure comme une autre."""
-    async def handle_async_request(self, request):
-        try:
-            r = await super().handle_async_request(request)
-        except (ssl.SSLError, ConnectionError) as e:
-            raise httpx.ReadError(str(e), request=request) from e
-        r.stream = _Suite(r.stream)
-        return r
 
 
 class Illisible(ValueError):
@@ -65,17 +37,25 @@ def acces(src, url):
 
 
 async def permis(src, url, clair=False):
-    """Un fichier de cette source : à son adresse, ou ailleurs sur internet en https, mais jamais vers une autre machine du réseau de la maison."""
-    u = httpx.URL(url)
-    if u.scheme in ("http", "https") and u.host == httpx.URL(src["url"]).host:
+    """Un fichier de cette source : à son adresse, ou ailleurs sur internet en https, mais jamais vers une autre machine du réseau de la maison, ni vers un autre port de la même."""
+    u, chez = httpx.URL(url), httpx.URL(src["url"])
+    if u.scheme in ("http", "https") and _hote(u) == _hote(chez):
         return True
-    if u.scheme not in (("http", "https") if clair else ("https",)) or not u.host:
+    if not u.host or u.scheme not in (("http", "https") if clair or u.host == chez.host else ("https",)):
         return False
-    try:
-        l = await asyncio.get_running_loop().getaddrinfo(u.host, u.port or (80 if u.scheme == "http" else 443), type=socket.SOCK_STREAM)
-    except OSError as e:  # le nom ne se résout pas : internet est coupé ou le site a disparu, ce n'est pas une adresse défendue
-        raise httpx.ConnectError(f"{u.host} est introuvable pour l'instant") from e
-    return bool(l) and all(ipaddress.ip_address(x[4][0].split("%")[0]).is_global for x in l)
+    return await reseau.sur_internet(u)
+
+
+async def suivre(client, url, src=None, clair=True, **k):
+    """La réponse au bout des renvois, chacun vérifié avant d'être suivi."""
+    for _ in range(6):
+        if not await permis(src or AILLEURS, url, clair):
+            raise Illisible("ce site renvoie vers une adresse interdite")
+        r = await client.get(url, **k)
+        if not r.is_redirect:
+            return r
+        url, k = urljoin(str(r.url), r.headers["location"]), {c: v for c, v in k.items() if c != "params"}
+    raise Illisible("ce site tourne en rond")
 
 
 async def _get(client, src, url):
