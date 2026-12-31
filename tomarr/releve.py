@@ -5,7 +5,7 @@ import time
 
 import httpx
 
-from . import base, regles
+from . import regles
 
 # (adresse, nom, ce qu'il décrit, qui prend le relais, une petite question pour savoir s'il répond)
 CATALOGUES = (("itunes.apple.com", "Apple Books", "Livres, BD, comics et audio", "la BnF et Open Library", ("GET", "https://itunes.apple.com/search", {"params": {"term": "zola", "media": "ebook", "limit": 1, "country": "FR"}})),
