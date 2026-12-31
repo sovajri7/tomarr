@@ -11,10 +11,10 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 
-from . import avoir, base, bibliotheque, couvertures, demandes, fichiers, grimmory, lecture, parcourir, regles, ronde
+from . import base, bibliotheque, couvertures, demandes, fichiers, grimmory, lecture, parcourir, regles, ronde
 from .comptes import connecte
 from .logos import nature
-from .texte import DESSINES, FORMES, au_titre, code_langue, groupe, langue_de, lire_version, norm
+from .texte import FORMES, au_titre, code_langue, groupe, langue_de, lire_version, norm
 
 routes = APIRouter(dependencies=[Depends(connecte)])
 MOTS = 300  # en dessous, il n'y a pas assez de texte pour dire si c'est le même
