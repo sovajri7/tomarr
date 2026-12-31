@@ -8,375 +8,446 @@
 >
 > The books are still here, we take care of them. Rest in peace, Anna.
 
-<p align="center">Finds, downloads, files and opens your books, comics, manga, webtoons and audiobooks.<br>Like Sonarr and Radarr, for everything you read.</p>
+<p align="center">Manager for books, comics, manga, webtoons and audiobooks: search, download, file and read.<br>The equivalent of Sonarr and Radarr for everything you read.</p>
+<p align="center">
+<a href="https://github.com/sovajri7/tomarr/actions/workflows/image.yml"><img src="https://img.shields.io/github/actions/workflow/status/sovajri7/tomarr/image.yml?style=flat-square&labelColor=232a40&label=image" alt="Build status"></a>
+<a href="https://github.com/sovajri7/tomarr/pkgs/container/tomarr"><img src="https://img.shields.io/badge/docker-ghcr.io%2Fsovajri7%2Ftomarr-4fb4f5?style=flat-square&labelColor=232a40" alt="Docker image: ghcr.io/sovajri7/tomarr"></a>
+<img src="https://img.shields.io/badge/platforms-amd64%20%7C%20arm64-ab97f5?style=flat-square&labelColor=232a40" alt="Platforms: amd64 and arm64">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-f486ba?style=flat-square&labelColor=232a40" alt="License: AGPL-3.0"></a>
+</p>
 <p align="center"><a href="README.md">Français</a> | <b>English</b></p>
 
-![Tomarr's home page](images/en/accueil.jpg)
+![Home](images/en/accueil.jpg)
 
-## Install
+<p align="center"><a href="#installation">Installation</a> | <a href="#configuration">Configuration</a> | <a href="#usage">Usage</a> | <a href="#updating">Updating</a> | <a href="#reverse-proxy">Reverse proxy</a> | <a href="#troubleshooting">Troubleshooting</a></p>
 
-You need a machine with [Docker](https://docs.docker.com/get-docker/), 4 GB of disk and 2 GB of memory.
+## Features
 
-**1.** Run this command in a terminal, then answer `e` for English:
+* **Search** by title, series, author, ISBN, EAN or link. Metadata: Apple Books, AniList, Audible, BnF, MangaDex, Open Library.
+* **Download** by torrent (qBittorrent with Prowlarr, Jackett or Torznab), OPDS catalogue, RSS feed or website.
+* **Release selection** by language, format, quality, size, seeds and keywords. Optional upgrade to a better release.
+* **Monitoring** of series and authors, release calendar.
+* **File checks** before import: wrong volume, damaged page, duplicate.
+* **Import** into [Grimmory](https://github.com/grimmory-tools/grimmory), with metadata and cover.
+* **Reading** in the browser, on desktop and mobile, offline included. Position synced between devices.
+* **E-readers**: Kindle, Kobo, PocketBook, Vivlio, Tolino, Boox. OPDS catalogue for other applications.
+* **Accounts**: three roles, invitations, requests with approval, limit per user.
+* **Community**: what is read on the server, ratings and charts. Each user chooses whether to appear.
+* **Interface** in English and French.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/sovajri7/tomarr/main/installer.sh | sh
-```
+## Requirements
 
-**2.** Choose what to install and the folder for your books.
+| Item | Minimum |
+| --- | --- |
+| Docker | [Docker Engine](https://docs.docker.com/engine/install/) with Docker Compose v2 |
+| CPU | amd64 or arm64 |
+| Memory | 2 GB |
+| Disk | 4 GB, books not included |
 
-| Choice | What gets installed | Who it's for |
+| Application | Role | Required |
 | --- | --- | --- |
-| **1** (recommended) | Tomarr, Grimmory, qBittorrent and Prowlarr, already connected | you are starting from scratch |
-| **2** | Tomarr and Grimmory | no torrents, or qBittorrent is on another machine |
-| **3** | Tomarr alone | you connect everything yourself |
+| [Grimmory](https://github.com/grimmory-tools/grimmory) | Library | Yes |
+| [qBittorrent](https://www.qbittorrent.org) | Torrent client | For torrents |
+| [Prowlarr](https://github.com/Prowlarr/Prowlarr) or [Jackett](https://github.com/Jackett/Jackett) | Indexers | For torrents |
+| [FlareSolverr](https://github.com/FlareSolverr/FlareSolverr) | Access to sites protected by Cloudflare | No |
 
-**3.** Open the address it shows, for example `http://192.168.1.10:7979`, and choose your password.
+The [install script](#install-script) installs the missing ones.
 
-> [!IMPORTANT]
-> Do it right away: the first person to open Tomarr becomes its owner.
+## Installation
 
-**4.** Follow the four steps on screen. A ticked step is already done.
-
-| Step | What you do |
+| Situation | Method |
 | --- | --- |
-| **Your library** | choose a name and password for [Grimmory](https://github.com/grimmory-tools/grimmory), which files your books |
-| **Downloads** | give qBittorrent's address and login |
-| **Your sources** | add the sites to search |
-| **What you prefer** | pick a ready-made setting and your language |
-
-To come back to it later: **Settings > Connections > First steps**.
-
-## Contents
-
-* [Using it](#using-it): search, request, read, e-readers, invite, community
-* [Settings](#settings)
-* [Other ways to install](#other-ways-to-install): Portainer, NAS, Windows, Mac, by hand
-* [Update and back up](#update-and-back-up)
-* [Open it from outside](#open-it-from-outside)
-* [If something goes wrong](#if-something-goes-wrong)
-* [The code](#the-code)
-
-## Using it
-
-![The library](images/en/bibliotheque.jpg)
-
-### Search
-
-Type in the top bar:
-
-| You type | You get |
-| --- | --- |
-| a title or a series | the book, or the series with all its volumes |
-| an author | their page and their books |
-| an ISBN or the barcode (EAN) on the back of the book | that exact book |
-| the address of a page, a torrent or a magnet link | what can be taken from it |
-
-From **Library**, it searches your books. Everywhere else, it searches the catalogues.
-
-### Request a book
-
-1. Open a book or a series, then press **Request**.
-2. For a series, choose the volumes: all, a few, or future ones too.
-3. Follow it in **Requests**.
-
-Tomarr searches until it finds it, checks the file, and files it with its details and cover. It also opens the books already on your shelves, one at a time: damaged page, wrong volume, duplicate chapter, it shows you and you decide. If two series share a name and nothing proves it's the right one, it shows you both covers and asks. If nothing matches exactly, it offers another edition. Say no and it won't offer it again.
-
-![A book's page](images/en/fiche.jpg)
-
-**Wrong book?** An admin opens **More > Manage this book > This is the wrong book**. The file goes, and Tomarr looks for another one.
-
-### Add your own files
-
-Open **Library > Add a book file** and drop your files: epub, pdf, mobi, azw3, cbz, cbr, zip, rar, 7z, m4b or mp3. Check what Tomarr recognised, it files them.
-
-### Read
-
-<p align="center"><img src="images/en/telephone.webp" width="720" alt="Tomarr on a phone: the home page, a book and the reader"></p>
-
-Open a book and press **Read**. Your page follows you from one device to another.
-
-* **What to read?**, on the home page, suggests a book for your mood and the time you have.
-* **Download** keeps a book inside Tomarr, to read offline. Find it again in **Downloads**.
-* **Save the file** copies it to your documents.
-* Manga moves from right to left. For the other way: the settings button, at the top of the reader.
-
-### On your phone
-
-You need an `https` address: see [open it from outside](#open-it-from-outside).
-
-* **iPhone and iPad**: in Safari, tap **Share**, then **Add to Home Screen**.
-* **Android**: in Chrome, tap the three dots, then **Add to Home screen**.
-
-### On your e-reader
-
-Open **Settings > E-readers** and choose yours.
-
-| E-reader | How it gets your books |
-| --- | --- |
-| **Kindle** | by email |
-| **Kobo** | through its browser, or by itself at every sync |
-| **PocketBook, Vivlio, Tolino, Boox** | through their browser: open `/liseuse` at Tomarr's address and copy the code |
-
-### In a reading app (OPDS)
-
-KOReader, Moon+ Reader, Librera, Panels and other OPDS apps open your whole library.
-
-1. In the app, add an OPDS catalogue.
-2. Address: Tomarr's, followed by `/opds`. For example `http://192.168.1.10:7979/opds`.
-3. Name and password: those of your Tomarr account.
-
-**Settings > E-readers** gives you the address to copy and the exact path in each app.
-
-### Invite people
-
-1. Open **Settings > People** and press **Invite**.
-2. Choose their role and send the link. It works once, for 7 days.
-
-| Role | What they can do |
-| --- | --- |
-| **Reader** | read, and request books |
-| **Moderator** | also accept requests and correct details |
-| **Admin** | everything |
-
-In the same place, you decide whether people can sign up without an invitation, and how many requests each one can make.
-
-### The community
-
-The **Community** page shows what is being read on your server: current reading, most read, top rated, favourites.
-
-* On their first visit, everyone chooses: share what they read, or keep it private. Nothing is ticked beforehand, and it can be changed in **Settings > My account > Public reading**.
-* A book's page says who has read it here, someone's page shows what you have in common, and the home page suggests what others are reading.
-* A book read by a single private person does not appear. From two people on, it counts in a total, without names. Their rating counts nowhere.
-* To hide a book: the cross on your page, or **More** on its own page.
-
-## Settings
-
-Everything is in **Settings** and is saved as soon as you touch it. A search field takes you to the right setting. Nothing is mandatory.
-
-![The settings](images/en/reglages.jpg)
-
-### You
-
-| Section | What you set there |
-| --- | --- |
-| **My account** | name, photo, password, public reading |
-| **Appearance** | theme, colour, cover size, English or French |
-| **Home and menu** | the order and entries of the menu, your own links, the sections of the home page |
-| **My tastes** | what you read, what you dismissed, the language of the books you look for |
-| **Reading** | text, typeface, background, reading direction |
-| **E-readers** | your e-readers and apps |
-
-**Add a link to the menu**: **Home and menu > Add a link**, a name, an address, an icon. An admin can put it in everybody's menu.
-
-### Server
-
-Only an admin sees these sections.
-
-<details>
-<summary><b>What Tomarr takes</b>: language, format, quality</summary>
-
-Start from a ready-made setting, then change what you like, for everything or for a single category.
-
-| Start | What it does |
-| --- | --- |
-| **Balanced** | takes the best version |
-| **High quality** | prefers the finest scans, even heavy ones |
-| **Light** | prefers small files |
-| **I choose** | waits for your go-ahead every time |
-
-| Setting | What it's for |
-| --- | --- |
-| **Language** | one of the six languages, and the one you accept instead |
-| **Quality** | light, normal or high, for illustrated books |
-| **Size of a volume** | discards files that are too big or too small |
-| **Minimum seeds** | discards torrents too few people share |
-| **For a series** | big batches, or volume by volume |
-| **Formats** | their order of preference |
-| **Words** | in the name of a version: required, preferred, avoided or banned |
-
-**Try your rules** shows what Tomarr would take for a title, without downloading anything.
-
-</details>
-
-<details>
-<summary><b>Automatic search</b>: when to search, when to replace</summary>
-
-| Setting | To begin with |
-| --- | --- |
-| Search again for what can't be found | every day, then every week after a month |
-| Watch for new volumes of a followed series | every 2 days |
-| Replace a torrent with no seed | after 24 hours |
-| Leave a broken site alone | 3 hours |
-
-**Replace a book already filed** when something better turns up:
-
-| Setting | Example |
-| --- | --- |
-| **To have it in this language** | you choose "English": a French volume is replaced once the English one is out |
-| **For a better format** | a pdf is replaced by an epub, following your order of preference |
-| **For a version with a word I prefer** | turn it on, type "colour" and press **Add**: a version with that word in its name replaces the old one |
-
-To begin with, Tomarr asks you before replacing.
-
-</details>
-
-<details>
-<summary><b>Sources</b>: where to search</summary>
-
-Press **Add a source**:
-
-| Source | What you need |
-| --- | --- |
-| **A site** | its address. If Tomarr can't work out how to search it, paste the address of a results page and replace the word you searched with `{recherche}` |
-| **Prowlarr** | its address and API key. With the full setup, just press **Add a site** |
-| **Jackett** | its address and API key |
-| **Torznab** | the address of one torrent site |
-| **OPDS catalogue** | the address of a library |
-| **Feed** | the address of an RSS feed |
-
-MangaDex, WEBTOON and eleven free libraries are already in the list. Each source can be paused, preferred or kept as a fallback.
-
-**FlareSolverr** opens sites protected by Cloudflare: `./installer.sh flaresolverr`.
-
-**Details and covers** shows the state of the catalogues: Apple Books, AniList, Audible, BnF, MangaDex and Open Library. If one goes down, another takes over.
-
-</details>
-
-<details>
-<summary><b>Filing, Grimmory, Connections</b></summary>
-
-**Filing**
-
-* **File automatically**, or wait for you to confirm in Grimmory.
-* **Lighten oversized volumes**, above 1 MB per page.
-* **Take care of covers**: sharp images, the same edition across a series.
-* **Each category in its library**.
-
-**Grimmory**: its most useful settings, without leaving Tomarr.
-
-**Connections**
-
-* **qBittorrent**: its address and login. If it calls the download folder something else, give both names, for example `/downloads` for it and `/telechargements` for Tomarr.
-* **Grimmory**: its address and an administrator account.
-* **Emails**: the account that sends books to Kindles and recovers forgotten passwords. With Gmail, create an [app password](https://myaccount.google.com/apppasswords).
-* **Tomarr address**: the one shown in invitations.
-
-For an application in another container, use the machine's address (`http://192.168.1.10:8080`), not `localhost`.
-
-</details>
-
-## Other ways to install
-
-<details>
-<summary><b>Portainer, Dockge, CasaOS or a NAS</b></summary>
-
-1. Copy [`portainer.yml`](portainer.yml) into a new stack.
-2. Replace `/chemin` with your folder, and the two sample passwords.
-3. Start the stack.
-
-</details>
-
-<details>
-<summary><b>Windows and Mac</b></summary>
-
-1. Install [Docker Desktop](https://docs.docker.com/get-docker/) and start it.
-2. Run the install command: in Terminal on a Mac, in Ubuntu ([WSL](https://learn.microsoft.com/en-us/windows/wsl/install)) on Windows.
-
-</details>
-
-<details>
-<summary><b>You already have Grimmory, qBittorrent, Prowlarr or Jackett</b></summary>
-
-Run the same command. Those running on the machine are recognised:
-
-* **Grimmory**: at the first step, press "I already have an account" and give an administrator account.
-* **qBittorrent**: at the second step, give its login.
-* **Prowlarr or Jackett**: at the third step, give its API key.
-
-On another machine, share the folders between the two and write them in `.env`, as below.
-
-</details>
-
-<details>
-<summary><b>By hand</b></summary>
-
-1. Get the files:
-
-```bash
-git clone https://github.com/sovajri7/tomarr.git && cd tomarr && cp .env.example .env
+| Grimmory and qBittorrent already installed | [Docker Compose](#docker-compose-recommended) or [Docker CLI](#docker-cli) |
+| Nothing installed | [Install script](#install-script) |
+| Portainer, Dockge, CasaOS, NAS | [`portainer.yml`](#portainer-dockge-casaos-nas) |
+
+### Docker Compose (recommended)
+
+```yaml
+services:
+  tomarr:
+    image: ghcr.io/sovajri7/tomarr:latest
+    container_name: tomarr
+    user: "1000:1000"
+    environment:
+      - TZ=Europe/London
+    volumes:
+      - /path/to/tomarr:/config
+      - /path/to/books:/bibliotheque:ro
+      - /path/to/bookdrop:/bookdrop
+      - /path/to/downloads:/telechargements:ro
+    ports:
+      - 7979:7979
+    restart: unless-stopped
 ```
 
-2. Open `.env` and set what applies to you:
+Create the configuration folder, then start:
 
-| Setting | What to put |
-| --- | --- |
-| `COMPOSE_FILE` | the files to start, separated by `:`, for example `compose.yml:compose.grimmory.yml` |
-| `PUID` and `PGID` | the owner of your folders (`id` command), the same as for Grimmory |
-| `LIVRES` | the folder of your libraries |
-| `BOOKDROP` | the drop folder, the same as `/bookdrop` in Grimmory |
-| `TELECHARGEMENTS` | the folder qBittorrent downloads to |
-| `QBITTORRENT_DOSSIER` | the name of that folder in a qBittorrent you already have |
-| `TOMARR_PORT`, `GRIMMORY_PORT`… | the ports, if one is taken |
-| `GRIMMORY_BASE_MDP`, `GRIMMORY_BASE_MDP_ROOT` | two passwords of your choice, with `compose.grimmory.yml` |
-| `QBITTORRENT_MDP`, `PROWLARR_CLE` | let `./installer.sh` choose them |
-
-3. Start it:
+```bash
+mkdir -p /path/to/tomarr && sudo chown 1000:1000 /path/to/tomarr
+```
 
 ```bash
 docker compose up -d
 ```
 
-If your libraries are in several folders, mount each one under the name it has in Grimmory, for example `/disk2/Manga:/bibliotheque/Manga:ro`.
+### Docker CLI
 
-</details>
+```bash
+mkdir -p /path/to/tomarr && sudo chown 1000:1000 /path/to/tomarr
+```
+
+```bash
+docker run -d \
+  --name=tomarr \
+  --user=1000:1000 \
+  -e TZ=Europe/London \
+  -p 7979:7979 \
+  -v /path/to/tomarr:/config \
+  -v /path/to/books:/bibliotheque:ro \
+  -v /path/to/bookdrop:/bookdrop \
+  -v /path/to/downloads:/telechargements:ro \
+  --restart unless-stopped \
+  ghcr.io/sovajri7/tomarr:latest
+```
+
+### Parameters
+
+| Parameter | Function |
+| --- | --- |
+| `-p 7979:7979` | Web interface |
+| `--user=1000:1000` | UID and GID that own the folders (`id` command), the same as for Grimmory |
+| `-e TZ=Europe/London` | Time zone |
+| `-v /config` | Database, settings and accounts |
+| `-v /bibliotheque` | Grimmory's books folder, read-only |
+| `-v /bookdrop` | Grimmory's BookDrop folder, where Tomarr places the files to import |
+| `-v /telechargements` | qBittorrent's download folder, read-only |
+
+Optional variables. They fill a setting that is still empty and never replace an existing one.
+
+| Variable | Function |
+| --- | --- |
+| `TOMARR_GRIMMORY` | Grimmory URL, for example `http://192.168.1.10:6060` |
+| `TOMARR_QBITTORRENT` | qBittorrent URL |
+| `TOMARR_QBITTORRENT_NOM` | qBittorrent user, `admin` by default |
+| `TOMARR_QBITTORRENT_MDP` | qBittorrent password |
+| `TOMARR_QBITTORRENT_DOSSIER` | Download folder as seen by qBittorrent, for example `/downloads` |
+| `TOMARR_PROWLARR` | Prowlarr URL |
+| `TOMARR_PROWLARR_CLE` | Prowlarr API key |
+| `TOMARR_FLARESOLVERR` | FlareSolverr URL |
+
+### Shared folders
+
+Tomarr, Grimmory and qBittorrent must mount the same folders of the host.
+
+| Host folder | Tomarr | Grimmory | qBittorrent |
+| --- | --- | --- | --- |
+| `/path/to/books` | `/bibliotheque` | `/books` | |
+| `/path/to/bookdrop` | `/bookdrop` | `/bookdrop` | |
+| `/path/to/downloads` | `/telechargements` | | `/telechargements` |
+
+* If qBittorrent uses another name, such as `/downloads`, set it with `TOMARR_QBITTORRENT_DOSSIER` or in **Settings > Connections**.
+* If the libraries are in several folders, mount each one under the name it has in Grimmory: `/disk2/Manga:/bibliotheque/Manga:ro`.
+
+### Install script
+
+Installs Tomarr, Grimmory, qBittorrent and Prowlarr, already connected to each other:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sovajri7/tomarr/main/installer.sh | TOMARR_LANGUE=en sh
+```
+
+The script asks which applications to install and where to keep the books. It creates a `tomarr` folder, picks free ports and generates the passwords in `.env`. Grimmory, qBittorrent, Prowlarr and Jackett are reused if they already run on the machine.
+
+Without questions, with an option:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sovajri7/tomarr/main/installer.sh | TOMARR_LANGUE=en sh -s -- tout
+```
+
+| Option | Applications |
+| --- | --- |
+| `tout` | Tomarr, Grimmory, qBittorrent, Prowlarr |
+| `grimmory` | Tomarr, Grimmory |
+| `seul` | Tomarr |
+
+To add an application later, from the `tomarr` folder:
+
+| Command | Adds |
+| --- | --- |
+| `./installer.sh grimmory` | Grimmory |
+| `./installer.sh qbittorrent` | qBittorrent |
+| `./installer.sh prowlarr` | Prowlarr |
+| `./installer.sh flaresolverr` | FlareSolverr |
+| `./installer.sh module` | The [Grimmory module](grimmory/README.md): link to Tomarr, faster opening of CBZ and CBR files |
 
 <details>
-<summary><b>Add an application later</b></summary>
+<summary>The <code>.env</code> file and installation without the script</summary>
 
-From Tomarr's folder, without losing your settings:
+```bash
+git clone https://github.com/sovajri7/tomarr.git && cd tomarr && cp .env.example .env
+```
 
-| Command | What it adds |
+| Variable | Function |
 | --- | --- |
-| `./installer.sh grimmory` | Grimmory, the library |
-| `./installer.sh qbittorrent` | qBittorrent, for torrents |
-| `./installer.sh prowlarr` | Prowlarr, hundreds of sites |
-| `./installer.sh flaresolverr` | FlareSolverr, for sites protected by Cloudflare |
-| `./installer.sh module` | a Tomarr link inside Grimmory, and manga that open faster ([details](grimmory/README.md)) |
+| `COMPOSE_FILE` | Files to start, separated by `:`. Example: `compose.yml:compose.grimmory.yml` |
+| `PUID`, `PGID` | UID and GID that own the folders |
+| `TZ` | Time zone |
+| `LIVRES` | Books folder |
+| `BOOKDROP` | Grimmory's BookDrop folder |
+| `TELECHARGEMENTS` | qBittorrent's download folder |
+| `QBITTORRENT_DOSSIER` | Name of that folder in an existing qBittorrent |
+| `TOMARR_PORT`, `GRIMMORY_PORT`, `QBITTORRENT_PORT`, `QBITTORRENT_ENTRANT`, `PROWLARR_PORT` | Ports |
+| `GRIMMORY_BASE_MDP`, `GRIMMORY_BASE_MDP_ROOT` | Passwords of Grimmory's database, to be chosen |
+| `QBITTORRENT_MDP`, `PROWLARR_CLE` | Generated by `./installer.sh` |
+| `TOMARR_ADRESSE` | Tomarr URL, for the Grimmory module |
+
+```bash
+docker compose up -d
+```
 
 </details>
 
-## Update and back up
+### Portainer, Dockge, CasaOS, NAS
 
-From Tomarr's folder:
+1. Paste [`portainer.yml`](portainer.yml) into a new stack. It contains Tomarr and Grimmory.
+2. Replace `/chemin` and the two passwords.
+3. Start the stack.
 
-| You want to | Command |
+### Windows and macOS
+
+Install [Docker Desktop](https://docs.docker.com/get-docker/), then run the install script in Terminal (macOS) or in Ubuntu under [WSL](https://learn.microsoft.com/en-us/windows/wsl/install) (Windows).
+
+## First start
+
+1. Open `http://<IP address>:7979`.
+2. Create the administrator account.
+3. Follow the setup assistant.
+
+> [!IMPORTANT]
+> The first account created is the administrator. Create it before exposing Tomarr to the Internet.
+
+![Setup assistant](images/en/premiers-pas.jpg)
+
+| Step | To fill in |
 | --- | --- |
-| update | `./installer.sh maj` |
-| back up settings, accounts and reading progress | `./installer.sh sauvegarde` |
-| stop | `docker compose stop` |
-| uninstall | `docker compose down` |
+| Library | Grimmory administrator account, new or existing |
+| Downloads | qBittorrent URL and credentials |
+| Sources | Indexers, sites and catalogues |
+| Preferences | Starting profile and language |
 
-The backup lands in `sauvegardes`. It contains your passwords, keep it to yourself. Your books are not in it: they stay in their folder, `donnees/livres` by default.
+The assistant remains available in **Settings > Connections > First steps**.
 
-**Change machines**
+## Configuration
 
-1. Get Tomarr in a new folder:
+Settings are saved on every change. Server settings are restricted to administrators.
+
+![Settings](images/en/reglages.jpg)
+
+### Connections
+
+| Setting | Value |
+| --- | --- |
+| Grimmory | URL and administrator account |
+| qBittorrent | URL, credentials, download folder mapping |
+| Emails | SMTP server, for Kindle and forgotten passwords. Gmail requires an [app password](https://myaccount.google.com/apppasswords) |
+| Tomarr address | Public URL, used in invitations and links |
+
+Between containers, use the IP address of the host or the service name, not `localhost`.
+
+### Sources
+
+| Type | Value |
+| --- | --- |
+| Prowlarr, Jackett | URL and API key |
+| Torznab | Indexer URL |
+| OPDS catalogue | Catalogue URL |
+| Feed | RSS feed URL |
+| Site | Site URL. If the search is not detected, URL of a results page with the searched word replaced by `{recherche}` |
+
+MangaDex, WEBTOON and eleven free libraries are preconfigured. Each source can be paused, preferred or kept as a fallback.
+
+### Download profile
+
+Section **What Tomarr takes**. Settings apply to every category or to a single one.
+
+| Profile | Effect |
+| --- | --- |
+| Balanced | Best compromise between quality and size |
+| High quality | Finest scans, even large ones |
+| Light | Smallest files |
+| I choose | Manual approval of each release |
+
+| Setting | Effect |
+| --- | --- |
+| Language | Requested language and fallback language. Six languages |
+| Quality | Light, normal or high, for illustrated books |
+| Size of a volume | Minimum and maximum size |
+| Minimum seeds | Ignores torrents shared by fewer people |
+| For a series | Complete batches, or volume by volume |
+| Formats | Order of preference |
+| Words | Words required, preferred, avoided or banned in a release name |
+
+**Try your rules** shows the result for a title without downloading anything.
+
+### Automatic search
+
+| Setting | Default |
+| --- | --- |
+| New search for a book that was not found | Every day, then every week after a month |
+| Search for new volumes of a followed series | Every 2 days |
+| Replacement of a torrent without seeds | After 24 hours |
+| Pause of a failing source | 3 hours |
+| Replacement of a book by a better release | After approval. Based on language, format or a preferred word |
+
+### Other settings
+
+| Section | Content |
+| --- | --- |
+| My account | Name, photo, password, public reading |
+| Appearance | Theme, colour, cover size, interface language |
+| Home and menu | Home sections, menu entries and order, custom links |
+| My tastes | Categories read, dismissed titles, language of books |
+| Reading | Typeface, size, background, reading direction |
+| E-readers | E-readers and OPDS applications |
+| Filing | Automatic import, reduction of oversized files, covers, library of each category |
+| People | Accounts, roles, invitations, sign-ups, limits |
+
+## Usage
+
+![Library](images/en/bibliotheque.jpg)
+
+### Search
+
+The search bar accepts a title, a series, an author, an ISBN, an EAN, the address of a page or torrent, and a magnet link. In **Library**, it searches the books on the server. Everywhere else, the catalogues.
+
+### Requests
+
+![Book page](images/en/fiche.jpg)
+
+1. Open a book page and press **Request**.
+2. For a series, select the volumes: all, some, or future ones too.
+3. Follow the progress in **Requests**.
+
+Readers see their own requests. Moderators and admins see every request, who made it, and can filter by user.
+
+* A request without result is retried automatically.
+* Another edition or language is offered when the requested one does not exist. A refusal is final.
+* Wrong file: **More > Manage this book > This is the wrong book**. The file is deleted and the search starts again.
+
+### Adding files
+
+**Library > Add a book file**. Accepted formats: epub, pdf, mobi, azw3, cbz, cbr, zip, rar, 7z, m4b, mp3.
+
+### Reading
+
+<p align="center"><img src="images/en/telephone.webp" width="720" alt="Home, book page and reader on a phone"></p>
+
+| Action | Result |
+| --- | --- |
+| **Read** | Opens the book at the last page read |
+| **Download** | Keeps the book in the application, for offline reading |
+| **Save the file** | Downloads the original file |
+
+Manga opens from right to left. The direction is changed in the reader settings.
+
+### Mobile application
+
+Requires an `https` address ([Reverse proxy](#reverse-proxy)).
+
+| System | Installation |
+| --- | --- |
+| iOS, iPadOS | Safari > **Share** > **Add to Home Screen** |
+| Android | Chrome > menu > **Add to Home screen** |
+
+### E-readers and OPDS
+
+Configuration in **Settings > E-readers**.
+
+| Device | Transfer |
+| --- | --- |
+| Kindle | Email |
+| Kobo | Sync or browser |
+| PocketBook, Vivlio, Tolino, Boox | Browser, at the `/liseuse` address |
+| KOReader, Moon+ Reader, Librera, Panels | OPDS |
+
+OPDS catalogue: `http://<IP address>:7979/opds`, with the name and password of the Tomarr account.
+
+### Accounts
+
+**Settings > People > Invite** creates a link valid for 7 days, for a single person.
+
+| Role | Rights |
+| --- | --- |
+| Reader | Read and request |
+| Moderator | Read, request, approve requests, edit metadata |
+| Admin | All |
+
+Sign-up without invitation and the number of requests per user are set in the same place.
+
+### Community
+
+Shows what is being read, the most read and the top rated books of the server.
+
+* Each user chooses on first login whether their reading is public. This can be changed in **My account**.
+* Private reading is never named. It counts in the totals from two people on.
+* Private ratings are not used.
+
+## Updating
+
+Docker Compose:
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+Docker CLI, then run the original `docker run` command again:
+
+```bash
+docker pull ghcr.io/sovajri7/tomarr:latest && docker rm -f tomarr
+```
+
+Install script, from the `tomarr` folder:
+
+```bash
+./installer.sh maj
+```
+
+## Backup and restore
+
+With Docker Compose or Docker CLI: stop the container and copy the folder mounted on `/config`.
+
+With the install script:
+
+```bash
+./installer.sh sauvegarde
+```
+
+The archive is created in `sauvegardes`. It contains the settings, accounts and passwords of every application, without the books.
+
+Restore on a new machine:
 
 ```bash
 git clone https://github.com/sovajri7/tomarr.git && cd tomarr
 ```
 
-2. Unpack your backup and run the installer again:
-
 ```bash
-sudo tar xzpf /path/to/your-backup.tgz && sudo ./installer.sh
+sudo tar xzpf /path/to/backup.tgz && sudo ./installer.sh
 ```
 
-## Open it from outside
+## Uninstalling
 
-1. First choose your password in Tomarr.
-2. Put an `https` proxy in front of port 7979: Caddy, Traefik, Nginx Proxy Manager or a Cloudflare tunnel. With Caddy:
+From the folder of the compose file:
+
+```bash
+docker compose down
+```
+
+Mounted folders stay in place, books included. With the script, the settings and, by default, the books are in `tomarr/donnees`.
+
+## Reverse proxy
+
+Caddy:
 
 ```
 tomarr.example.com {
@@ -384,51 +455,75 @@ tomarr.example.com {
 }
 ```
 
-3. Write that address in **Settings > Connections > Tomarr address**.
+Nginx:
 
-Don't expose qBittorrent or Prowlarr to the Internet, Tomarr doesn't need it.
+```nginx
+server {
+    listen 443 ssl;
+    server_name tomarr.example.com;
+    ssl_certificate     /path/to/fullchain.pem;
+    ssl_certificate_key /path/to/privkey.pem;
+    client_max_body_size 0;
 
-## If something goes wrong
+    location / {
+        proxy_pass http://192.168.1.10:7979;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
 
-Start with the log, which is in French:
+Traefik, Nginx Proxy Manager and Cloudflare tunnels also work. Then enter the public URL in **Settings > Connections > Tomarr address**.
+
+Do not expose qBittorrent or Prowlarr.
+
+## Troubleshooting
 
 ```bash
 docker logs --tail 50 tomarr
 ```
 
-| What you see | What to do |
+The log is in French.
+
+| Symptom | Solution |
 | --- | --- |
-| "Tomarr ne peut pas écrire dans son dossier" | `sudo chown -R 1000:1000 donnees/tomarr`, with your `PUID` and `PGID` |
-| "Connected, but Tomarr can't see …" with qBittorrent | correct the two folder names in **Connections**, or `TELECHARGEMENTS` in `.env` |
-| Tomarr can't find a book's file | `LIVRES` must be the folder of Grimmory's libraries |
-| A book stays "to file" for more than 12 minutes | check that Tomarr and Grimmory have the same drop folder, and a library for that category |
-| An OPDS app won't let you in | the address ends with `/opds`, the name and password are Tomarr's |
-| A site asks you to prove you are human | `./installer.sh flaresolverr` |
-| Forgotten password | press **Forgot your password?** when logging in |
-| The admin lost theirs | `docker exec tomarr python -m tomarr.secours` gives a link that works for one hour |
-| qBittorrent's password | in `.env`, line `QBITTORRENT_MDP`, user `admin` |
-| A port is taken | run `./installer.sh` again |
+| "Tomarr ne peut pas écrire dans son dossier" (Tomarr cannot write to its folder) | `sudo chown -R 1000:1000 /path/to/tomarr`, with the UID and GID of the container |
+| "Connected, but Tomarr can't see …" (qBittorrent) | Fix the download folder mapping in **Connections** |
+| "Tomarr can't find this book's file" | Mount on `/bibliotheque` the same folder as Grimmory |
+| A book stays "to file" for more than 12 minutes | Check that `/bookdrop` is the same folder in Tomarr and Grimmory, and that a library exists for the category |
+| An OPDS application refuses to connect | Check that the address ends with `/opds` and use the Tomarr account |
+| A source asks for a Cloudflare check | Install FlareSolverr: `./installer.sh flaresolverr` |
+| Forgotten password | **Forgot your password?** link on the login page |
+| Lost administrator password | `docker exec tomarr python -m tomarr.secours` prints a link valid for one hour |
+| Password of the qBittorrent installed by the script | User `admin`, password in `.env`, line `QBITTORRENT_MDP` |
+| Port already in use | Change the left part of `7979:7979`, or run `./installer.sh` again |
 
-Still stuck? [Open an issue](https://github.com/sovajri7/tomarr/issues), in English or French, with the log. Leave no password, key or personal address in it.
+## Support
 
-## The code
+[Open an issue](https://github.com/sovajri7/tomarr/issues) with the log and the version number, shown at the bottom of the settings menu. Remove passwords, API keys and addresses.
 
-Python 3.13, FastAPI, SQLite, and JavaScript without a build step. Edit a file, run `docker compose up -d --build`, and it's live. The code and its comments are in French.
+## Development
 
-| Folder | Contents |
+Python 3.13, FastAPI, SQLite. JavaScript interface, no build step.
+
+```bash
+docker compose up -d --build
+```
+
+| Folder | Content |
 | --- | --- |
-| `tomarr/` | the server |
-| `tomarr/static/` | the interface, in French, and its English version in `en.json` |
-| `grimmory/` | the optional module for Grimmory |
-| `images/logo/` | the logo, with and without background, and the banners |
-| `donnees/` | your data, created on your machine and never sent here |
+| `tomarr/` | Server |
+| `tomarr/static/` | Interface in French, English translation in `en.json` |
+| `grimmory/` | Optional module for Grimmory |
+| `images/logo/` | Logo and banners |
 
-The container runs without administrator rights and cannot modify your library. Account passwords are hashed.
+The container runs unprivileged and cannot modify the library. Account passwords are hashed.
 
-Tomarr provides no content: it searches the sources you add. It is up to you to make sure you have the right to download what you request.
+## License
 
-## Licence
+[AGPL-3.0](LICENSE). Copyright (C) 2026 sovajri7. No warranty.
 
-Copyright (C) 2026 sovajri7, under the [AGPL-3.0 licence](LICENSE). You may use, change and share Tomarr. If you distribute a modified version or open one to others over a network, share its code too. No warranty.
+`grimmory/` contains code derived from [Grimmory](https://github.com/grimmory-tools/grimmory), under the same license. Bricolage Grotesque typeface under the [OFL license](tomarr/static/OFL.txt).
 
-`grimmory/` contains code derived from [Grimmory](https://github.com/grimmory-tools/grimmory), under the same licence. The Bricolage Grotesque typeface is under the [OFL licence](tomarr/static/OFL.txt).
+Tomarr provides no content. The user is responsible for the sources they add and the files they download.
