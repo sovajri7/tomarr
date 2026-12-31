@@ -1,4 +1,4 @@
-# Grimmory et sa base de données, reliés aux mêmes dossiers que Tomarr. S'ajoute à compose.yml.
+# Grimmory et sa base de données. S'ajoute à compose.yml.
 services:
   tomarr:
     environment:
@@ -19,7 +19,7 @@ services:
       TZ: ${TZ:-Europe/Paris}
       DATABASE_URL: jdbc:mariadb://mariadb:3306/grimmory
       DATABASE_USERNAME: grimmory
-      DATABASE_PASSWORD: ${GRIMMORY_BASE_MDP:?Choisis un mot de passe pour la base dans le fichier .env}
+      DATABASE_PASSWORD: ${GRIMMORY_BASE_MDP:?mot de passe à définir dans le fichier .env}
     volumes:
       - ./donnees/grimmory:/app/data
       - ${LIVRES:-./donnees/livres}:/books
@@ -35,8 +35,8 @@ services:
       TZ: ${TZ:-Europe/Paris}
       MYSQL_DATABASE: grimmory
       MYSQL_USER: grimmory
-      MYSQL_PASSWORD: ${GRIMMORY_BASE_MDP:?Choisis un mot de passe pour la base dans le fichier .env}
-      MYSQL_ROOT_PASSWORD: ${GRIMMORY_BASE_MDP_ROOT:?Choisis un mot de passe root pour la base dans le fichier .env}
+      MYSQL_PASSWORD: ${GRIMMORY_BASE_MDP:?mot de passe à définir dans le fichier .env}
+      MYSQL_ROOT_PASSWORD: ${GRIMMORY_BASE_MDP_ROOT:?mot de passe à définir dans le fichier .env}
     volumes:
       - ./donnees/mariadb:/config
     healthcheck:
