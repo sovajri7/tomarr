@@ -5,7 +5,7 @@ import re
 import time
 
 from . import affinites, base, bibliotheque, classement, comptes, conseils, envies, gouts, grimmory, lectures, parcourir, tirage
-from .texte import cle_serie, norm
+from .texte import cle_serie, debut, decoller, dos as dos_de, norm
 
 JOUR = 86400
 MAXI, RESUMES = 90, 16
@@ -101,7 +101,7 @@ def _resume(i):
     if (v := base.cache_lire(c)) is None:
         try:
             with grimmory.Client() as g:
-                v = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", (g.livre(i).get("metadata") or {}).get("description") or "")).strip()[:500]
+                v = debut(re.sub(r"\s+", " ", dos_de((g.livre(i).get("metadata") or {}).get("description"))), 500)
         except grimmory.Erreur:
             return ""
         base.cache_ecrire(c, v, 30 * JOUR)
@@ -114,7 +114,7 @@ def carte(lot, raison="", dos=None):
     r = {**lectures._carte(f), "cle": f["serie"], "dessin": envies.CODES[f["sorte"]], "tomes": len(lot) if f["serie"] and f["numero"] is not None else 1, "raison": raison}
     if dos is None:
         return r
-    return {**r, "resume": affinites.dos(affinites.cle_de(f)) or (base.cache_lire(f"dos {f['id']}") or "" if dos else _resume(f["id"]))}
+    return {**r, "resume": decoller(affinites.dos(affinites.cle_de(f)) or (base.cache_lire(f"dos {f['id']}") or "" if dos else _resume(f["id"])))}
 
 
 def _pour_changer(l):
