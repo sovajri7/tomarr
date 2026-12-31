@@ -1,5 +1,5 @@
-import { S, GENRES, racine, h, api, cadre, couleur, icone, image, majuscule, annoncer, aller, moi, num, pastille, teinteDe, jours, pluriel, mesure, retour } from "./outils.js";
-import { piste, derouler, attente } from "./etal.js";
+import { S, GENRES, racine, h, api, cadre, couleur, icone, image, majuscule, annoncer, aller, moi, num, pastille, teinteDe, jours, pluriel, mesure, retour, oublierEcrans } from "./outils.js";
+import { piste, derouler, attente, memesRangs } from "./etal.js";
 import { deChezToi, avanceDe, mur } from "./cartes.js";
 import { bascule } from "./compte.js";
 
@@ -54,7 +54,7 @@ async function vueCommunaute(e) {
   if (e.qui) return vueLui(e);
   const droite = h("div", { class: "a-moi" }), sortes = h("div", { class: "sortes", role: "group", "aria-label": "Quelle catégorie ?", hidden: true }), corps = h("div", { class: "corps-communaute" }, h("div", { class: "piste" }, attente(8)));
   const j = cadre("communaute", h("div", { class: "page" }, h("div", { class: "titre" }, h("h1", {}, "Communauté"), droite), sortes, corps)), ecran = S.ecran; couleur(null); let r, g = "";
-  const relire = async () => { const n = await api("communaute"); if (S.ecran !== ecran) return; r = n; peindre(); };
+  let vu = ""; const relire = async () => { const n = await api("communaute"), c = JSON.stringify(n); if (S.ecran !== ecran || c === vu) return; vu = c; r = n; memesRangs(corps, peindre); };
   const publier = (oui = true) => async v => { const b = v.currentTarget; b.disabled = true; try { await rendrePublic(oui); await relire(); } catch (x) { annoncer(majuscule(x.message), true); b.disabled = false; } };
   function peindre() {
     const par = new Map([...r.gens, r.moi].map(p => [p.id, p])), tous = [r.moment, ...Object.values(r.lus), r.notes, r.aimes].flat(), la = GENRES.slice(1).filter(([id]) => tous.some(x => x.genre === id)); if (!la.some(x => x[0] === g)) g = "";
@@ -88,7 +88,7 @@ const lui = p => h("button", { type: "button", class: "lui", onclick: () => vers
 function serveur(s) {
   if (!s.livres) return null; const noms = Object.fromEntries(GENRES), dos = [], LARGE = 120; let graine = 7; const hasard = () => (graine = graine * 16807 % 2147483647) / 2147483647;
   for (const y of s.rayons) for (let k = Math.max(1, Math.round(LARGE * y.livres / s.livres)); k > 0; k--) dos.push(h("i", { "data-g": y.genre, style: `height:${(58 + 40 * hasard()).toFixed(0)}%;flex-grow:${(.7 + .9 * hasard()).toFixed(2)};--o:${(.72 + .28 * hasard()).toFixed(2)}` }));
-  const voir = y => () => { for (const c of ["filtre", "coin", "plus"]) sessionStorage.removeItem("tomarr-biblio-" + c); sessionStorage.setItem("tomarr-biblio-genre", y.genre); aller({ vue: "collection" }); };
+  const voir = y => () => { for (const c of ["filtre", "coin", "plus"]) sessionStorage.removeItem("tomarr-biblio-" + c); sessionStorage.setItem("tomarr-biblio-genre", y.genre); oublierEcrans("collection"); aller({ vue: "collection" }); };
   return h("section", { class: "le-serveur", "aria-label": "Sur le serveur" }, h("div", { class: "rangee-tete" }, h("h2", {}, h("span", {}, icone("etagere"), "Sur le serveur"))),
     h("p", { class: "dit" }, [pluriel(s.livres, "livre"), s.series && pluriel(s.series, "série"), s.pages > 999 && pluriel(s.pages, "page"), s.neufs > 0 && pluriel(s.neufs, "arrivé ce mois-ci", "arrivés ce mois-ci")].filter(Boolean).join(", ")),
     h("div", { class: "dos-serveur", "aria-hidden": "true" }, dos),
@@ -97,7 +97,7 @@ function serveur(s) {
 
 /* ---------- la page de quelqu'un. La sienne montre ce que les autres voient, et de quoi y retirer un livre ---------- */
 async function vueLui({ qui }) {
-  const corps = h("div", { class: "corps-communaute" }, h("p", { class: "dit" }, "Lecture…")), j = cadre("communaute", h("div", { class: "page" }, retour("Communauté"), corps)), ecran = S.ecran; couleur(null);
+  const corps = h("div", { class: "corps-communaute" }, h("p", { class: "dit" }, "Lecture…")), j = cadre("communaute", h("div", { class: "page" }, retour("Communauté"), corps)), ecran = Object.assign(S.ecran, { dedans: true }); couleur(null);
   const relire = async () => { const r = await api("communaute/" + qui); if (S.ecran === ecran) peindre(r); };
   const cacher = async (x, oui) => { await api("communaute/cacher", "PUT", { livre: x.id, oui }); await relire(); };
   function peindre(r) {
