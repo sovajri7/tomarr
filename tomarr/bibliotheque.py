@@ -53,7 +53,7 @@ def fiche(x):
     nom = serie_du_titre(x)
     serie, ext = x["serie"] or nom or "", x["fichier"].rsplit(".", 1)[-1].lower() if "." in x["fichier"] else {"CBX": "cbz"}.get(x["type"], x["type"].lower())
     return {"id": x["id"], "bib": x.get("bib_id"), "lieu": x.get("bib"), "dessin": est_dessin(x), "sorte": famille(x), "serie": cle_serie(serie), "nom_serie": serie, "nom": cle_serie(nom or ""), "numero": numero(x), "titre": x["titre"], "auteurs": x["auteurs"], "langue": x["langue"], "format": JUMEAUX.get(ext, ext),
-            "couv": x.get("couv") or "", **{k: x.get(k) for k in ("chemin", "fid", "ko", "type", "ajout", "genres", "pages", "paru", "isbn")}, "avis": list(x.get("avis") or (0, 0))}
+            "couv": (habits.get(x["id"]) or (x.get("couv") or "",))[0], **{k: x.get(k) for k in ("chemin", "fid", "ko", "type", "ajout", "genres", "pages", "paru", "isbn")}, "avis": list(x.get("avis") or (0, 0))}
 
 
 LISIBLES = {"cbz", "cbr", "cbt", "cbx", "zip", "rar", "7z", "epub", "pdf", "m4b", "mp3", "audiobook", "flac", "opus", "ogg", "aac", "wav"}
@@ -64,22 +64,38 @@ def lire(f):
     return f["id"] if f and f.get("format") in LISIBLES else None
 
 
-_retouches = itertools.count(1)
+_retouches, _plume = itertools.count(1), threading.Lock()
+habits = {}  # livre -> (la couverture qu'on vient de lui choisir, celle d'avant), le temps que Grimmory l'enregistre
+
+
+def _retoucher(f):
+    """Un changement à la fois dans la liste des livres en mémoire."""
+    global _etat
+    with _plume:
+        _etat = {**_etat, "retouche": next(_retouches), "fiches": f(_etat.get("fiches") or [])}
 
 
 def retirer(i):
     """Ce livre vient d'être supprimé : il disparaît tout de suite, la relecture complète suit."""
-    global _etat
-    _etat = {**_etat, "retouche": next(_retouches), "fiches": [f for f in _etat.get("fiches") or [] if f["id"] != i]}
+    _retoucher(lambda l: [f for f in l if f["id"] != i])
     rafraichir()
+
+
+def habiller(i, v=None):
+    """La couverture de ce livre change tout de suite sur tous les écrans, avant que Grimmory l'ait enregistrée. Sans `v`, celle d'avant revient."""
+    def f(l):
+        avant = habits.pop(i)[1] if i in habits else next((x.get("couv") or "" for x in l if x["id"] == i), "")
+        if v:
+            habits[i] = (v, avant)
+        return [{**x, "couv": v or avant} if x["id"] == i else x for x in l]
+    _retoucher(f)
 
 
 def remettre(brut):
     """Cette fiche vient d'être corrigée : la nouvelle version se voit tout de suite, la relecture complète suit."""
-    global _etat
     from .grimmory import reduire
     n = fiche(reduire(brut))
-    _etat = {**_etat, "retouche": next(_retouches), "fiches": [n if f["id"] == n["id"] else f for f in _etat.get("fiches") or []]}
+    _retoucher(lambda l: [n if f["id"] == n["id"] else f for f in l])
     rafraichir()
 
 
@@ -176,7 +192,10 @@ def _relire(max_age=0):
             neuf = None
         if neuf and (neuf["nombre"] or not _etat["nombre"]):  # un disque absent ne vide pas la bibliothèque
             _indexer(neuf)
-            _etat = neuf
+            with _plume:
+                for f in neuf.get("fiches") or []:  # choisie pendant la relecture
+                    f["couv"] = (habits.get(f["id"]) or (f["couv"],))[0]
+                _etat = neuf
             _garder()
         else:
             _etat["quand"] = time.time()
