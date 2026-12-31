@@ -215,7 +215,7 @@ function vueReglages(e) {
   let tour = 0, r = null, sonder = null, cible = "";
   const vers = (id, vise = "") => { cible = vise; aller({ vue: "reglages", partie: id }, large()); };
   const porte = ([id, nom, signe]) => { const b = h("button", { type: "button", class: "porte-reglage", onclick: () => vers(id) }, signe ? icone(signe) : pastille(moi().nom), h("span", {}, nom), h("i", { hidden: true })); portes.set(id, b); return b; };
-  menu.append(...(admin() ? [h("h2", {}, "Toi")] : []), ...TOI.map(porte), ...(admin() ? [h("h2", {}, "Serveur"), ...MAISON.map(porte)] : []));
+  menu.append(...(admin() ? [h("h2", {}, "Toi")] : []), ...TOI.map(porte), ...(admin() ? [h("h2", {}, "Serveur"), ...MAISON.map(porte)] : []), h("p", { class: "dit numero-version", translate: "no" }, `Tomarr ${S.etat.version}`));
   const compter = (id, n) => { const i = portes.get(id)?.lastChild; if (i) { i.hidden = !n; i.className = typeof n === "number" ? "" : "point"; i.textContent = typeof n === "number" ? n : ""; } };
   /* chercher : le nom, sa traduction, et ses autres noms */
   q.addEventListener("input", () => {
