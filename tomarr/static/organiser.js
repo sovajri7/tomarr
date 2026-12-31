@@ -32,7 +32,7 @@ export function rangement(enHaut) {
   let l = [], autres = [], envoi = Promise.resolve();
   const recevoir = x => { l = x.plan; autres = x.autres; peindre(); };
   /* les gestes partent dans l'ordre où ils sont faits */
-  const garder = neuf => { envoi = envoi.then(async () => { try { recevoir(await api("accueil/plan", "PUT", { sections: neuf })); oublierEcrans(); S.vues.accueil.rafraichir(); } catch (x) { annoncer(majuscule(x.message), true); recevoir(await api("accueil/plan")); } }).catch(() => {}); };
+  const garder = neuf => { envoi = envoi.then(async () => { try { recevoir(await api("accueil/plan", "PUT", { sections: neuf })); oublierEcrans("accueil"); S.vues.accueil.rafraichir(); } catch (x) { annoncer(majuscule(x.message), true); recevoir(await api("accueil/plan")); } }).catch(() => {}); };
   function peindre() {
     r.poser(l);
     const lots = new Map(); for (const x of autres) lots.has(x.groupe) ? lots.get(x.groupe).push(x) : lots.set(x.groupe, [x]);
