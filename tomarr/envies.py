@@ -7,6 +7,11 @@ from .texte import cle_serie, debut, norm
 
 CODES = {"texte": 0, "dessin": 1, "audio": 2}
 SORTES = ("aime", "liste")
+MAXI = 5000
+
+
+class Plein(ValueError):
+    """Cinq mille livres aimés ou à lire : chaque page les relit, il faut une fin."""
 _memo = {}
 
 
@@ -39,6 +44,8 @@ def _poser(u, o, k):
         if s in k:
             v[s] = (v[s] or time.time()) if k[s] else 0
     c = x["cle"] if x else l[0]
+    if not x and any(v.values()) and len(ici) >= MAXI:
+        raise Plein("Tu as déjà 5000 livres aimés ou à lire. Retires-en avant d'en ajouter.")
     if not any(v.values()):
         base.executer("DELETE FROM envies WHERE utilisateur=? AND cle=?", u["id"], c)
     else:
