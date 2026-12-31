@@ -18,7 +18,7 @@ from pathlib import Path
 import httpx
 from lxml import etree
 
-from . import allege, base, controle
+from . import allege, base, bornes, controle, reseau
 from .texte import (au_titre, DESSINES, RE_TOME, RE_TOME_CHAPITRES, nettoyer, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, couverture, en_trop, est_chapitre, norm, numero_fichier, titre_du_fichier, titres_propres, tome_nomme)
 
 journal = logging.getLogger("tomarr")
@@ -30,6 +30,10 @@ PAGE, NOTICE, LIVRE = 80_000_000, 10_000_000, 4_000_000_000  # au-delà : une pa
 
 class Erreur(Exception):
     pass
+
+
+class Piege(Erreur):
+    """Un fichier fait pour remplir le disque ou la mémoire : on ne le range pas, même sans fiche."""
 
 
 def ext(p):
@@ -46,7 +50,7 @@ def utile(p):
 
 
 def nom_sur(s, maxi=200):
-    s = re.sub(r'[<>"|?*\x00-\x1f]', "", re.sub(r"\s*[:/\\]\s*", " - ", s or ""))
+    s = re.sub(r'[<>"|?*\x00-\x1f]', "", re.sub(r"(?:(?<!\s)\s++)?[:/\\]\s*+", " - ", s or ""))
     s = re.sub(r"\s+", " ", s).strip(" .")
     while len(s.encode()) > maxi:
         s = s[:-1].rstrip()
@@ -93,16 +97,32 @@ def petit(z, nom, maxi=NOTICE):
     """Une notice d'un EPUB ou d'un CBZ : lue seulement si elle a la taille d'une notice."""
     if z.getinfo(nom).file_size > maxi:
         raise Erreur("une notice de ce fichier est anormalement grosse")
-    return z.read(nom)
+    return bornes.lire(z, nom, maxi)
+
+
+def _table(archive, option):
+    """La liste d'une archive que Python n'ouvre pas, arrêtée si elle n'en finit pas. None : illisible."""
+    p = subprocess.Popen(["bsdtar", option, str(archive)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    garde = threading.Timer(600, p.kill)
+    garde.start()
+    try:
+        t = p.stdout.read(bornes.TABLE)
+        if len(t) == bornes.TABLE:
+            p.kill()
+            raise Piege("cette archive contient beaucoup trop de fichiers")
+        return None if p.wait() else t.decode("utf8", "replace").splitlines()
+    finally:
+        garde.cancel()
+        p.stdout.close()
+        p.wait()
 
 
 def extraire(archive, dest):
     """Décompresse après avoir vérifié la taille annoncée, puis surveille la vraie."""
-    r = subprocess.run(["bsdtar", "-tvf", str(archive)], capture_output=True, text=True, errors="replace", timeout=600)
-    if r.returncode:
+    if (table := _table(archive, "-tvf")) is None:
         raise Erreur("archive illisible ou protégée par mot de passe")
     total = 0
-    for l in r.stdout.splitlines():
+    for l in table:
         c = l.split(None, 5)
         total += int(c[4]) if len(c) > 4 and c[4].isdigit() else 0
     maxi = min(MAX_OCTETS, shutil.disk_usage(dest).free * 0.8)
@@ -122,11 +142,10 @@ def sommaire(archive):
     """Les noms des fichiers d'une archive, sans l'ouvrir. Rien si elle est illisible : la suite dira pourquoi."""
     try:
         if zipfile.is_zipfile(archive):
-            with zipfile.ZipFile(archive) as z:
-                return [i.filename for i in z.infolist() if not i.is_dir()]
-        r = subprocess.run(["bsdtar", "-tf", str(archive)], capture_output=True, text=True, errors="replace", timeout=600)
-        return [l for l in r.stdout.splitlines() if not l.endswith("/")]
-    except (OSError, zipfile.BadZipFile, subprocess.TimeoutExpired):
+            with bornes.ouvrir(archive) as z:
+                return [i.filename[-1000:] for i in z.infolist() if not i.is_dir()]
+        return [l[-1000:] for l in _table(archive, "-tf") or () if not l.endswith("/")]
+    except (OSError, zipfile.BadZipFile, Erreur):
         return []
 
 
@@ -195,7 +214,7 @@ def comicinfo(m, pages, ancien=None):
 def lire_page(archive, z, i):
     """Une page de l'archive. Si elle est abîmée, on rend ce qui reste lisible (ou None) et False."""
     try:
-        return z.read(i), True
+        return bornes.lire(z, i, PAGE), True
     except (zlib.error, zipfile.BadZipFile, EOFError, OSError):
         pass
     if i.compress_size > PAGE:
@@ -228,13 +247,15 @@ def faire_cbz(source, dest, m):
     try:
         if isinstance(source, (str, Path)):
             if zipfile.is_zipfile(source):
-                with zipfile.ZipFile(source) as z:
+                with bornes.ouvrir(source) as z:
                     noms = [i for i in z.infolist() if not i.is_dir() and utile(i.filename) and ext(i.filename) in EXT_IMAGE]
-                    if noms:
+                    if noms and all(i.compress_type in bornes.SURES for i in noms):  # une compression rare passe par bsdtar, surveillé pendant qu'il écrit
+                        if sum(i.file_size for i in noms) > min(MAX_OCTETS, shutil.disk_usage(Path(dest).parent).free * 0.8):
+                            raise Piege("archive trop grosse pour être ouverte")
                         if any(i.flag_bits & 1 for i in noms):
                             raise Erreur("archive protégée par mot de passe")
                         noms.sort(key=lambda i: ordre(i.filename))
-                        anc = next((z.read(i) for i in z.infolist() if os.path.basename(i.filename).lower() == "comicinfo.xml" and i.file_size < 2 ** 20), None)
+                        anc = next((bornes.lire(z, i) for i in z.infolist() if os.path.basename(i.filename).lower() == "comicinfo.xml" and i.file_size < 2 ** 20 and i.compress_type in bornes.SURES), None)
                         with zipfile.ZipFile(dest, "w", zipfile.ZIP_STORED, allowZip64=True) as s:
                             dates = {}
 
@@ -291,9 +312,9 @@ DC, OPF = "http://purl.org/dc/elements/1.1/", "http://www.idpf.org/2007/opf"
 def faire_epub(source, dest, m):
     analyse = etree.XMLParser(resolve_entities=False, no_network=True, recover=True)
     try:
-        with zipfile.ZipFile(source) as z:
-            if sum(i.file_size for i in z.infolist()) > LIVRE:
-                raise Erreur("cet EPUB est anormalement gros")
+        with bornes.ouvrir(source) as z:
+            if sum(i.file_size for i in z.infolist()) > LIVRE or any(i.compress_type not in bornes.SURES for i in z.infolist()):
+                raise Piege("cet EPUB est anormalement gros")
             c = etree.fromstring(petit(z, "META-INF/container.xml"), analyse)
             chemin = next(e.get("full-path") for e in c.iter() if str(e.tag).endswith("rootfile"))
             x = etree.fromstring(petit(z, chemin), analyse)
@@ -384,16 +405,20 @@ def pochette(m, dossier=None):
     u = m.get("image") or ""
     if httpx.URL(u).host.endswith(tuple(IMAGES_OK) + (".mzstatic.com",)):
         try:
-            r = httpx.get(u, timeout=20)
-            if r.status_code == 200 and r.headers.get("content-type", "").startswith("image/") and len(r.content) > 1000:
-                return r.content
+            etat, sorte, b = reseau.prendre(u)
+            if etat == 200 and sorte.startswith("image/") and len(b) > 1000:
+                return b
         except httpx.HTTPError:
             pass
     return None
 
 
+# Un « MP3 » peut être en vérité une liste de lecture qui désigne un autre fichier du serveur, ou une adresse de la maison : ffmpeg n'ouvre que de vrais sons, et rien d'autre que le fichier donné.
+SONS = ("-format_whitelist", "mp3,mov,flac,ogg,wav,w64,aac,matroska,asf,aiff,ape,wv,ac3,eac3,dts,tta,amr,caf,mpc,mpc8", "-protocol_whitelist", "file")
+
+
 def sonde(p):
-    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration,bit_rate:format_tags=title:stream=codec_type,codec_name,channels,bit_rate",
+    r = subprocess.run(["ffprobe", *SONS, "-v", "error", "-show_entries", "format=duration,bit_rate:format_tags=title:stream=codec_type,codec_name,channels,bit_rate",
                         "-of", "json", str(p)], capture_output=True, text=True, timeout=120)
     try:
         j = json.loads(r.stdout)
@@ -420,7 +445,7 @@ def fusionner_audio(pistes, dest, avance=lambda f: None):
 
         def une(k):
             s = t / f"{k:05}.m4a"
-            _ff(["-i", pistes[k], "-map", "0:a:0", "-vn", "-map_metadata", "-1", "-c:a", "aac", "-b:a", debit, "-ac", canaux, "-ar", 44100, s])
+            _ff([*SONS, "-i", pistes[k], "-map", "0:a:0", "-vn", "-map_metadata", "-1", "-c:a", "aac", "-b:a", debit, "-ac", canaux, "-ar", 44100, s])
             fait[0] += 1
             avance(fait[0] / len(pistes) * 0.95)
             return s
@@ -484,6 +509,13 @@ def dossier_temp():
     d = base.CONFIG / "tmp"
     d.mkdir(parents=True, exist_ok=True)
     return d
+
+
+def balayer():
+    """Ce qu'un arrêt en plein travail a laissé dans le dossier de préparation : personne n'y reviendra."""
+    for p in dossier_temp().glob("tmp*"):  # les livres déposés et les téléchargements en attente ont leur propre ménage
+        if p.lstat().st_mtime < time.time() - 86400:
+            shutil.rmtree(p, ignore_errors=True) if p.is_dir() and not p.is_symlink() else p.unlink(missing_ok=True)
 
 
 def francais(isbn):
@@ -626,7 +658,7 @@ def _pareils(a, b):
     try:
         if zipfile.is_zipfile(a) and zipfile.is_zipfile(b):
             def pages(p):
-                with zipfile.ZipFile(p) as z:
+                with bornes.ouvrir(p) as z:
                     return sorted((i.filename, i.CRC, i.file_size) for i in z.infolist() if i.filename != "ComicInfo.xml" and not i.filename.endswith(".opf"))
             return pages(a) == pages(b)
         if os.path.getsize(a) != os.path.getsize(b):
@@ -714,6 +746,8 @@ def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depos
                     try:
                         if f == e:
                             (faire_epub if e == "epub" else faire_pdf)(src[0], tmp, m)
+                    except Piege:
+                        raise
                     except Erreur:
                         shutil.copyfile(src[0], tmp)  # mieux vaut le livre sans fiche que pas de livre
                         soucis.append(f"{m['nom']}.{e} : déposé sans fiche d'infos")
