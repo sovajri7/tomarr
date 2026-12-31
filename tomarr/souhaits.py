@@ -53,7 +53,7 @@ def demander(u, o, choix, numeros, suivre, priorite=None):
     if u["prefs"].get("livres"):
         o = {**o, "voulue": u["prefs"]["livres"]}  # ses livres à lui, dans sa langue
     if u["niveau"] >= comptes.MODERER:
-        return {"id": demandes.creer(o, choix, numeros, suivre, priorite), "accord": False}
+        return {"id": demandes.creer(o, choix, numeros, suivre, priorite, [u["id"]]), "accord": False}
     c = demandes.cles(o)
     ancien = next((s for s in de(u["id"]) if c & demandes.cles(s["oeuvre"]) and not demandes.homonymes(o, s["oeuvre"])), None)
     if not (ancien and ancien["etat"] == "attente"):
@@ -61,7 +61,7 @@ def demander(u, o, choix, numeros, suivre, priorite=None):
         if n == 0:
             raise HTTPException(429, f"Tu as fait tes {u['limite']} demandes de la semaine. La prochaine sera possible {_jour(quand)}.")
     if u["direct"]:
-        d = demandes.creer(o, choix, numeros, suivre)
+        d = demandes.creer(o, choix, numeros, suivre, par=[u["id"]])
         if ancien and ancien["etat"] != "refuse":
             _maj(ancien["id"], demande=d, etat="accepte", vu="")
         else:
@@ -170,7 +170,7 @@ def repondre(i: int, oui: bool = Body(), mot: str = Body("")):
     if not oui:
         _maj(i, etat="refuse", mot=" ".join(mot.split())[:200], par=comptes.moi()["id"])
         return {"id": None}
-    d = demandes.creer(s["oeuvre"], s["choix"], s["numeros"], bool(s["suivre"]))
+    d = demandes.creer(s["oeuvre"], s["choix"], s["numeros"], bool(s["suivre"]), par=[s["utilisateur"]])
     _maj(i, etat="accepte", demande=d, par=comptes.moi()["id"])
     return {"id": d}
 
@@ -185,10 +185,16 @@ def retirer(i: int):
     return {"ok": True}
 
 
-def demandeurs():
-    """demande -> les noms de ceux qui l'ont faite."""
-    noms, r = {p["id"]: p["nom"] for p in comptes.toutes()}, {}
-    for l in base.sql("SELECT DISTINCT demande, utilisateur FROM souhaits WHERE demande IS NOT NULL AND cache=0"):
-        if l["utilisateur"] in noms:
-            r.setdefault(l["demande"], []).append(noms[l["utilisateur"]])
+def nommer():
+    """Une fonction qui change des numéros de comptes en noms. Un compte supprimé n'en a plus."""
+    noms = {p["id"]: p["nom"] for p in comptes.toutes()}
+    return lambda par: [noms[i] for i in par if i in noms]
+
+
+def combien():
+    """compte -> le nombre de ses demandes, celles qui attendent un accord comprises."""
+    r = {l["utilisateur"]: l["n"] for l in base.sql("SELECT utilisateur, count(*) n FROM souhaits WHERE etat='attente' GROUP BY utilisateur")}
+    for d in demandes.partagees():
+        for i in d["par"]:
+            r[i] = r.get(i, 0) + 1
     return r
