@@ -7,7 +7,7 @@ import time
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
 
-from . import base, comptes, grimmory, inscription, lectures, liseuses, logos, regles, sources
+from . import base, comptes, grimmory, inscription, lectures, liseuses, logos, regles, souhaits, sources
 from .comptes import connecte
 from .texte import PARLEES
 
@@ -194,7 +194,7 @@ def me_relier(nom: str = Body(), mdp: str = Body()):
 # ---------- les personnes : réservé à l'admin ----------
 @routes.get("/api/personnes", dependencies=porte)
 def personnes():
-    n = {l["utilisateur"]: l["n"] for l in base.sql("SELECT utilisateur, count(*) n FROM souhaits GROUP BY utilisateur")}
+    n = souhaits.combien()
     return {"personnes": [{"id": u["id"], "nom": u["nom"], "role": u["role"], "actif": bool(u["actif"]), "direct": u["accorde"], "adulte": bool(u["adulte"]), "limite": u["limite"], "vu": u["vu"], "cree": u["cree"], "demandes": n.get(u["id"], 0), "lit": bool(u["grim_nom"])} for u in comptes.toutes()],
             "invitations": [dict(l) for l in base.sql("SELECT rowid id, cree, expire, role, direct FROM invitations WHERE pour IS NULL AND expire>? ORDER BY cree DESC", time.time())], "adresse": base.lire("adresse"),
             "inscription": inscription.mode(), "attente": inscription.en_attente(), "oublis": inscription.oublis()}
