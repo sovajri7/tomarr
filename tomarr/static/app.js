@@ -1,5 +1,5 @@
 import { LANGUE, prete, changerLangue } from "./langue.js";
-import { S, GENRES, racine, h, api, afficher, quitter, demonter, annoncer, masquer, teinte, allure, fichier, majuscule, poserTete, aller } from "./outils.js";
+import { S, GENRES, racine, h, api, afficher, quitter, demonter, annoncer, masquer, teinte, allure, fichier, majuscule, poserTete, aller, sienne } from "./outils.js";
 import { oublierAccueil } from "./accueil.js";
 import { oublierRayons } from "./decouvrir.js";
 import "./recherche.js";
@@ -7,6 +7,7 @@ import "./fiche.js";
 import "./demandes.js";
 import "./biblio.js";
 import "./liste.js";
+import "./profil.js";
 import "./livre.js";
 import "./calendrier.js";
 import { demanderPublic } from "./communaute.js";
@@ -34,14 +35,15 @@ const selonAdresse = () => {
   if (GENRES.some(g => g[0] === vue && vue !== "tout")) return { vue: "categorie", genre: vue, coin: x?.startsWith("d-") ? x : undefined, liste: x?.startsWith("d-") ? y : x };
   if (vue === "bibliotheque") return { vue: "collection" };
   if (vue === "ma-liste") return { vue: "liste", sorte: x };
+  if (vue === "liste" && /^-?\d+$/.test(x || "")) return { vue: "laliste", id: +x };
   if (vue === "chez" && x) return { vue, q: x };
   if (vue === "serie" && y) return { vue, dessin: +x, nom: y };
   if (vue === "lire") return { vue: "collection" };
   if (vue === "reglages") return { vue, partie: x };
   if (vue === "communaute") return { vue, qui: n || undefined };
-  return S.vues[vue] && vue !== "recherche" ? { vue } : !a || vue || ["fiche", "auteur"].includes(a) ? { vue: "accueil" } : { vue: "recherche", q: a };
+  return S.vues[vue] && vue !== "recherche" ? { vue } : !a.replace(/^\/+/, "") || vue || ["fiche", "auteur"].includes(a) ? { vue: "accueil" } : { vue: "recherche", q: a };
 };
-window.addEventListener("popstate", e => { document.querySelectorAll("dialog").forEach(d => d.close()); if (!S.etat.connecte || document.querySelector(".question-public")) return demarrer(); quitter(); afficher(e.state || selonAdresse(), true); });
+window.addEventListener("popstate", e => { document.querySelectorAll("dialog").forEach(d => d.close()); if (!S.etat.connecte || document.querySelector(".question-public")) return demarrer(); quitter(); afficher(sienne(e.state) || selonAdresse(), true); });
 window.addEventListener("keydown", e => {  /* « / » ou Ctrl K : chercher, d'où que l'on soit */
   if (document.querySelector(".liseuse")) return;
   if ((e.key === "/" && !e.target.closest("input,textarea,select")) || (e.key.toLowerCase() === "k" && (e.ctrlKey || e.metaKey))) { const q = document.getElementById("q"); if (q && !document.querySelector("dialog[open]")) { e.preventDefault(); q.focus(); q.select(); } }
@@ -55,7 +57,7 @@ function porte({ titre, dit, champs, bouton, envoyer, apres = [] }) {
   const mot = h("p", { class: "dit ko", role: "alert" }), b = h("button", { class: "bouton" }, bouton);
   racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, h("img", { src: fichier("logo.svg"), alt: "" }), h("h1", {}, titre), dit && h("p", {}, dit), h("form", { onsubmit: async e => {
     e.preventDefault(); mot.textContent = ""; b.disabled = true;
-    try { const suite = await envoyer(); if (suite) return suite(); history.replaceState(null, "", "/"); await demarrer(); } catch (x) { mot.textContent = x.message; b.disabled = false; champs[champs.length - 1][0].select(); }
+    try { const suite = await envoyer(); if (suite) return suite(); history.replaceState(null, "", "/"); if (S.servi) return location.reload(); await demarrer(); } catch (x) { mot.textContent = x.message; b.disabled = false; champs[champs.length - 1][0].select(); }
   } }, champs.map(c => c[1]), b, mot), apres.some(Boolean) && h("div", { class: "porte-suite" }, apres), h("button", { type: "button", class: "lien autre-langue", translate: "no", onclick: () => { try { sessionStorage.setItem("tomarr-langue-porte", "1"); } catch { /* navigation privée */ } changerLangue(LANGUE === "fr" ? "en" : "fr"); } }, LANGUE === "fr" ? "English" : "Français"))));
   (champs.find(c => !c[0].value) || champs[0])[0].focus();
 }
@@ -102,15 +104,15 @@ async function demarrer() {
   let hors = false; try { const tot = window.tomarrEtat; window.tomarrEtat = null; const r = await tot || await fetch("/api/etat"); S.etat = await r.json(); hors = r.headers.get("X-Hors") === "1"; } catch { return racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, h("h1", {}, "Tomarr"), h("p", {}, "Le serveur ne répond pas. Recharge la page dans un instant.")))); }
   const invite = /^#\/invitation\/([\w-]{20,})$/.exec(location.hash);
   if (S.etat.connecte && !invite && await accorder()) return;
-  if (S.etat.connecte && !invite) { masquer(S.etat.masquer); teinte(S.etat.theme); allure(); if (S.etat.choisir && !hors) return demanderPublic(demarrer); horsLigne(hors); verifierHors(); suivre(); return S.etat.accueillir ? aller({ vue: "premiers-pas" }, true) : afficher(history.state || (/^(#\/?)?$/.test(location.hash) ? { vue: S.etat.ecran?.depart || "accueil" } : selonAdresse())); }
+  if (S.etat.connecte && !invite) { S.servi = true; masquer(S.etat.masquer); teinte(S.etat.theme); allure(); if (S.etat.choisir && !hors) return demanderPublic(demarrer); horsLigne(hors); verifierHors(); suivre(); return S.etat.accueillir ? aller({ vue: "premiers-pas" }, true) : afficher(sienne(history.state) || (/^(#\/?)?$/.test(location.hash) ? { vue: S.etat.ecran?.depart || "accueil" } : selonAdresse())); }
   S.taire?.(); oublierAccueil();
   if (invite) return parInvitation(invite[1]);
   if (S.etat.initialise && location.hash === "#/inscription" && S.etat.inscription) return sInscrire();
   if (S.etat.initialise && location.hash === "#/oubli") return oublie();
-  const neuf = !S.etat.initialise, nom = S.etat.seul && !neuf ? null : nomDe(), mdp = motDePasse(neuf ? "Choisis un mot de passe" : "Mot de passe", neuf);
-  porte({ titre: "Tomarr", dit: neuf ? "Ce premier compte sera celui de l'admin." : null, champs: [nom, mdp].filter(Boolean), bouton: neuf ? "Créer et entrer" : "Entrer",
+  const neuf = !S.etat.initialise, nom = S.etat.seul && !neuf ? null : nomDe(), mdp = motDePasse(neuf ? "Choisis un mot de passe" : "Mot de passe", neuf), code = neuf && S.etat.code && saisie("Code écrit dans le journal de Tomarr", { autocomplete: "off", autocapitalize: "characters", maxlength: "20", placeholder: "docker logs tomarr" });
+  porte({ titre: "Tomarr", dit: neuf ? "Ce premier compte sera celui de l'admin." : null, champs: [nom, mdp, code].filter(Boolean), bouton: neuf ? "Créer et entrer" : "Entrer",
     apres: neuf ? [] : [S.etat.inscription && versPorte("Créer un compte", "#/inscription", "bouton doux"), versPorte("Mot de passe oublié ?", "#/oubli")],
-    envoyer: () => api(neuf ? "initialiser" : "connexion", "POST", { nom: nom?.[0].value || "", mdp: mdp[0].value, ...(neuf ? { langue: LANGUE } : {}) }).then(() => null) });
+    envoyer: () => api(neuf ? "initialiser" : "connexion", "POST", { nom: nom?.[0].value || "", mdp: mdp[0].value, ...(neuf ? { langue: LANGUE, code: code ? code[0].value : "" } : {}) }).then(() => null) });
 }
 S.demarrer = demarrer;
 S.relireEtat = async () => { S.etat = await api("etat"); allure(); };
