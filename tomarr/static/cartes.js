@@ -20,10 +20,12 @@ export function ouvrir(o, numero, img) {
 export const etiquetteLangue = l => l && l !== (S.etat.livres || "fr") && LANGUES[l] ? h("span", { class: "langue" }, LANGUES[l]) : null;
 /* la part déjà lue, en bas de la couverture */
 export const avanceDe = p => h("span", { class: "avance", role: "img", "aria-label": `${Math.round(p)} % lus` }, h("i", { style: `width:${Math.max(3, Math.min(100, p))}%` }));
+/* le mot de trop du bandeau : il s'efface sur une carte étroite, et plus tôt quand il est long */
+export const deTrop = (t, tres) => h("span", { class: "long" + (tres ? " tres" : "") }, t);
 /* une bande de papier autour de la couverture, comme sur les mangas neufs : elle dit ce que tu en as, et rien quand tu n'en as rien */
 export function bande(o) {
   const n = (o.possede || 0) + (o.depose || 0);
-  const [c, t] = o.complet && !o.possede && o.depose ? ["attend", S.etat?.grimmory ? "En rangement" : "À finaliser"] : o.complet ? ["tout", o.est_serie && o.possede > 1 ? [h("span", { class: "long" }, "Tu as les "), `${o.possede} ${o.chapitres ? "chapitres" : "tomes"}`] : "Tu l'as"]
+  const [c, t] = o.complet && !o.possede && o.depose ? ["attend", S.etat?.grimmory ? "En rangement" : "À finaliser"] : o.complet ? ["tout", o.est_serie && o.possede > 1 ? [deTrop("Tu as les ", o.chapitres || o.possede > 99), `${o.possede} ${o.chapitres ? "chapitres" : "tomes"}`] : "Tu l'as"]
     : o.est_serie && n ? ["partie", o.reste ? `${n} sur ${n + o.reste}` : `Tu en as ${n}`] : n ? ["tout", "Tu l'as"] : o.demande ? ["demande", o.demande.accord ? "En attente" : o.demande.suivre ? "Suivie" : "Demandé"] : [];
   return c ? h("span", { class: "obi " + c, title: o.reste ? `Il t'en manque ${o.reste}` : null }, t) : null;
 }
