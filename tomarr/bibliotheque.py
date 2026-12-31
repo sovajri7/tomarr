@@ -7,7 +7,7 @@ import re
 import threading
 import time
 
-from . import base, homonymie
+from . import adultes, base, comptes, homonymie
 from .texte import JUMEAUX, EXT_AUDIO, EXT_BD, EXT_LIVRE, RE_TOME, VIDES, cle_serie, mots, nettoyer, nombre, norm, numero_fichier
 
 VIDE = {"quand": 0, "series": {}, "livres": [], "nombre": 0, "noms": {}, "auteurs": {}, "editions": {}, "attente": [], "titres": {}, "exact": False, "fiches": []}
@@ -19,7 +19,7 @@ RE_PREFIXE = re.compile(r"^\s*!?(\d{1,3}(?:\.\d)?)\.\s+(?=\S)")  # « 16. The Pr
 RE_EDITION = re.compile(r"\b(int[ée]grale|deluxe|de luxe|perfect|prestige|kanzenban|ultimate|double|omnibus|star edition|[ée]dition (?:originale|collector|grand format))\b", re.I)
 RE_SANS_EDITION = re.compile(RE_EDITION.pattern + r"|\b[ée]dition\b", re.I)
 RE_DESSIN = re.compile(r"\b(mangas?|bds?|comics?|webtoons?|bandes? dessinees?|manhwas?)\b")
-RE_COUPE = re.compile(r"\s*[:(\[]|\s+[-–]\s+|,\s+tome\b", re.I)
+RE_COUPE = re.compile(r"(?:(?<!\s)\s++)?[:(\[]|(?<!\s)\s++[-–]\s++|,\s++tome\b", re.I)
 
 
 def serie_du_fichier(nom):
@@ -245,7 +245,21 @@ def index(max_age=600, attendre=False):
             _relire(max_age)
         else:
             rafraichir(max_age)
-    return _etat
+    u = comptes.moi()
+    return _sans_reserves() if u and not u["adulte"] and base.lire("reserves", []) else _etat
+
+
+_sans = {"v": None, "e": None}
+
+
+def _sans_reserves():
+    """L'inventaire de ceux qui n'ont pas droit aux œuvres pour adultes."""
+    e = _etat
+    v = (e["quand"], e.get("retouche"), len(e.get("fiches") or []), base.version("reglages"))
+    if _sans["v"] != v:
+        _sans.update(v=v, e={**e, "retouche": f"{e.get('retouche')} sans", "fiches": [f for f in e.get("fiches") or [] if not adultes.reserve(f)],
+                        "series": {k: x for k, x in (e.get("series") or {}).items() if k[0] not in base.lire("reserves", [])}})
+    return _sans["e"]
 
 
 RE_CHAPITRE = re.compile(r"\bchapitre \d", re.I)
@@ -282,6 +296,23 @@ def tomes_possedes(noms, genre, attendre=False, o=None):
         if (l := i["series"].get((c, f))) and not homonyme(c, f, o):
             r |= l
     return r
+
+
+_premiers = {"v": None, "de": None, "par": {}}
+
+
+def premier(noms, genre, o=None):
+    """Le tome 1 rangé de cette série : c'est lui qui la représente."""
+    from .avoir import famille
+    i, f = index(), famille(genre)
+    l, v = i.get("fiches") or [], (i.get("quand"), i.get("retouche"))
+    if _premiers["de"] is not l or _premiers["v"] != v:
+        par = {}
+        for x in l:
+            for c in {x["serie"], x["nom"]} - {""} if x["numero"] == 1 else ():
+                par.setdefault((c, x["sorte"]), x)
+        _premiers.update(v=v, de=l, par=par)
+    return next((x for c in {cle_serie(n) for n in noms} if (x := _premiers["par"].get((c, f))) and not homonyme(c, f, o)), None)
 
 
 _rangees = {"v": None, "de": None, "par": {}}
