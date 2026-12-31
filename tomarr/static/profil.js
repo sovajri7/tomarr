@@ -1,4 +1,4 @@
-import { S, GENRES, h, api, cadre, couleur, teindre, teinteDe, icone, image, majuscule, annoncer, aller, moi, pastille, pluriel, retour, fenetre } from "./outils.js";
+import { S, h, api, cadre, couleur, teindre, teinteDe, icone, image, majuscule, annoncer, aller, moi, pastille, pluriel, retour, fenetre } from "./outils.js";
 import { piste } from "./etal.js";
 import { deChezToi, livre, mur } from "./cartes.js";
 import { moment, etoile, rendrePublic, dosDe } from "./communaute.js";
