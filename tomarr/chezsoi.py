@@ -41,6 +41,11 @@ def duree(lot):
     return "long" if n > 2 else None
 
 
+def _nom(f):
+    """Sous quel nom une œuvre de la bibliothèque se retrouve parmi les voisines. Un livre à écouter est le même livre."""
+    return "texte" if f["sorte"] == "audio" else f["sorte"], cle_serie(f["nom_serie"] if f["serie"] and f["numero"] is not None else f["titre"])
+
+
 def _version(u):
     return (bibliotheque.index()["quand"], gouts.signature(u), affinites.version(), int(time.time() // JOUR))
 
@@ -53,7 +58,6 @@ def candidats(u):
     affinites.preparer()
     e, seeds = lectures.etats(u)["livres"], gouts.empreintes(u)
     aut, penchants, voisines = gouts.auteurs(u), gouts.penchants(u), gouts.voisines(u)
-    mots = {n: m for n, (_, _, m) in gouts.dessins(u).items()}
     connues = {c for x in envies.toutes(u) for c in envies.cles(x["oeuvre"])}  # sur sa liste, ou déjà aimées : il les connaît
     laisses, r, connue = comptes.pref("ecartes"), [], any(x["poids"] > 0 for x in gouts.graines(u))
     refus = [affinites.portrait(k) for c in list(laisses)[-60:] if c.startswith("idee|") and (k := affinites.trouver({"livre": "texte"}.get(c.split("|")[1], c.split("|")[1]), laisses[c]))]
@@ -74,8 +78,8 @@ def candidats(u):
         if refus:  # un « non » pèse un peu sur ce qui lui ressemble beaucoup
             points -= .3 * max(0, max(affinites.pareil(p, q) for q in refus) - .4)
         qui = next((aut[k] for a_ in f["auteurs"] if (k := norm(a_)) in aut and aut[k][1] in conseils.MOTS and aut[k][1] != "veux lire"), None)
-        if f["sorte"] == "dessin" and (v_ := voisines.get(cle_serie(nom))) and mots.get(v_) in ("aimes", "lis", "as lu"):
-            points, raison, a = points + .4, f"Parce que tu {mots[v_]} {v_}", max(a, .5)
+        if (v_ := voisines.get(_nom(f))) and v_[1] in ("aimes", "lis", "as lu"):  # les lecteurs de l'une aiment l'autre : c'est la meilleure des raisons
+            points, raison, a = points + .3 + .35 * v_[2], f"Parce que tu {v_[1]} {v_[0]}", max(a, .5)
         elif qui:
             points, raison = points + .4, f"De {qui[0]}, {conseils.MOTS[qui[1]]}"
         elif a >= .3 and mot in ("aimes", "lis", "as lu"):
@@ -186,11 +190,12 @@ _bons = {}
 def _rapprocher(u):
     """[(une œuvre qu'elle aime, comment on le sait, ce qui lui ressemble)]. Gardé tant que ses lectures et la bibliothèque ne bougent pas."""
     l, bons = candidats(u), []
-    voisines = gouts.voisines(u)
+    depart = {n: o for _, n, _, o in conseils._depart(u)}
     for poids, nom, mot, p, k in gouts.empreintes(u, 24):
         if poids <= 0 or mot not in ("aimes", "lis", "as lu"):
             continue
-        s = sorted(((max(affinites.pareil(p, affinites.portrait(x["cle"])), .7 if x["f"]["sorte"] == "dessin" and voisines.get(cle_serie(x["f"]["nom_serie"] or x["f"]["titre"])) == nom else 0) + .08 * max(0, x["estime"] - 3.8), x) for x in l if x["cle"] != k), key=lambda y: -y[0])
+        voisines = gouts.voisines_de(depart[nom]) if nom in depart else {}
+        s = sorted(((max(affinites.pareil(p, affinites.portrait(x["cle"])), .45 + .5 * voisines[_nom(x["f"])] if _nom(x["f"]) in voisines else 0) + .08 * max(0, x["estime"] - 3.8), x) for x in l if x["cle"] != k), key=lambda y: -y[0])
         s = [x for n, x in s if n >= .2][:24]
         if len(s) >= 7:
             bons.append((nom, mot, s))
