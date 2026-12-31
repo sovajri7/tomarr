@@ -1,4 +1,4 @@
-import { S, h, api, icone, annoncer, majuscule, partout, aller } from "./outils.js";
+import { h, api, icone, annoncer, majuscule, partout, aller } from "./outils.js";
 
 /* ---------- ce que j'aime, ce que je veux lire. Une cible est une œuvre du catalogue {o}, une série de la bibliothèque {s} ou un livre rangé {x} ---------- */
 let E = null, attente = null, apres = null; const quand = { change: [] };
