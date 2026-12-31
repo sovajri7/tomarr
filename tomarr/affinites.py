@@ -8,7 +8,7 @@ import threading
 import time
 
 from . import base, bibliotheque, classement, grimmory
-from .texte import VIDES, cle_serie, norm
+from .texte import VIDES, cle_serie, debut, dos as dos_de, norm
 
 journal = logging.getLogger("tomarr")
 CLE, JOUR = "dos de la bibliotheque", 86400
@@ -57,8 +57,8 @@ def _resumes():
     with grimmory.Client() as c:
         l = c.appel("GET", "/books", patience=120, params={"withDescription": "true"}) or []
     dits = {x["id"]: (x.get("metadata") or {}).get("description") or "" for x in l}
-    propre = {i: re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", d)).strip() for i, d in dits.items()}
-    dos = {k: d[:500] for k, lot in lots().items() if (d := next((propre[f["id"]] for f in lot[:3] if propre.get(f["id"])), ""))}
+    propre = {i: re.sub(r"\s+", " ", dos_de(d)) for i, d in dits.items()}
+    dos = {k: debut(d, 500) for k, lot in lots().items() if (d := next((propre[f["id"]] for f in lot[:3] if propre.get(f["id"])), ""))}
     return {k: t for k, lot in lots().items() if (t := " ".join(re.sub(r"<[^>]+>", " ", d)[:1500] for d in [dits.get(f["id"]) or "" for f in lot[:6]] if len(d) > 40)[:3600])}, dos
 
 
