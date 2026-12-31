@@ -8,7 +8,7 @@ import logging
 import re
 import time
 
-from . import adultes, avoir, base, bibliotheque, classement, comptes, demandes, fonds, gouts, parcourir, regles
+from . import adultes, avoir, base, bibliotheque, classement, comptes, connus, demandes, fonds, gouts, parcourir, regles
 from .sources import JOUR, apple, calme, audible, digne
 from .texte import cle_serie, debut, norm
 
@@ -135,8 +135,8 @@ def _calculer(u):
             r.append({**x, "image": x["image"] or visages.get((f, cle_serie(nom))), "sorte": "serie", "mot": "Tu as cette série"})
         elif not o["image"]:
             continue  # l'éditeur n'a pas encore montré la couverture : le livre reviendra avec elle
-        elif f == "dessin" and cle_serie(nom) in voisines:
-            autres.append((9, None, {**x, "mot": f"Proche de {voisines[cle_serie(nom)]}"}))
+        elif (f, cle_serie(nom)) in voisines:
+            autres.append((9, None, {**x, "mot": f"Proche de {voisines[f, cle_serie(nom)][0]}"}))
         elif qui:
             r.append({**x, "sorte": "auteur", "mot": f"Tu {qui[1]} {qui[0]}" if qui[1] and qui[1] != "veux lire" else f"De {qui[0]}, que tu as déjà"})
         else:
@@ -169,7 +169,8 @@ async def pour(u, garder=None):
         _memo[u["id"]] = (v, await asyncio.to_thread(_calculer, u))
     l = [{**x, "oeuvre": {**x["oeuvre"]}} for x in (garder(_memo[u["id"]][1]) if garder else _memo[u["id"]][1])]
     from .main import _leger
-    marquees = await asyncio.to_thread(_leger, [x["oeuvre"] for x in l])
+    connus.retenir([x["oeuvre"] for x in l if x["sorte"] != "serie"])  # celles des séries viennent parfois d'une demande
+    marquees = await asyncio.to_thread(_leger, [x["oeuvre"] for x in l], False)
     for x, o in zip(l, marquees):
         x["oeuvre"] = {**o, "resume": ""}  # le calendrier n'en montre pas, et la fiche rend le texte entier
     autres, jour = {}, _date(0)
