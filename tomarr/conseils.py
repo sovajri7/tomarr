@@ -128,10 +128,11 @@ def _qualite(o):
 
 
 def _dire(parts_):
-    """« Parce que tu aimes Dune et Silo » : la deuxième œuvre n'est citée que si elle compte presque autant que la première."""
+    """« Parce que tu aimes Dune et Silo » : la deuxième œuvre n'est citée que si elle compte presque autant que la première.
+    Un signe invisible suit ce « et » : dans une autre langue, il le distingue de celui de « Crime et châtiment »."""
     (p, nom, mot), autre = parts_[0], next((x for x in parts_[1:] if x[1] != parts_[0][1]), None)
     if autre and autre[2] == mot and autre[0] > .7 * p and len(nom) + len(autre[1]) < 34:
-        return f"Parce que tu {mot} {nom} et {autre[1]}"
+        return f"Parce que tu {mot} {nom} et\u2060 {autre[1]}"
     return f"Parce que tu {mot} {nom}"
 
 
