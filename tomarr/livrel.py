@@ -5,13 +5,14 @@ import re
 import threading
 import uuid
 import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from html import escape
 
 from PIL import Image
 
-from . import allege, lecture
+from . import allege, bornes, lecture
 
 NIVEAUX = ((1680, 74), (1448, 64), (1264, 54), (1100, 46))  # hauteur de page et qualité, du plus beau au plus léger
 PARTIES, PIXELS, GRANDE, PAGES, BANDES = 6, 80_000_000, 25_000_000, 3000, 120
@@ -163,14 +164,14 @@ def _ecrire(dest, pages, titre, auteurs, langue, rtl):
 def maigrir(p, dest, limite):
     """Un EPUB illustré dont on réduit seulement les images, pour qu'il passe par e-mail. Le texte ne change pas."""
     try:
-        with zipfile.ZipFile(p) as z, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as s:
+        with bornes.ouvrir(p) as z, zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as s:
             noms = [i for i in z.infolist() if not i.is_dir()]
             if sum(i.file_size for i in noms) > 1_500_000_000 or len(noms) > 20_000:
                 raise Erreur("Ce livre est trop lourd pour un e-mail.")
             for i in sorted(noms, key=lambda i: i.filename != "mimetype"):
                 if i.file_size > 80_000_000:
                     raise Erreur("Ce livre est trop lourd pour un e-mail.")
-                o, e = z.read(i), i.filename.lower().rsplit(".", 1)[-1]
+                o, e = bornes.lire(z, i), i.filename.lower().rsplit(".", 1)[-1]
                 if e in ("jpg", "jpeg") and len(o) > 60_000:
                     try:
                         t = tailler(o, 1448, 62)
@@ -189,7 +190,7 @@ def maigrir(p, dest, limite):
                     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
                         pass
                 s.writestr(i.filename, o, zipfile.ZIP_STORED if i.filename == "mimetype" or e in ("jpg", "jpeg", "png") else zipfile.ZIP_DEFLATED)
-    except (zipfile.BadZipFile, OSError, RuntimeError, NotImplementedError, EOFError):
+    except (zipfile.BadZipFile, zlib.error, OSError, RuntimeError, NotImplementedError, EOFError):
         raise Erreur("Ce livre est abîmé.")
     if dest.stat().st_size > limite:
         raise Erreur("Ce livre est trop lourd pour un e-mail, même allégé.")
