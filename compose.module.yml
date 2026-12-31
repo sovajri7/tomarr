@@ -1,4 +1,4 @@
-# Le module facultatif pour Grimmory : un lien « Tomarr » dans son menu, et des mangas qui s'ouvrent bien plus vite. S'ajoute aux deux autres.
+# Module Grimmory facultatif : lien vers Tomarr et ouverture plus rapide des CBZ et CBR. S'ajoute à compose.grimmory.yml.
 services:
   grimmory:
     build: ./grimmory
