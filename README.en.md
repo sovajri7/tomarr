@@ -27,12 +27,14 @@
 * **Download** by torrent (qBittorrent with Prowlarr, Jackett or Torznab), OPDS catalogue, RSS feed or website.
 * **Release selection** by language, format, quality, size, seeds and keywords. Optional upgrade to a better release.
 * **Monitoring** of series and authors, release calendar.
+* **Suggestions** based on what each user reads, rates and likes.
 * **File checks** before import: wrong volume, damaged page, duplicate. Side-by-side comparison when in doubt.
 * **Import** into [Grimmory](https://github.com/grimmory-tools/grimmory), with metadata and cover.
 * **Reading** in the browser, on desktop and mobile, offline included. Position synced between devices.
 * **E-readers**: Kindle, Kobo, PocketBook, Vivlio, Tolino, Boox. OPDS catalogue for other applications.
 * **Accounts**: three roles, invitations, requests with approval, limit per user.
-* **Community**: what is read on the server, ratings and charts. Each user chooses whether to appear.
+* **Reading lists**: private or shared with the server.
+* **Community**: profiles, what is read on the server, ratings and charts. Each user chooses whether to appear.
 * **Interface** in English and French.
 
 ## Requirements
@@ -225,7 +227,7 @@ Install [Docker Desktop](https://docs.docker.com/get-docker/), then run the inst
 3. Follow the setup assistant.
 
 > [!IMPORTANT]
-> The first account created is the administrator. Create it before exposing Tomarr to the Internet.
+> The first account created is the administrator. Create it before exposing Tomarr to the Internet. From a public address, a code is required: it is printed in `docker logs tomarr`.
 
 ![Setup assistant](images/en/premiers-pas.jpg)
 
@@ -251,6 +253,7 @@ Settings are saved on every change. Server settings are restricted to administra
 | Grimmory | URL and administrator account |
 | qBittorrent | URL, credentials, download folder mapping |
 | Emails | SMTP server, for Kindle and forgotten passwords. Gmail requires an [app password](https://myaccount.google.com/apppasswords) |
+| FlareSolverr | URL, for sites protected by Cloudflare |
 | Tomarr address | Public URL, used in invitations and links |
 
 Between containers, use the IP address of the host or the service name, not `localhost`.
@@ -296,6 +299,7 @@ Section **What Tomarr takes**. Settings apply to every category or to a single o
 | --- | --- |
 | New search for a book that was not found | Every day, then every week after a month |
 | Search for new volumes of a followed series | Every 2 days |
+| Search for new books by a followed author | Every week |
 | Replacement of a torrent without seeds | After 24 hours |
 | Pause of a failing source | 3 hours |
 | Replacement of a book by a better release | After approval. Based on language, format or a preferred word |
@@ -304,13 +308,13 @@ Section **What Tomarr takes**. Settings apply to every category or to a single o
 
 | Section | Content |
 | --- | --- |
-| My account | Name, photo, password, public reading |
-| Appearance | Theme, colour, cover size, interface language |
-| Home and menu | Home sections, menu entries and order, custom links |
-| My tastes | Categories read, dismissed titles, language of books |
-| Reading | Typeface, size, background, reading direction |
+| My account | Name, photo, email address, password, connected devices, interface language |
+| Appearance | Background, colour, cover size |
+| Home and menu | Opening page, home sections, menu entries and order, custom links |
+| Content | Categories read, adult content, search language, dismissed titles |
+| Reading | Typeface, size, background, page layout, reading direction |
 | E-readers | E-readers and OPDS applications |
-| Filing | Automatic import, reduction of oversized files, covers, library of each category |
+| Library | Automatic import, reduction of oversized files, covers, file checks, folder of each category, metadata sources |
 | People | Accounts, roles, invitations, sign-ups, limits |
 
 ## Usage
@@ -333,7 +337,10 @@ Readers see their own requests. Moderators and admins see every request, who mad
 
 * A request without result is retried automatically.
 * Another edition or language is offered when the requested one does not exist. A refusal is final.
+* A doubtful file is not imported. **Compare** shows it next to the existing book: cover, pages, length, beginning of the text.
 * Wrong file: **More > Manage this book > This is the wrong book**. The file is deleted and the search starts again.
+
+![Comparison of two files](images/en/comparer.jpg)
 
 ### Adding files
 
@@ -385,13 +392,26 @@ OPDS catalogue: `http://<IP address>:7979/opds`, with the name and password of t
 
 Sign-up without invitation and the number of requests per user are set in the same place.
 
+### Reading lists
+
+**My lists** contains **To read**, **Liked** and personal lists.
+
+* **New list** creates a list. Books are added from their page or from the list, and can be reordered.
+* A list is private by default. Once shared, it appears in **Community** and on the profile of its owner.
+
 ### Community
 
-Shows what is being read, the most read and the top rated books of the server.
+Shows what is being read, the most read and the top rated books of the server, the readers and the shared lists.
 
-* Each user chooses on first login whether their reading is public. This can be changed in **My account**.
+![Community](images/en/communaute.jpg)
+
+Each user has a profile: a few words, five favourite titles, current reading, favourites, ratings and lists.
+
+![Profile](images/en/profil.jpg)
+
+* Each user chooses on first login whether their profile is public. This can be changed in **Profile**, which also shows what others can see.
 * Private reading is never named. It counts in the totals from two people on.
-* Private ratings are not used.
+* Private ratings are not used. Adult titles are never shown.
 
 ## Updating
 
@@ -494,6 +514,7 @@ The log is in French.
 | A book stays "to file" for more than 12 minutes | Check that `/bookdrop` is the same folder in Tomarr and Grimmory, and that a library exists for the category |
 | An OPDS application refuses to connect | Check that the address ends with `/opds` and use the Tomarr account |
 | A source asks for a Cloudflare check | Install FlareSolverr: `./installer.sh flaresolverr` |
+| A code is required to create the first account | `docker logs tomarr` prints it. It is not required from the local network |
 | Forgotten password | **Forgot your password?** link on the login page |
 | Lost administrator password | `docker exec tomarr python -m tomarr.secours` prints a link valid for one hour |
 | Password of the qBittorrent installed by the script | User `admin`, password in `.env`, line `QBITTORRENT_MDP` |
