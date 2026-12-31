@@ -14,7 +14,7 @@ import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from . import bibliotheque, couvertures as images_, flux, grimmory, indexeurs, lecture, livres, logos, parcourir, pose, soin, sources
+from . import bibliotheque, couvertures as images_, enligne, flux, grimmory, indexeurs, lecture, livres, logos, parcourir, pose, relais, soin, sources
 from .comptes import connecte
 from .texte import DESSINES, cle_serie, couverture, norm
 
@@ -33,7 +33,7 @@ _propositions = {}  # numéro donné au navigateur -> (quand, traces, adresse de
 def _de_quoi(i):
     f = livres._ouvrir(lecture.fiche, i)
     serie = f["nom_serie"] if f["numero"] is not None else ""
-    return {"genre": parcourir.categorie(f), "titre": f["titre"], "serie": serie, "numero": f["numero"], "auteur": (f["auteurs"] or [""])[0]}
+    return {"genre": parcourir.categorie(f), "titre": f["titre"], "serie": serie, "numero": f["numero"], "auteur": (f["auteurs"] or [""])[0], "signataires": f["auteurs"] or []}
 
 
 def _sse(methode, chemin, corps, poser):
@@ -109,7 +109,7 @@ async def couvertures(i: int, q: str = ""):
     q = " ".join(q.split())[:200] or " ".join(x for x in ((f"{d['serie']} tome {d['numero']:g}" if d["serie"] else d["titre"]), d["auteur"]) if x)
     audio, n = d["genre"] == "audio", re.search(r"\b(?:tome|t|vol(?:ume)?)\s*0*(\d{1,4})\b", q, re.I)
     n = int(n[1]) if n else d["numero"]
-    nu = re.sub(r"\s*\b(?:tome|t|vol(?:ume)?)\s*0*\d{1,4}\b", "", q, flags=re.I)
+    nu = re.sub(r"(?:(?<!\s)\s++)?\b(?:tome|t|vol(?:ume)?)\s*+0*\d{1,4}\b", "", q, flags=re.I)
 
     vus = set()
 
@@ -119,7 +119,7 @@ async def couvertures(i: int, q: str = ""):
             u = re.sub(r"^http:", "https:", url or "")
             if u.startswith("https://") and len(u) < 1500 and u not in vus:
                 vus.add(u)
-                poser({"url": _grande(u), "mini": u, "de": de, "titre": titre, "l": large, "h": haut})
+                poser({"url": _grande(u), "mini": relais.adresse(u), "de": de, "titre": titre, "l": large, "h": haut})
         return f
 
     async def serie(poser):
@@ -133,11 +133,16 @@ async def couvertures(i: int, q: str = ""):
             if t.get("isbn13"):
                 for u in sources.images_isbn(t["isbn13"]):
                     f(u, "Édition papier", f"ISBN {t['isbn13']}")
+            for langue, k, u in await enligne.habits(indexeurs.client(), [d["serie"]], d["signataires"]) if d["genre"] == "manga" and n is not None else ():
+                if k == n and langue in HABITS:
+                    f(u, "MangaDex", f"{HABITS[langue]}, tome {n:g}")
 
     async def libraires(poser):
         f, l = dire(poser), await (sources.audible(nu, 20) if audio else sources.apple(q, limite=40))
         titre = d["serie"] or d["titre"]
         for o in sorted(l, key=lambda o: (o["numero"] != n, -couverture(titre, f"{o['serie'] or ''} {o['titre']}")))[:14]:
+            if d["serie"] and d["genre"] in DESSINES and n is not None and o["numero"] not in (n, None):
+                continue  # l'image d'un autre tome n'a rien à faire ici
             if couverture(titre, f"{o['serie'] or ''} {o['titre']}") >= .5 or couverture(nu, f"{o['titre']} {' '.join(o['auteurs'])}") >= .6:
                 f(o["image"], o["source"], o["titre"])
 
@@ -148,7 +153,55 @@ async def couvertures(i: int, q: str = ""):
     return _flux(_ensemble([("le catalogue", serie), ("les libraires", libraires), ("la recherche d'images", images)]))
 
 
-AILLEURS = {"url": "https://nulle-part.invalid"}  # aucune adresse n'a de passe-droit : toutes doivent être sur internet
+# ---------- habiller toute une série dans la même édition ----------
+HABITS = {"fr": "Édition française", "en": "Édition anglaise", "ja": "Édition japonaise"}
+_vetues = {}  # série -> la tâche en cours
+
+
+async def _habits(i):
+    """Les tomes que l'on a de cette série, et pour chaque édition l'image de chacun."""
+    d = await asyncio.to_thread(_de_quoi, i)
+    if not d["serie"] or d["genre"] not in ("manga", "bd", "comic") or "- Chapitre " in d["titre"]:
+        return d, {}, {}
+    miens = {f["numero"]: f["id"] for f in bibliotheque.index()["fiches"] if f["nom_serie"] == d["serie"] and f["dessin"] and f["numero"] is not None and "- Chapitre " not in f["titre"]}
+    r = {k: {} for k in HABITS}
+    fiche = sources.fiche(sources.oeuvre(genre=d["genre"], serie=d["serie"], titre=d["serie"], est_serie=True, auteurs=d["signataires"]))
+    l = await asyncio.gather(fiche, enligne.habits(indexeurs.client(), [d["serie"]], d["signataires"]) if d["genre"] == "manga" else asyncio.sleep(0, []), return_exceptions=True)
+    for langue, n, u in l[1] if not isinstance(l[1], Exception) else ():
+        if langue in r:
+            r[langue].setdefault(n, u)
+    for t in l[0][1] if not isinstance(l[0], Exception) else ():
+        if t.get("image") and not images_.etrangere(t["image"]):  # le catalogue français d'abord, MangaDex pour ce qui lui manque
+            r["fr"][t["numero"]] = images_.taille(t["image"], True)
+    return d, miens, {k: v for k, t in r.items() if len(v := {n: u for n, u in t.items() if n in miens}) > 1}
+
+
+@routes.get("/api/livre/{i}/habits")
+async def habits(i: int):
+    d, miens, l = await _habits(i)
+    return [{"langue": k, "nom": HABITS[k], "n": len(v), "sur": len(miens), "image": relais.adresse(v.get(d["numero"]) or v[min(v)])} for k, v in l.items()]
+
+
+@routes.put("/api/livre/{i}/habits")
+async def vetir(i: int, langue: str = Body(embed=True)):
+    """Chaque tome prend l'image de cette édition. Ceux qu'elle n'a pas gardent la leur."""
+    d, miens, l = await _habits(i)
+    if langue not in l:
+        raise HTTPException(404, "Cette édition n'a pas de couvertures pour cette série.")
+    if (t := _vetues.get(d["serie"])) and not t.done():
+        raise HTTPException(409, "Cette série change déjà d'habit, patiente un instant.")
+
+    async def faire():
+        for n, u in sorted(l[langue].items(), key=lambda x: (x[0] != d["numero"], x[0])):  # celui que l'on regarde d'abord
+            try:
+                b = await _chercher(u)
+            except HTTPException:
+                continue
+            if images_.dimensions(b)[0] >= 300:
+                await asyncio.to_thread(pose.confier, miens[n], images_.propre(b))
+            await asyncio.sleep(.2)
+    _vetues[d["serie"]] = asyncio.create_task(faire())
+    return {"n": len(l[langue])}
 
 
 async def _chercher(url):
@@ -157,7 +210,7 @@ async def _chercher(url):
         ou, b = url, b""
         try:
             for _ in range(5):
-                if not await flux.permis(AILLEURS, ou):
+                if not await flux.permis(flux.AILLEURS, ou):
                     raise HTTPException(400, "Tomarr ne va pas à cette adresse.")
                 async with indexeurs.client().stream("GET", ou, headers=images_.entetes(ou), timeout=httpx.Timeout(25, connect=8)) as r:
                     if r.is_redirect:
@@ -236,7 +289,7 @@ def _proposer(de, traces=None, image=None, **k):
     r = {"titre": "", "serie": "", "numero": None, "auteurs": [], "editeur": "", "date": "", "isbn": "", "langue": "", "genres": [], "resume": "", "pages": None}
     r.update({c: v for c, v in k.items() if v not in (None, "", [])})
     r["resume"] = sources.propre(r["resume"])[:6000]
-    return {**r, "jeton": j, "de": de, "image": image}
+    return {**r, "jeton": j, "de": de, "image": relais.adresse(image)}
 
 
 def _de_grimmory(m):
