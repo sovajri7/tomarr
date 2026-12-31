@@ -17,7 +17,7 @@ journal = logging.getLogger("tomarr")
 routes = APIRouter()
 porte = [Depends(connecte)]
 MODES = ("ferme", "accord", "ouvert")
-FILE, PAR_JOUR = 50, 30  # inscriptions en attente, et comptes créés sans accord en une journée
+FILE, PAR_JOUR, PAR_LIEU, LETTRES = 50, 30, 3, 5  # inscriptions en attente, comptes créés sans accord en une journée, inscriptions par adresse et e-mails à l'admin par jour
 HEURE = 3600
 
 
@@ -56,7 +56,19 @@ def _ecrire(a, u, sujet, *lignes):
     courriel.envoyer(a, langue.tr(sujet, la), "\n\n".join(langue.tr(x, la) for x in lignes) + "\n")
 
 
+def _encore(cle, maxi):
+    """Encore une fois aujourd'hui, ou c'est assez ?"""
+    with base.ensemble():
+        l = [t for t in base.cache_lire(cle) or [] if t > time.time() - JOUR]
+        if len(l) >= maxi:
+            return False
+        base.cache_ecrire(cle, [*l, time.time()], JOUR)
+        return True
+
+
 def _prevenir(nom):
+    if not _encore("inscription lettres", LETTRES):
+        return
     for u in comptes.toutes():
         if u["niveau"] >= 3 and u["actif"] and u["courriel"] and par_courriel():
             try:
@@ -80,15 +92,17 @@ def inscrire(req: Request, rep: Response, suite: BackgroundTasks, nom: str = Bod
     if mode() == "ferme" or not comptes.toutes():
         raise HTTPException(403, "Les inscriptions sont fermées ici. Demande un lien d'invitation.")
     comptes.freiner(("inscription " + comptes.adresse(req),), (6,))
-    nom, adresse, prefs = comptes._nom(nom), comptes.adresse_valable(adresse), {"langue": parle if parle in ("fr", "en") else "fr"}
     comptes._verifier_mdp(mdp)
+    nom, adresse, prefs = comptes._nom(nom), comptes.adresse_valable(adresse), {"langue": parle if parle in ("fr", "en") else "fr"}
+    if not _encore("inscription " + base.sceau("lieu " + comptes.adresse(req)), PAR_LIEU):
+        raise HTTPException(429, "Trop d'inscriptions aujourd'hui. Reviens demain.")
     if mode() == "ouvert":
         if base.sql("SELECT count(*) n FROM utilisateurs WHERE cree>?", time.time() - JOUR)[0]["n"] >= PAR_JOUR:
             raise HTTPException(429, "Trop d'inscriptions aujourd'hui. Reviens demain.")
         i = comptes.creer(nom, mdp, prefs=prefs, courriel=adresse)
         suite.add_task(lectures.preparer, i)
         return comptes.ouvrir(req, rep, i)
-    base.executer("DELETE FROM inscriptions WHERE cree<?", time.time() - 60 * JOUR)
+    base.executer("DELETE FROM inscriptions WHERE cree<?", time.time() - 30 * JOUR)
     sel, h = comptes.sceller(mdp)
     with base.ensemble():
         if base.sql("SELECT count(*) n FROM inscriptions")[0]["n"] >= FILE:
@@ -112,6 +126,12 @@ def trancher(i: int, suite: BackgroundTasks, oui: bool = Body(embed=True)):
     suite.add_task(lectures.preparer, n)
     suite.add_task(_accueillir, n)
     return {"ok": True, "id": n}
+
+
+@routes.delete("/api/inscriptions", dependencies=porte)
+def tout_refuser():
+    base.executer("DELETE FROM inscriptions")
+    return {"ok": True}
 
 
 # ---------- mot de passe oublié ----------
