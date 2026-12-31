@@ -11,8 +11,8 @@ from urllib.parse import quote, urlsplit
 import httpx
 from defusedxml import ElementTree
 
-from . import adultes, base, comics, connus, homonymie, regles, releve
-from .texte import DESSINES, RE_AILLEURS, RE_ANNEE, RE_CHAP, RE_FACTICE, cle_serie, couverture, dos as propre, memes_plumes, mots, nombre, norm, ordonner, sans_reclame
+from . import adultes, base, comics, connus, homonymie, regles, releve, reseau
+from .texte import DESSINES, RE_AILLEURS, RE_ANNEE, RE_CHAP, RE_FACTICE, cle_serie, couverture, dos as propre, memes_plumes, mots, nombre, norm, ordonner, sans_cris, sans_reclame
 
 JOUR = 86400
 _client = None
@@ -33,8 +33,7 @@ _places = {"graphql.anilist.co": asyncio.Semaphore(2), "itunes.apple.com": async
 def client():
     global _client
     if _client is None:
-        from .flux import Transport
-        _client = httpx.AsyncClient(timeout=httpx.Timeout(20, connect=5), headers={"User-Agent": "Tomarr/1.0"}, follow_redirects=True, transport=Transport())
+        _client = reseau.Client(timeout=httpx.Timeout(20, connect=5), headers={"User-Agent": "Tomarr/1.0"}, follow_redirects=True)
     return _client
 
 
@@ -119,7 +118,7 @@ def _ean_juste(s):
     return len(s) == 13 and s.isdigit() and sum(int(x) * (1 + 2 * (i % 2)) for i, x in enumerate(s)) % 10 == 0
 
 
-RE_ISBN_DIT = re.compile(r"^\W*(?:isbn|ean|gtin|code[- ]barres?)?(?:[- ]?1[03](?=\W))?\W*([\dXx][\d\s.\-‐‑–]{7,28}[\dXx])\W*$", re.I)
+RE_ISBN_DIT = re.compile(r"^\W*+(?:isbn|ean|gtin|code[- ]barres?)?(?:[- ]?1[03](?=\W))?\W*+([\dXx][\d\s.\-‐‑–]{7,28}[\dXx])\W*+$", re.I)
 RE_FICHES = ((re.compile(r"(?:anilist\.co/manga/|^anilist\s*[: ]\s*)(\d{1,9})\b", re.I), "anilist"), (re.compile(r"books\.apple\.com/.*?\bid(\d{5,14})\b", re.I), "apple"),
              (re.compile(r"(?:audible\.[a-z.]+/.*?|amazon\.[a-z.]+/.*?(?:dp|gp/product|product)/|^(?:asin\s*[: ]\s*)?)\b(B0[0-9A-Z]{8})\b", re.I), "asin"))
 
@@ -192,8 +191,9 @@ def image_sure(u):
     """Une couverture ne vient que d'ici ou des catalogues : ailleurs, elle dirait à un inconnu qui la regarde."""
     if not isinstance(u, str) or len(u) > 900:
         return None
-    if re.match(r"/api/(couverture|image)\b", u):
-        return u
+    if u.startswith("/"):  # « /api/couverture/../../ailleurs » ferait demander autre chose au navigateur de qui la regarde
+        from . import relais
+        return u if re.fullmatch(r"/api/couverture/\d{1,12}(\?v=[\w.-]{1,40})?", u) or relais.notre(u) else None
     try:
         p = urlsplit(u)
         return u if p.scheme == "https" and not p.username and ("." + (p.hostname or "")).endswith(IMAGES) else None
@@ -229,16 +229,16 @@ def nettoyer(o):
 
 
 RE_TOME_TITRE = re.compile(
-    r"^(?P<s>.+?)[\s,:(–-]+(?:(?:tome|volume|vol\.?|t\.?|livre)\s*0*(?P<n>\d{1,3})\)?(?:\s*(?:[-–:.]\s*)+(?P<t>.*))?|(?:tome|volume)\s*0*(?P<n2>\d{1,3})\s+(?P<t2>\D.*)|t0*(?P<n3>\d{1,2})\s+(?P<t3>[^\W\d].*))$", re.I)
-RE_ROMAIN = re.compile(r"^(?P<s>.+?)[\s,:(–-]+(?:tome|volume|livre)\s+(?P<n>[IVX]{1,5})\b\)?(?:\s*[-–:.]+\s*(?P<t>.*))?$", re.I)  # « Les misérables Tome IV »
-RE_NUMERO_FIN = re.compile(r"^(?P<s>.+?)\s+[-–]\s+(?P<t>.+?)\s+[-–]\s+n[°º]\s*0*(?P<n>\d{1,3})$", re.I)  # « Astérix - Astérix le Gaulois - n°1 »
+    r"^(?P<s>.+?)(?<![\s,:(–-])[\s,:(–-]++(?:(?:tome|volume|vol\.?|t\.?|livre)\s*0*(?P<n>\d{1,3})\)?(?:\s*(?:[-–:.]\s*)+(?P<t>.*))?|(?:tome|volume)\s*0*(?P<n2>\d{1,3})\s+(?P<t2>\D.*)|t0*(?P<n3>\d{1,2})\s+(?P<t3>[^\W\d].*))$", re.I)
+RE_ROMAIN = re.compile(r"^(?P<s>.+?)(?<![\s,:(–-])[\s,:(–-]++(?:tome|volume|livre)\s++(?P<n>[IVX]{1,5})\b\)?(?:\s*+[-–:.]++\s*+(?P<t>.*))?$", re.I)  # « Les misérables Tome IV »
+RE_NUMERO_FIN = re.compile(r"^(?=.*\s[-–]\s+n[°º]\s*\d+$)(?P<s>.+?)\s+[-–]\s+(?P<t>.+?)\s+[-–]\s+n[°º]\s*0*(?P<n>\d{1,3})$", re.I)  # « Astérix - Astérix le Gaulois - n°1 »
 RE_AVENTURES = re.compile(r"^les aventures d[e'’]\s*([^:–-]+?)\s*[:–-]\s*(?=\1)", re.I)  # « Les aventures de Tintin : Tintin au Tibet »
 ROMAINS = {n: i for i, n in enumerate("I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX XX".split(), 1)}
 
 
-RE_ORIGINALE = re.compile(r"\s*[-–:,(]*\s*\b[ée]dition originale\b\)?\s*$", re.I)  # le nom que Glénat donne à l'édition ordinaire de One Piece
+RE_ORIGINALE = re.compile(r"(?:(?<![\s–:,(-])[\s–:,(-]++)?\b[ée]dition originale\b\)?\s*+$", re.I)  # le nom que Glénat donne à l'édition ordinaire de One Piece
 RE_ENTRE_PARENTHESES = re.compile(r"^(?P<t>[^()]+?)\s*\((?P<s>[^()]{2,60}?)[\s,:–—-]+(?:tome|volume|vol\.?|t|livre)\s*0*(?P<n>\d{1,3})(?:\s*,[^()]*)?\)$", re.I)  # « Invasion (The Walking Dead, Tome 6) »
-RE_VARIANTE = re.compile(r"\s*[-–:,(]\s*(?:enhanced edition|édition enrichie|version (?:française|intégrale)|texte intégral|nouvelle (?:édition|traduction)|français|édition \d{4}|édition (?:française|illustrée|collector|spéciale|limitée|augmentée|revue et augmentée))(?: \d{4})?\)?\s*$", re.I)
+RE_VARIANTE = re.compile(r"(?:(?<!\s)\s++)?[-–:,(]\s*+(?:enhanced edition|édition enrichie|version (?:française|intégrale)|texte intégral|nouvelle (?:édition|traduction)|français|édition \d{4}|édition (?:française|illustrée|collector|spéciale|limitée|augmentée|revue et augmentée))(?: \d{4})?\)?\s*$", re.I)
 RE_NUMERO_NU = re.compile(r"^(?P<s>\D{3,60}?)\s+(?P<n>\d{1,2})\s*(?:[-–:]\s+)(?P<t>\D.*)$")
 
 
@@ -289,24 +289,35 @@ def ici():
 
 
 # ---------- Apple Books ----------
+RE_CHAPITRE_SEUL = re.compile(r"\b(?:chapitre|chapter|chap\.)\s*\d{1,4}(?:\.\d)?\b(?!\s*(?:[àa&-]|et|to)\s*\d)", re.I)
+
+
 def _apple(r, audio=False):
     titre = sans_reclame(html.unescape(r.get("trackName") or r.get("collectionName") or ""))
     genres = [g for g in r.get("genres") or [r.get("primaryGenreName")] if g and g not in ("Livres", "Livres audio", "Books", "Audiobooks", "Libros", "Audiolibros", "Bücher", "Hörbücher", "Libri", "Audiolibri", "Livros", "Audiolivros")]
     g = " ".join(genres).lower()
     genre = "audio" if audio else "manga" if "manga :" in g.replace("\xa0", " ") or "Manga" in genres \
         else "bd" if re.search(r"\bbd\b|bandes? dessin|c[oó]mic|romans graphiques|graphic novel|novelas? gráfica|fumett|quadrinhos", g) else "livre"
-    s, n, t = couper_titre(titre)
+    s, n, t = couper_titre(titre := sans_cris(titre))
     if genre == "bd" and comics.est_comic(titre, re.split(r"\s*(?:,|&| et )\s*", r.get("artistName") or ""), propre(r.get("description"))):
         genre = "comic"
     img = (r.get("artworkUrl100") or "").replace("100x100bb", "600x900bb")
     m = re.search(r"/(97[89]\d{10})[^/]*/", img)
     auteurs = [a.strip() for a in re.split(r"\s*(?:,|&| et )\s*", r.get("artistName") or "") if a.strip()]
-    return oeuvre(id=f"apple:{r.get('trackId') or r.get('collectionId')}", source="Apple Books", refs={auteurs[0]: r["artistId"]} if auteurs and r.get("artistId") else {}, genre=genre, serie=s,
+    return oeuvre(**({"copie": True} if genre == "livre" and _recopie(r.get("price"), img) else {}), id=f"apple:{r.get('trackId') or r.get('collectionId')}", source="Apple Books", refs={auteurs[0]: r["artistId"]} if auteurs and r.get("artistId") else {}, genre=genre, serie=s,
                   numero=n, titre=t or f"{s} - Tome {n}", auteurs=ordonner(auteurs, r.get("description")), annee=int((r.get("releaseDate") or "0")[:4]) or None,
                   date=(r.get("releaseDate") or "")[:10] or None, resume=propre(r.get("description")), image=None if not img or RE_FACTICE.search(img) else img,
                   isbn13=isbn13(m[1]) if m else None, genres=genres[:3], avis=r.get("userRatingCount") or 0, rayon=next((g for g in r.get("genreIds") or [] if g != "38"), None), gratuit=r.get("price") == 0,
                   adulte="érotisme" in g or bool(adultes.RE_ADULTE.search(titre + (" " + propre(r.get("description")) if genre in DESSINES else ""))),
                   langue="autre" if len(RE_AILLEURS.findall(titre)) > 2 else _du_pays(isbn13(m[1]) if m else None, langue_de(titre + " " + (r.get("description") or ""))))
+
+
+RE_ISBN_IMAGE = re.compile(r"/97[89]\d{10}")
+
+
+def _recopie(prix, image):
+    """Un texte libre de droits remis en vente pour un euro, sans ISBN : sa couverture est presque toujours un portrait de l'auteur, pris n'importe où."""
+    return 0 < (prix or 0) < 2.5 and not RE_ISBN_IMAGE.search(image or "")
 
 
 def _du_pays(isbn, langue):
@@ -317,7 +328,7 @@ def _du_pays(isbn, langue):
 async def apple(q, media="ebook", limite=50):
     j = await _json("https://itunes.apple.com/search", params={**ici(), "media": media,
                                                               "limit": limite, "term": q})
-    l = [_apple(r, media == "audiobook") for r in j["results"]]
+    l = [o for r in j["results"] if not ((o := _apple(r, media == "audiobook"))["genre"] in DESSINES and RE_CHAPITRE_SEUL.search(o["titre"]))]
     return l if media == "audiobook" else numeroter(l)
 
 
@@ -452,7 +463,7 @@ def _anilist(m):
     francais = next((s for s in m.get("synonyms") or [] if RE_NOM_FR.search(s) and not RE_NOM_AUTRE.search(s) and not RE_LETTRE_AUTRE.search(s) and s.isprintable() and len(s) < 70), None)
     noms = list(dict.fromkeys(([francais] if francais else []) + noms))
     staff = [e for e in sorted(m["staff"]["edges"], key=lambda e: "story" not in (e["role"] or "").lower())
-             if re.search(r"story|art|creator|original", e["role"] or "", re.I) and not re.search(r"assist|touch-?up|letter|translat|edit", e["role"], re.I)]  # « Touch-up Art » : la personne qui remet les bulles en français
+             if re.search(r"story|art|creator|original", e["role"] or "", re.I) and not re.search(r"assist|touch.?up|letter|trans?lat|edi|background|superv", e["role"], re.I)]  # « Touch-up Art » : la personne qui remet les bulles en français
     auteurs = [e["node"]["name"]["full"] for e in staff]
     return oeuvre(id=f"anilist:{m['id']}", source="AniList", genre="manga" if pays == "JP" else "webtoon", serie=noms[0],
                   titre=noms[0], auteurs=list(dict.fromkeys(auteurs))[:3], annee=(m.get("startDate") or {}).get("year"),
@@ -505,7 +516,7 @@ def _fiche_bnf(rec):
         if n is None:
             serie, titre = None, a
     an = RE_ANNEE.search(un("210", "d") or un("214", "d") or "")
-    p = re.search(r"(\d+)\s*p", un("215", "a") or "")
+    p = re.search(r"(?<!\d)(\d++)\s*+p", un("215", "a") or "")
     # 070 auteur, 440 dessinateur, 100 auteur adapté… le traducteur (730), le préfacier ou le lettreur n'ont pas écrit le livre
     noms = [", ".join(v for k, v in f if k in "ab") for t in ("700", "701", "702") for f in d.get(t, [])
             if (r := {v for k, v in f if k == "4"}) & {"070", "440", "100", "010", "205", "410", "705"} or not r and t != "702"]
@@ -581,8 +592,8 @@ async def _bnf(cql, cle, maxi, duree):
     return l
 
 
-def _choisir_tomes(fiches, noms, dessin=None):
-    cles = {cle_serie(n) for n in noms if n}
+def _choisir_tomes(fiches, noms, dessin=None, auteurs=None):
+    cles, siens = {cle_serie(n) for n in noms if n}, [m for a in auteurs or [] if (m := {x for x in mots(a, True) if len(x) > 2})]
     l = [f for f in fiches if f["numero"] and f["serie"] and cle_serie(f["serie"]) in cles and f["langue"] in (None, "fre")
          and "multimédia" not in f["support"].lower()
          and not (dessin and f.get("bd") is False and f["titre"]) and not (dessin is False and f.get("bd"))]  # un roman dérivé a toujours son titre ; sans titre, c'est un manga mal classé
@@ -594,20 +605,23 @@ def _choisir_tomes(fiches, noms, dessin=None):
     titres = collections.Counter((f["numero"], norm(f["editeur"]), norm(f["titre"])) for f in l if f["titre"])
     # « Junior high school » ou « before the fall », rangés sous le nom et les numéros de la série mère : ce sont d'autres séries
     connus = {m for n in noms if n for m in norm(n).split()}
-    derive = lambda f: any(len(m) > 2 and m not in connus for m in norm(re.sub(r"(?:\b(?:nouv\w*\.?|grande?|petite?|premi[èe]re|deuxi[èe]me|seconde|\d+\w*)\s+)?(?:\b[ée]d(?:itions?\b|\.)|\bcoll\b|\btrad\b).*", "", f["mention"] or "", flags=re.I)).split())
+    derive = lambda f: any(len(m) > 2 and m not in connus for m in norm(re.sub(r"(?:\b(?:nouv\w*\.?|grande?|petite?|premi[èe]re|deuxi[èe]me|seconde|\d\w*+)\s+)?(?:\b[ée]d(?:itions?\b|\.)|\bcoll\b|\btrad\b).*", "", f["mention"] or "", flags=re.I)).split())
     # l'édition courante réserve ses ISBN d'avance : ceux de deux tomes voisins se suivent, pas celui d'un coffret
     rang = lambda f: int(f["isbn13"][:12]) if re.fullmatch(r"\d{13}", f["isbn13"] or "") else None
     pris = collections.defaultdict(list)
     for f in l:
         if r := rang(f):
             pris[f["numero"]].append(r)
+    # « Akame ga kill ! » et « Akame ga kill ! Zero » s'appellent toutes deux « Red eyes sword » : la bonne est celle que signent les mêmes personnes
+    signe = lambda f: sum(any(m & set(mots(a, True)) for a in f.get("auteurs") or []) for m in siens)
+    mentions = collections.Counter(norm(f["mention"]) for f in l)
     suit = lambda f: bool(r := rang(f)) and any(abs(r - v) <= 3 for d in (-1, 1) for v in pris.get(f["numero"] + d, ()))
     tomes = {}
     for f in l:
         poids = (bool(f["isbn13"]), not derive(f), not re.search(r"luxe|collector|coffret|sp[ée]ciale|limit[ée]e|colossale|grimoire|double|perfect|deluxe|colou?r|int[ée]grale|(?:black|dark|hokage) [ée]d|[ée]d\S* (?:black|dark|hokage)|anime|\bfilm|roman|quiz|recueil|tomes? \d+\W+\d", f["mention"], re.I),
-                 "loisirs" not in norm(f["editeur"]), edit[norm(f["editeur"])], not f["pages"] or not milieu or 0.55 < f["pages"] / milieu < 1.5,
+                 signe(f), "loisirs" not in norm(f["editeur"]), edit[norm(f["editeur"])], not f["pages"] or not milieu or 0.55 < f["pages"] / milieu < 1.5,
                  dessin is None or f.get("bd") in (None, dessin),  # « Solo Leveling » existe aussi en roman, sous le même nom et les mêmes numéros
-                 titres[f["numero"], norm(f["editeur"]), norm(f["titre"])], bool(f["pages"]), suit(f), f["annee"] or 0)
+                 titres[f["numero"], norm(f["editeur"]), norm(f["titre"])], bool(f["pages"]), suit(f), mentions[norm(f["mention"])] if siens else 0, f["annee"] or 0)
         if f["numero"] not in tomes or poids > tomes[f["numero"]][0]:
             tomes[f["numero"]] = (poids, f)
     return {n: f for n, (_, f) in tomes.items()}
@@ -636,14 +650,14 @@ async def tomes_serie(noms, auteurs, duree=7 * JOUR, total=None, dessin=None):
             return await bnf(titres, de, duree=duree) if titres else []
         except (httpx.HTTPError, ElementTree.ParseError):
             return []
-    t = _choisir_tomes(await lire(noms[:3], fam), noms, dessin) if fam else {}
+    t = _choisir_tomes(await lire(noms[:3], fam), noms, dessin, auteurs) if fam else {}
     if not t:  # le nom de l'auteur s'écrit parfois autrement : on le vérifie nous-mêmes, un nom de série après l'autre
         longs = [n for n in noms[:3] if len(mots(n)) > 1 or len(norm(n)) > 5]
         l = await lire(longs)
         if len(l) >= 450 and len(longs) > 1:  # trop de réponses pour tenir dans une seule
             l = [f for n in longs for f in await lire([n])]
         for lot in (*([f for f in l if cle_serie(f["serie"] or "") == cle_serie(n)] for n in longs), l):
-            x = _choisir_tomes(lot, noms, dessin)
+            x = _choisir_tomes(lot, noms, dessin, auteurs)
             chez = {norm(f["editeur"]) for f in x.values() if _du_meme(f, auteurs, dessin)}
             if t := {k: f for k, f in x.items() if norm(f["editeur"]) in chez}:
                 break
@@ -651,7 +665,7 @@ async def tomes_serie(noms, auteurs, duree=7 * JOUR, total=None, dessin=None):
         ici = {cle_serie(n) for n in noms}
         courts = list(dict.fromkeys(c for n in noms if ":" in n and mots(c := n.split(":")[0].strip()) and cle_serie(c) not in ici))[:2]
         l = await lire(courts, fam)
-        t = max((x for c in courts if len(t) < len(x := _choisir_tomes(l, [c], dessin)) <= total + 1), key=len, default=t)
+        t = max((x for c in courts if len(t) < len(x := _choisir_tomes(l, [c], dessin, auteurs)) <= total + 1), key=len, default=t)
     return t
 
 
@@ -811,7 +825,7 @@ async def fiche(o, frais=False, patience=None):
 
 
 # ---------- recherche ----------
-RE_NUM_REQUETE = re.compile(r"\s+(?:tome|volume|vol\.?|t|#)?\s*0*(\d{1,3})\s*$", re.I)
+RE_NUM_REQUETE = re.compile(r"(?<!\s)\s++(?:(?:tome|volume|vol\.?|t|#)\s*+)?0*(\d{1,3})\s*+$", re.I)
 
 
 def _regrouper(l, q, num):
@@ -869,7 +883,7 @@ RE_ETUDE = re.compile(r"\"|\bfiches? de lecture|\banalyse|\bétude (sur|de)|\bco
 
 
 RE_ORGANISME = re.compile(r"(?:la |le |les |l )?(?:fondation|editions?|collectif|institut|musee|association|societe|universite|ministere|centre)\b")  # « Fondation » cherche Asimov, pas les livres de la fondation Copernic
-RE_ENTIER = re.compile(r"\s*(?:[-–:,(]\s*(?:l['’])?(?:int[ée]grale|[ée]dition int[ée]grale)\b.*|\(tomes?\b.*)$", re.I)  # « Les Misérables - L'intégrale » reste Les Misérables
+RE_ENTIER = re.compile(r"(?:(?<!\s)\s++)?(?:[-–:,(]\s*+(?:l['’])?(?:int[ée]grale|[ée]dition int[ée]grale)\b.*|\(tomes?\b.*)$", re.I)  # « Les Misérables - L'intégrale » reste Les Misérables
 
 
 def _classer(l, q):
