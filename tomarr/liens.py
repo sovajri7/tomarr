@@ -11,7 +11,7 @@ import time
 import httpx
 from fastapi import APIRouter, Body, Depends, HTTPException
 
-from . import adultes, base, demandes, flux, indexeurs, nuage, planches, sources, suivi
+from . import adultes, base, comptes, demandes, flux, indexeurs, nuage, planches, relais, reseau, sources, suivi
 from .comptes import connecte
 from .texte import DESSINES, GENRES, cle_serie, couverture
 
@@ -19,6 +19,10 @@ journal = logging.getLogger("tomarr")
 routes = APIRouter(dependencies=[Depends(connecte)])
 MAXI, PATIENCE = 60, 85  # séries surveillées ; secondes, avant que Cloudflare ne coupe la réponse
 _ensemble = asyncio.Semaphore(4)
+
+
+def _admin():
+    return (comptes.moi() or {}).get("role") == "admin"
 
 
 def _propre(url):
@@ -34,16 +38,17 @@ def _propre(url):
     return url
 
 
-def _source(url):
-    """La source que tu as déjà ajoutée pour ce site, avec ses identifiants ; sinon une adresse d'internet comme une autre."""
+def _source(url, sur):
+    """La source que tu as déjà ajoutée pour ce site, avec ses identifiants ; sinon une adresse d'internet comme une autre. `sur` : collée par un admin."""
+    lien = suivi.LIEN if sur else suivi.LIEN_SIMPLE
     if url.startswith("magnet:"):
-        return suivi.LIEN
+        return lien
     h = httpx.URL(url).host
-    return next((s for s in base.lire("indexeurs") if s["type"] in flux.TYPES and not s.get("coupee") and httpx.URL(s["url"]).host == h), suivi.LIEN)
+    return next((s for s in base.lire("indexeurs") if s["type"] in flux.TYPES and not s.get("coupee") and httpx.URL(s["url"]).host == h), lien)
 
 
-async def _lire(url):
-    src = _source(url)
+async def _lire(url, sur=False):
+    src = _source(url, sur)
     try:
         async with _ensemble:
             r = await asyncio.wait_for(planches.lire(indexeurs.client(), src, url), PATIENCE)
@@ -89,7 +94,7 @@ async def lire(url: str = Body(), genre: str = Body(""), connue: bool = Body(Fal
     """Ouvre l'adresse et dit ce qu'on peut y prendre. `connue` : on croit savoir de quelle œuvre il s'agit, et voici ses `noms`. Si la page en porte un autre, on le dit."""
     url = _propre(url)
     try:
-        src, r = await _lire(url)
+        src, r = await _lire(url, _admin())
     except ValueError as e:
         raise HTTPException(502, str(e) if isinstance(e, flux.Illisible) else "cette page est illisible")
     genre = genre if genre in GENRES else r.get("genre") or ("" if r["sorte"] != "chapitres" else "manga")
@@ -106,7 +111,7 @@ async def lire(url: str = Body(), genre: str = Body(""), connue: bool = Body(Fal
         v.update(direct=True, lien=r["page"] or url, contenu=indexeurs.en_colis(r["pieces"], r["titre"], url))
     indexeurs.VERSIONS[vid] = v
     pieces = [{"index": k, "nom": p["nom"], "numero": p["numero"], "titre": p["titre"], "tome": p["nom"].startswith("T")} for k, p in enumerate(r["pieces"])]
-    return {"version": vid, "sorte": r["sorte"], "titre": r["titre"], "image": r["image"] if (r["image"] or "").startswith("https://") else None, "langue": r["langue"], "genre": genre, "resume": r["resume"][:400], "auteurs": r["auteurs"], "site": v["indexeur"], "pieces": pieces,
+    return {"version": vid, "sorte": r["sorte"], "titre": r["titre"], "image": relais.adresse(r["image"]), "langue": r["langue"], "genre": genre, "resume": r["resume"][:400], "auteurs": r["auteurs"], "site": v["indexeur"], "pieces": pieces,
             "choisi": r.get("choisi"), "serie": v["chapitres"], "suivable": v["suivable"], "suivie": bool(r["page"] and base.sql("SELECT 1 FROM veilles WHERE url=?", r["page"])), "meme": meme, "oeuvres": [] if connue and meme or not r["titre"] else await _reconnaitre(r["titre"], genre)}
 
 
@@ -164,7 +169,7 @@ async def prendre(version: str = Body(), fichiers: list[int] | None = Body(None)
         if base.sql("SELECT count(*) n FROM veilles")[0]["n"] >= MAXI:
             raise HTTPException(409, f"Tomarr surveille déjà {MAXI} séries. Arrête d'en suivre une avant d'en ajouter.")
         vus = json.dumps(sorted(_numeros(tout)))
-        base.executer("INSERT INTO veilles(cree,url,nom,oeuvre,vus,prochain,vu) VALUES(?,?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET oeuvre=excluded.oeuvre, vus=excluded.vus, message='', vu=excluded.vu", time.time(), v["page"], v["indexeur"], json.dumps(o, ensure_ascii=False), vus, time.time() + 12 * 3600, time.time())
+        base.executer("INSERT INTO veilles(cree,url,nom,oeuvre,vus,prochain,vu,sur) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET oeuvre=excluded.oeuvre, sur=excluded.sur, vus=excluded.vus, message='', vu=excluded.vu", time.time(), v["page"], v["indexeur"], json.dumps(o, ensure_ascii=False), vus, time.time() + 12 * 3600, time.time(), _admin())
     return {"id": ids[0], "pris": len(choix), "suivie": bool(suivre and v["suivable"])}
 
 
@@ -184,7 +189,7 @@ async def verifier(l):
     i, o, vus = l["id"], json.loads(l["oeuvre"]), json.loads(l["vus"])
     k = {"prochain": time.time() + 12 * 3600 * random.uniform(0.9, 1.15), "message": ""}
     try:
-        src, r = await _lire(l["url"])
+        src, r = await _lire(l["url"], bool(l["sur"]))
         la = set(vus)
         neufs = [p for p in r["pieces"] if p["numero"] is not None and p["numero"] not in la and not p["nom"].startswith("T")]
         k["vu"] = time.time()
@@ -213,8 +218,15 @@ async def boucle():
 
 # ---------- FlareSolverr ----------
 @routes.get("/api/flaresolverr")
-def flaresolverr():
-    return {"url": nuage.adresse()}
+async def flaresolverr(essai: bool = False):
+    """Son adresse ; avec `essai`, s'il répond."""
+    url = nuage.adresse()
+    if not (essai and url):
+        return {"url": url}
+    try:
+        return {"url": url, "version": await nuage.tester(indexeurs.client(), url)}
+    except nuage.Panne as e:
+        return {"url": url, "panne": str(e)}
 
 
 @routes.put("/api/flaresolverr")
@@ -227,6 +239,7 @@ async def regler(url: str = Body(embed=True)):
         raise HTTPException(400, "L'adresse doit commencer par http:// ou https://.")
     version = ""
     if url:
+        reseau.essayer(url)
         try:
             version = await nuage.tester(indexeurs.client(), url)
         except nuage.Panne as e:
