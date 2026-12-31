@@ -1,29 +1,36 @@
 """Les œuvres déjà croisées (rayons, recherches) : de quoi répondre dès les premières lettres, sans interroger personne."""
-import json
 
 from . import adultes, base
 from .texte import norm
 
 MAXI = 9000
-_l = {}
+_l, _champs = {}, []
 
 
 def retenir(l):
+    """N'y entre que ce qu'un catalogue dit d'une œuvre. Tout le monde s'en sert : la raison d'un conseil ou le cœur de quelqu'un n'a rien à y faire."""
+    if not _champs:
+        from .sources import oeuvre
+        _champs.extend([*oeuvre(), "rayon", "gratuit"])
     for o in l:
         if o.get("image") and o.get("titre"):
-            avant = _l.pop(o["id"], None)
+            avant, o = _l.pop(o["id"], None), {k: o[k] for k in _champs if k in o}
             if avant and len(avant[1]["resume"]) > len(o["resume"]):
-                o = {**o, "resume": avant[1]["resume"]}
+                o["resume"] = avant[1]["resume"]
             _l[o["id"]] = (" " + norm(" ".join([o["titre"], o["serie"] or "", *o["auteurs"], *o["alias"][:6]])), o)
     while len(_l) > MAXI:
         del _l[next(iter(_l))]
 
 
 def connait(o):
-    """Cette œuvre est-elle bien celle qu'un catalogue a donnée sous ce numéro ?"""
-    if not (x := _l.get(o.get("id"))):
-        return False
-    return norm(o.get("serie") or o.get("titre") or "") in {norm(n) for n in (x[1]["titre"], x[1]["serie"], *x[1]["alias"]) if n}
+    """Cette œuvre est-elle, mot pour mot, celle qu'un catalogue a donnée sous ce numéro ? Un nom ou un auteur glissé en route, et ce n'est plus elle."""
+    def noms(y):
+        return {norm(n) for n in (y.get("titre"), y.get("serie"), *(y.get("alias") or [])[:40]) if n}
+
+    def gens(y):
+        return {norm(a) for a in (y.get("auteurs") or [])[:40]}
+    x = _l.get(o.get("id"))
+    return bool(x) and noms(o) == noms(x[1]) and gens(o) == gens(x[1])
 
 
 def resume(ident):
@@ -31,8 +38,8 @@ def resume(ident):
 
 
 def charger():
-    for l in base.sql("SELECT valeur FROM cache WHERE cle>='rayon4 ' AND cle<'rayon4!'"):
-        retenir(json.loads(l["valeur"]).get("oeuvres") or [])
+    for _, r in base.cache_tout("rayon4", True):
+        retenir(r.get("oeuvres") or [])
 
 
 def trouver(q, genre="tout", maxi=60):
