@@ -1,5 +1,6 @@
 """qBittorrent : ajout, choix des fichiers et suivi."""
 import asyncio
+import re
 
 import httpx
 
@@ -62,6 +63,8 @@ class Client:
     async def ajouter(self, contenu, indices=None):
         """Ajoute un torrent. S'il est déjà là, on ne fait qu'activer les fichiers demandés."""
         h = contenu["hash"]
+        if "magnet" in contenu and re.search(r"[\s\x00-\x1f\x7f]", contenu["magnet"]):
+            raise Erreur("ce lien magnet est illisible")
         if h in await self.infos(h):
             if indices is not None:
                 await self.priorite(h, indices, 1)
