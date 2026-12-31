@@ -1,4 +1,4 @@
-import { h, fil, api, annoncer, majuscule, icone, image, vignette, charger, enVue, fenetre, num, pluriel, mesure } from "./outils.js";
+import { h, fil, api, annoncer, majuscule, icone, image, vignette, charger, enVue, fenetre, num, mesure } from "./outils.js";
 import { champ, dire, segments } from "./compte.js";
 
 const nomDe = d => d.serie ? `${d.serie}, ${mesure(d.titre).toLowerCase()} ${num(d.numero)}` : d.titre;
