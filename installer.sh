@@ -217,7 +217,11 @@ principal() {
   k=0; until [ "$(docker inspect -f '{{.State.Health.Status}}' tomarr 2>/dev/null)" = healthy ]; do k=$((k + 1)); [ $k -lt 45 ] || stop "$(m "Tomarr ne démarre pas. Journal : docker logs tomarr" "Tomarr is not starting. Log: docker logs tomarr")"; sleep 2; done
 
   dire "" "$(m "Installation terminée. Tomarr : http://$hote:$(lire TOMARR_PORT)" "Installation complete. Tomarr: http://$hote:$(lire TOMARR_PORT)")"
-  [ -z "$premiere" ] || dire "$(m "Créer le compte administrateur dès maintenant : c'est le premier compte créé." "Create the administrator account now: it is the first account created.")" "$(m "Un assistant guide ensuite la configuration." "An assistant then guides the configuration.")"
+  if [ -n "$premiere" ]; then
+    dire "$(m "Créer le compte administrateur dès maintenant : c'est le premier compte créé." "Create the administrator account now: it is the first account created.")" "$(m "Un assistant guide ensuite la configuration." "An assistant then guides the configuration.")"
+    code=$(docker logs tomarr 2>&1 | sed -n 's/.*first account.* code \([A-Z0-9-]*\).*/\1/p' | tail -n 1)
+    [ -z "$code" ] || dire "$(m "Code demandé si ce compte est créé depuis Internet : $code" "Code required if this account is created from the Internet: $code")"
+  fi
   if a grimmory || a qbittorrent || a prowlarr; then
     dire "" "$(m "Autres applications :" "Other applications:")"
     ! a grimmory || dire "  Grimmory     http://$hote:$(lire GRIMMORY_PORT)"
