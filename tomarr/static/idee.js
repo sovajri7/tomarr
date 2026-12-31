@@ -1,4 +1,4 @@
-import { h, image, icone, lire, teinteDe, unites } from "./outils.js";
+import { h, image, icone, lire, teinteDe, unites, pourquoi } from "./outils.js";
 import { ronds } from "./envies.js";
 import { cibleDe, versFiche, refaire, pasPourMoi } from "./cartes.js";
 
@@ -12,7 +12,7 @@ export const nomIdee = x => ({ genre: x.genre, serie: x.serie, titre: x.titre })
 export function carteIdee(x, apresNon) {
   const nom = x.serie || x.titre, audio = x.genre === "audio", cible = cibleDe(x), e = h("article", { class: "conseil", "data-g": x.genre });
   const vu = h("button", { type: "button", class: "conseil-quoi", onclick: () => versFiche(x), "aria-label": `Voir la fiche de ${nom}` }, h("span", { class: "vignette" + (audio ? " carree" : "") }, image(x.image, nom, false, "petite", x.auteur)),
-    h("span", { class: "conseil-dit" }, x.raison && h("em", {}, x.raison), h("b", {}, nom), h("span", {}, x.tomes > 1 ? unites(x.tomes, x.titre) + (x.auteur ? `, ${x.auteur}` : "") : x.auteur), x.resume && h("small", { translate: "no" }, x.resume)));
+    h("span", { class: "conseil-dit" }, x.raison && h("em", {}, pourquoi(x.raison)), h("b", {}, nom), h("span", {}, x.tomes > 1 ? unites(x.tomes, x.titre) + (x.auteur ? `, ${x.auteur}` : "") : x.auteur), x.resume && h("small", { translate: "no" }, x.resume)));
   e.x = x;
   e.maj = () => refaire(e, vu, h("div", { class: "conseil-gestes" }, h("button", { type: "button", class: "bouton", "aria-label": `${audio ? "Écouter" : "Lire"} ${nom}`, onclick: () => lire(x.lire, x.genre) }, icone(audio ? "ecouter" : "lecture"), audio ? "Écouter" : "Lire"), ronds(cible, () => e.maj()),
     h("button", { type: "button", class: "rond", title: "Pas envie, ne plus me le proposer", "aria-label": `Ne plus me proposer ${nom}`, onclick: () => { pasPourMoi(nomIdee(x), e); apresNon?.(e); } }, icone("croix"))));
