@@ -1,4 +1,4 @@
-import { S, h, api, icone, aller, visage, sansAccent } from "./outils.js";
+import { h, api, icone, aller, visage, sansAccent } from "./outils.js";
 import { famille } from "./demander.js";
 import { livre } from "./cartes.js";
 import { piste } from "./etal.js";
@@ -23,13 +23,13 @@ export const auteurs = (noms, x = {}) => noms.slice(0, 5).map((a, i) => [i > 0 &
 
 /* ---------- autour d'un livre : les volumes sans numéro de la même série, ce qui lui ressemble, puis le reste de son auteur ----------
    `vers(o)` rend de quoi ouvrir autrement ce que l'on a déjà */
-export function alentours(place, o, j, vers) {
+export function alentours(place, o, vers) {
   const rang = (titre, signe, l, ouvrir) => {
     const { p, e: fleches } = piste(o.genre === "audio" ? "carres" : ""); p.append(...l.map(x => livre({ ...x, vers: vers?.(x) })));
     return h("section", { class: "rangee", "aria-label": titre }, h("div", { class: "rangee-tete" }, h("h2", {}, ouvrir ? h("button", { type: "button", onclick: ouvrir, title: "Tout voir" }, icone(signe), titre) : h("span", {}, icone(signe), titre)), fleches), p);
   };
   const serie = h("div"), genre = h("div"), siens = h("div"), nom = o.auteurs[0]; place.replaceChildren(serie, genre, siens);
-  const lire = quoi => api("autour", "POST", { oeuvre: o, quoi }), vivant = () => j === S.jeton && genre.isConnected;
+  const lire = quoi => api("autour", "POST", { oeuvre: o, quoi }), vivant = () => genre.parentNode === place;  // même si l'on est déjà sur une autre page : elles seront là au retour
   lire("genre").then(r => { if (vivant() && r.oeuvres.length) genre.replaceChildren(rang("Dans le même genre", "etincelle", r.oeuvres)); }).catch(() => {});
   if (nom) lire("auteur").then(r => { if (!vivant()) return;
     if (r.serie?.length) serie.replaceChildren(rang("Dans la même série", "collection", r.serie));
