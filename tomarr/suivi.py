@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 
 from . import adultes, base, bibliotheque, controle, fichiers, grimmory, indexeurs, libres, planches, qbit, soin
-from .texte import PARLEES
+from .texte import DESSINES, PARLEES
 
 journal = logging.getLogger("tomarr")
 _en_cours = set()
@@ -37,6 +37,8 @@ def ajouter(h, o, tomes, numero, version, indices, demande=None, attendus=(), si
     v = {k: version.get(k) for k in ("titre", "indexeur", "taille", "langue")}
     if version.get("sur"):
         v["sur"] = True  # quelqu'un a dit oui à cette version : elle ne sera pas écartée après coup
+    if version.get("choisie"):
+        v["choisie"] = True  # prise à la main dans une liste
     if version.get("direct"):
         c = version["contenu"]
         v.update(direct=c["direct"], nom=c["fichiers"][0]["nom"], source=(version.get("source") or {}).get("id"), page=version.get("page"))
@@ -68,7 +70,7 @@ def liste():
         v = json.loads(l["version"])
         v["direct"] = bool(v.pop("direct", None))  # une adresse de flux peut porter une clé : elle reste ici
         r.append({"id": l["id"], "cree": l["cree"], "etat": l["etat"], "progres": l["progres"], "message": l["message"],
-                  "titre": o["oeuvre"]["titre"], "serie": o["oeuvre"].get("serie"), "genre": o["oeuvre"]["genre"], "numero": o["numero"],
+                  **({"oeuvre": {k: o["oeuvre"].get(k) for k in ("id", "source", "genre", "titre", "serie", "est_serie", "auteurs", "image", "refs", "numero")}} if l["etat"] == "termine" else {}), "titre": o["oeuvre"]["titre"], "serie": o["oeuvre"].get("serie"), "genre": o["oeuvre"]["genre"], "numero": o["numero"],
                   "image": t.get("image") or o["oeuvre"].get("image"), "version": v, "sortie": json.loads(l["sortie"]), "demande": l["demande"], "depots": comparer.tien(depots.get(l["id"], []), o),
                   "attendus": json.loads(l["attendus"]), "muet": bool(l["muet"]), "remplace": l["remplace"] != "{}", "maj": l["maj"], "manque": manque.get(l["id"], 0) if l["etat"] == "termine" else 0})
     return r
@@ -96,7 +98,7 @@ def _juge(l, v, torts):
         return None
 
     def juge(tort):
-        if l["demande"] and not v.get("sur"):
+        if l["demande"] and not v.get("sur") and not v.get("choisie"):
             torts.append(tort)
             return True
         return False
@@ -137,6 +139,17 @@ def _a_nous(p, racine):
     return vrai.is_relative_to(chez) or vrai.suffix.lower() == p.suffix.lower() and not vrai.is_relative_to(base.CONFIG.resolve())
 
 
+async def _en_roman(l, o):
+    """Pris depuis la page d'un manga, mais ce sont les fichiers du roman : ils sont rangés comme tels, et le manga reste demandé."""
+    from . import demandes, manuel
+    neuve = await manuel.roman_de(o["oeuvre"])
+    o, d = {"oeuvre": neuve, "tomes": [], "numero": o["numero"]}, demandes.trouver(neuve)
+    demandes.echec(l["demande"], json.loads(l["attendus"]))
+    l = {**dict(l), "demande": d["id"] if d else None, "attendus": "[]"}
+    base.executer("UPDATE telechargements SET oeuvre=?, demande=?, attendus='[]' WHERE id=?", json.dumps(o, ensure_ascii=False), l["demande"], l["id"])
+    return l, o
+
+
 async def ranger(l, torrent, liste_fichiers):
     from . import demandes
     i, o, reussi, v, torts = l["id"], json.loads(l["oeuvre"]), False, json.loads(l["version"]), []
@@ -169,6 +182,8 @@ async def ranger(l, torrent, liste_fichiers):
 
         def avance(f, nom):
             boucle.call_soon_threadsafe(lambda: maj(i, progres=round(f, 3), message=nom))
+        if v.get("choisie") and o["oeuvre"]["genre"] in DESSINES and await asyncio.to_thread(controle.du_texte, chemins):
+            l, o = await _en_roman(l, o)
         async with _places:
             faits, soucis = await asyncio.to_thread(fichiers.preparer, chemins, o["oeuvre"], o["tomes"], o["numero"], avance, list(detail), depose, _juge(l, v, torts), _exigeant(l, v, o["oeuvre"]))
         await asyncio.sleep(0)
