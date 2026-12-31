@@ -1,9 +1,9 @@
-# qBittorrent, déjà relié à Tomarr : les deux voient le même dossier sous le même nom. S'ajoute à compose.yml.
+# qBittorrent, relié à Tomarr. S'ajoute à compose.yml.
 services:
   tomarr:
     environment:
       TOMARR_QBITTORRENT: http://qbittorrent:${QBITTORRENT_PORT:-8080}
-      TOMARR_QBITTORRENT_MDP: ${QBITTORRENT_MDP:?Lance ./installer.sh, il choisit ce mot de passe}
+      TOMARR_QBITTORRENT_MDP: ${QBITTORRENT_MDP:?mot de passe généré par ./installer.sh}
 
   qbittorrent:
     image: lscr.io/linuxserver/qbittorrent:latest
