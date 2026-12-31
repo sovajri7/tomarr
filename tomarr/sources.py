@@ -12,7 +12,7 @@ import httpx
 from defusedxml import ElementTree
 
 from . import adultes, base, comics, connus, homonymie, regles, releve
-from .texte import DESSINES, RE_AILLEURS, RE_ANNEE, RE_CHAP, RE_FACTICE, cle_serie, couverture, memes_plumes, mots, nombre, norm, ordonner, sans_reclame
+from .texte import DESSINES, RE_AILLEURS, RE_ANNEE, RE_CHAP, RE_FACTICE, cle_serie, couverture, dos as propre, memes_plumes, mots, nombre, norm, ordonner, sans_reclame
 
 JOUR = 86400
 _client = None
@@ -167,12 +167,6 @@ def images_isbn(i):
 
 
 # ---------- outils ----------
-def propre(s):
-    s = html.unescape(re.sub(r"<br\s*/?>|</p>", "\n", s or "", flags=re.I))
-    s = re.sub(r"<[^>]+>", "", s)
-    return re.sub(r"\n{3,}", "\n\n", re.sub(r"[ \t\xa0]+", " ", s)).strip()
-
-
 def oeuvre(**k):
     d = dict(id="", source="", genre="livre", serie=None, numero=None, titre="", auteurs=[], lecteurs=[], annee=None,
              editeur=None, resume="", image=None, banniere=None, isbn13=None, asin=None, date=None, pages=None,
@@ -541,14 +535,35 @@ async def _sru(cql, debut, n):
     return total, [_fiche_bnf(e) for e in x.iter() if e.tag.endswith("}record") and any(c.tag.endswith("}datafield") for c in e)]
 
 
+_vols = {}  # ce que la BnF est déjà en train de chercher
+
+
+async def _ensemble(cle, faire):
+    """Deux pages qui posent la même question au même moment attendent la même réponse."""
+    t = _vols.get(cle)
+    if t is None or t.done() or t.get_loop() is not asyncio.get_running_loop():
+        t = _vols[cle] = asyncio.create_task(faire())
+        t.add_done_callback(lambda t: (_vols.pop(cle, None) if _vols.get(cle) is t else None, t.cancelled() or t.exception()))
+    return await asyncio.shield(t)
+
+
+def _parmi(champ, l):
+    l = [f'bib.{champ} all "{x}"' for x in dict.fromkeys(l)]
+    return l[0] if len(l) == 1 else f"({' or '.join(l)})"
+
+
 async def bnf(titre, auteur=None, maxi=450, duree=7 * JOUR):
-    t = " ".join(mots(titre))
-    cql = f'bib.title all "{t}" and bib.doctype any "a"'
+    """`titre`, `auteur` : un nom, ou plusieurs dont un seul suffit. Elle met plusieurs secondes à répondre, quelle que soit la question : mieux vaut tout demander d'un coup."""
+    cql = _parmi("title", [" ".join(mots(t)) for t in ([titre] if isinstance(titre, str) else titre)]) + ' and bib.doctype any "a"'
     if auteur:
-        cql += f' and bib.author all "{norm(auteur)}"'
+        cql += " and " + _parmi("author", [norm(a) for a in ([auteur] if isinstance(auteur, str) else auteur)])
     cle = "bnf 4 " + cql
     if (v := base.cache_lire(cle)) is not None:
         return v
+    return await _ensemble(cle, lambda: _bnf(cql, cle, maxi, duree))
+
+
+async def _bnf(cql, cle, maxi, duree):
     try:
         total, l = await _sru(cql, 1, 50)
     except (httpx.HTTPError, ElementTree.ParseError):
@@ -614,34 +629,30 @@ def _du_meme(f, auteurs, dessin):
 
 async def tomes_serie(noms, auteurs, duree=7 * JOUR, total=None, dessin=None):
     """Tous les tomes français d'une série, avec ISBN, titre et résumé. `total` : ce qu'une série terminée devrait compter."""
-    noms = [n for n in dict.fromkeys(noms) if n and mots(n)]
-    async def essai(n, a):
+    noms, fam = [n for n in dict.fromkeys(noms) if n and mots(n)], noms_famille(auteurs)[:2]
+
+    async def lire(titres, de=()):
         try:
-            return _choisir_tomes(await bnf(n, a, duree=duree), noms, dessin)
+            return await bnf(titres, de, duree=duree) if titres else []
         except (httpx.HTTPError, ElementTree.ParseError):
-            return {}
-    fam = noms_famille(auteurs)[:2]
-    lots = await asyncio.gather(*(essai(n, a) for n in noms[:3] for a in fam))
-    t = max(lots, key=len, default={})
-    if not t:
-        for n in noms[:3]:
-            if len(mots(n)) > 1 or len(norm(n)) > 5:
-                l = await essai(n, None)
-                chez = {norm(f["editeur"]) for f in l.values() if _du_meme(f, auteurs, dessin)}
-                if t := {k: f for k, f in l.items() if norm(f["editeur"]) in chez}:
-                    break
-    if total and len(t) < total * 0.6:  # « Demon Slayer: Kimetsu no Yaiba » est vendu en France sous le nom « Demon Slayer »
-        courts = [c for n in noms if ":" in n and mots(c := n.split(":")[0].strip()) and cle_serie(c) not in {cle_serie(x) for x in noms}]
-        lots = [x for x in await asyncio.gather(*(_essai_court(c, a, duree, dessin) for c in dict.fromkeys(courts[:2]) for a in fam)) if len(t) < len(x) <= total + 1]
-        t = max(lots, key=len, default=t)
+            return []
+    t = _choisir_tomes(await lire(noms[:3], fam), noms, dessin) if fam else {}
+    if not t:  # le nom de l'auteur s'écrit parfois autrement : on le vérifie nous-mêmes, un nom de série après l'autre
+        longs = [n for n in noms[:3] if len(mots(n)) > 1 or len(norm(n)) > 5]
+        l = await lire(longs)
+        if len(l) >= 450 and len(longs) > 1:  # trop de réponses pour tenir dans une seule
+            l = [f for n in longs for f in await lire([n])]
+        for lot in (*([f for f in l if cle_serie(f["serie"] or "") == cle_serie(n)] for n in longs), l):
+            x = _choisir_tomes(lot, noms, dessin)
+            chez = {norm(f["editeur"]) for f in x.values() if _du_meme(f, auteurs, dessin)}
+            if t := {k: f for k, f in x.items() if norm(f["editeur"]) in chez}:
+                break
+    if total and len(t) < total * 0.6 and fam:  # « Demon Slayer: Kimetsu no Yaiba » est vendu en France sous le nom « Demon Slayer »
+        ici = {cle_serie(n) for n in noms}
+        courts = list(dict.fromkeys(c for n in noms if ":" in n and mots(c := n.split(":")[0].strip()) and cle_serie(c) not in ici))[:2]
+        l = await lire(courts, fam)
+        t = max((x for c in courts if len(t) < len(x := _choisir_tomes(l, [c], dessin)) <= total + 1), key=len, default=t)
     return t
-
-
-async def _essai_court(nom, auteur, duree, dessin=None):
-    try:
-        return _choisir_tomes(await bnf(nom, auteur, duree=duree), [nom], dessin)
-    except (httpx.HTTPError, ElementTree.ParseError):
-        return {}
 
 
 _fonds = set()
@@ -683,7 +694,7 @@ async def situer(o):
 async def resume_entier(o):
     """Les listes gardent un résumé raccourci : la fiche va chercher la suite chez celui qui l'a écrit."""
     r = o["resume"] or ""
-    if len(r) < 230 or RE_FIN.search(r) and len(r) not in (240, 500, 600):
+    if len(r) < 190 or RE_FIN.search(r) and not r.endswith("…") and len(r) not in (240, 500, 600):  # ces longueurs : les listes d'avant la version 33 coupaient net
         return
     try:
         if m := re.fullmatch(r"(?:serie:)?apple:(\d+)", o["id"] or ""):
@@ -746,7 +757,7 @@ async def fiche(o, frais=False, patience=None):
         return _par_numero([a for a in l if a["genre"] != "livre" and o["genre"] in DESSINES or _memes_auteurs(a, o)], cles, langues)
     parnum = ranger(ap, ("en",) if anglais else (regles.maison(),))
     assez = parnum and len(parnum) >= (o["total"] or 0) * 0.6
-    fini, _ = await asyncio.wait({long}, timeout=max(0, patience - time.time() + debut) if patience and assez else None)
+    fini, _ = await asyncio.wait({long}, timeout=max(0, patience * (1 if assez else 1.4) - time.time() + debut) if patience else None)
     o["partiel"] = not fini
     bn = long.result() if fini and not long.exception() else {}
     nom_fr = next((f["serie"] for f in bn.values() if f["serie"]), None)
