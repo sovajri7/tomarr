@@ -23,7 +23,7 @@ from . import accueil as chez_toi
 from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, communaute, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, qbit, rayons, soin, regles, relais, releve, reponses, ronde, souhaits, sources, suivi
 from . import VERSION
 from .comptes import connecte
-from .texte import FORMATS, GENRES, PARLEES, numero_fichier, est_chapitre
+from .texte import FORMATS, GENRES, PARLEES, debut, est_chapitre, numero_fichier
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # ses lignes contiendraient les clés API
@@ -283,12 +283,16 @@ async def etat(req: Request):
 def _marquer(l):
     u = comptes.moi()
     attendus = souhaits.attendus(u["id"]) if u and not u["direct"] else None
+    noms = None  # qui l'a demandé : pour ceux qui s'occupent des demandes, et eux seuls
     for o in l:
         if o["source"] == "AniList" and (nom := base.cache_lire("nom " + o["id"])) and nom != o["serie"]:
             o["alias"] = [o["serie"], *o["alias"]]  # le nom sous lequel la série se vend en France, appris en ouvrant sa fiche
             o["serie"] = o["titre"] = nom
         d = demandes.trouver(o)
         o["demande"] = {"id": d["id"], "suivre": bool(d["suivre"]), "attend": bool(d["voulus"]) or not d["pret"], "priorite": d["priorite"]} if d else {"id": None, "suivre": False, "attend": True, "priorite": 1, "accord": True} if attendus and attendus & demandes.cles(o) else None
+        if d and d["par"] and u and u["niveau"] >= comptes.MODERER:
+            noms = noms or souhaits.nommer()
+            o["demande"]["qui"] = noms(d["par"])
         o.setdefault("manque", None)
         avoir.marquer(o)
     return l
@@ -297,12 +301,12 @@ def _marquer(l):
 def _leger(l):
     """Marque les œuvres et raccourcit leur résumé : une liste n'en affiche pas, et le texte entier revient avec la fiche."""
     connus.retenir(l)
-    return envies.marquer(_marquer([{**o, "resume": o["resume"][:240]} for o in l]))
+    return envies.marquer(_marquer([{**o, "resume": debut(o["resume"], 240)} for o in l]))
 
 
 def _plein(o):
     """Rend son résumé entier à une œuvre venue d'une liste."""
-    if (p := connus.resume(o.get("id"))) and p.startswith((o.get("resume") or "")[:200]):
+    if (p := connus.resume(o.get("id"))) and p.startswith((o.get("resume") or "").rstrip("…")[:200]):
         o["resume"] = p
     return o
 
@@ -465,7 +469,7 @@ async def ailleurs(id: str):
 async def fiche(oeuvre: dict = Body(), rapide: bool = Body(False)):
     o = _plein(sources.nettoyer(oeuvre))
     await asyncio.wait([asyncio.ensure_future(sources.situer(o)), asyncio.ensure_future(sources.resume_entier(o))], timeout=2.5 if rapide else 20)  # un catalogue lent ne retient pas la fiche
-    o, tomes = await sources.fiche(o, patience=2.5 if rapide else None)
+    o, tomes = await sources.fiche(o, patience=2.5 if rapide else 10)  # la BnF peut mettre une minute : passé ce délai, la fiche dit ce qu'elle sait et la réponse servira la fois d'après
     partiel = o.pop("partiel")
     numero = None
     if o["serie"] and not o["est_serie"] and o["genre"] != "audio" and o["numero"] is not None and len(tomes) > 1:  # un tome ouvert seul : sa fiche est celle de la série, posée sur lui
@@ -477,7 +481,7 @@ async def fiche(oeuvre: dict = Body(), rapide: bool = Body(False)):
     b = await asyncio.to_thread(demandes.deposes, o)
     await asyncio.to_thread(lambda: envies.marquer(_marquer([o])))
     d = demandes.lire(o["demande"]["id"]) if o["demande"] and o["demande"]["id"] else None
-    if o["est_serie"] and o["genre"] != "audio" and tomes:  # la liste qu'on vient de lire est plus fraîche que celle qu'on gardait
+    if o["est_serie"] and o["genre"] != "audio" and tomes and not partiel:  # la liste qu'on vient de lire est plus fraîche que celle qu'on gardait
         jour = time.strftime("%Y-%m-%d")
         m = avoir.manquants(o, p | b, [t["numero"] for t in tomes if (t["date"] or "") <= jour]) if p or b or avoir.reperer(o) else None
         o["complet"], o["reste"] = m == [] and avoir.reperer(o) is not False, len(m or [])
@@ -623,7 +627,7 @@ def _langues(d):
 
 def _demandes(a_trancher=False):
     """`a_trancher` : seulement celles qui attendent une réponse, pour l'accueil."""
-    t, r, qui, file = time.strftime("%Y-%m-%d"), [], souhaits.demandeurs(), {i: k for k, i in enumerate(demandes.en_file(), 1)}
+    t, r, noms, file = time.strftime("%Y-%m-%d"), [], souhaits.nommer(), {i: k for k, i in enumerate(demandes.en_file(), 1)}
     actifs = {}
     for l in base.sql("SELECT id, demande, etat, progres, attendus, message, muet, version FROM telechargements WHERE demande IS NOT NULL AND etat IN ('telechargement','preparation')"):
         actifs.setdefault(l["demande"], []).append({"id": l["id"], "etat": l["etat"], "progres": l["progres"], "message": l["message"], "muet": bool(l["muet"]), "attendus": [n for n in json.loads(l["attendus"]) if n is not None], "titre": json.loads(l["version"])["titre"]})
@@ -636,8 +640,8 @@ def _demandes(a_trancher=False):
                   "suivre": bool(d["suivre"]), "pret": bool(d["pret"]), "message": d["message"], "prochain": d["prochain"], "cherche": d["id"] in demandes._occupes, "file": file.get(d["id"]), "telechargements": actifs.get(d["id"], []),
                   "propose": [p for p in d["propose"] if not p.get("ok")], "cree": d["cree"], "essais": d["essais"],
                   "avenir": [{"numero": x["numero"], "date": x["date"]} for x in d["tomes"] if (x.get("date") or "") > t][:3],
-                  "officiel": next(iter(sources.liens_connus(o["id"])), None), "priorite": d["priorite"], "langue": d["langue"], **_langues(d), "etape": demandes.etape(d, actifs.get(d["id"])), "qui": qui.get(d["id"], [])})
-    return {"demandes": r, "auteurs": demandes.auteurs(), "veilles": liens.veilles(), "auto": base.lire("choix")["auto"], "ronde": ronde.a_voir() if _admin() else []}
+                  "officiel": next(iter(sources.liens_connus(o["id"])), None), "priorite": d["priorite"], "langue": d["langue"], **_langues(d), "etape": demandes.etape(d, actifs.get(d["id"])), "qui": noms(d["par"])})
+    return {"demandes": r, "auteurs": [{**{k: v for k, v in a.items() if k != "par"}, "qui": noms(a["par"])} for a in demandes.auteurs()], "veilles": liens.veilles(), "auto": base.lire("choix")["auto"], "ronde": ronde.a_voir() if _admin() else []}
 
 
 @app.post("/api/demandes", dependencies=[Depends(connecte)])
@@ -649,7 +653,7 @@ def demander(oeuvre: dict = Body(), choix: str = Body("tout"), numeros: list = B
     u = comptes.moi()
     for n in suivre_auteurs[:4] if u["niveau"] >= comptes.MODERER else ():
         if n in o["auteurs"]:
-            demandes.suivre_auteur(n, demandes.famille(o["genre"]), o["refs"].get(n))
+            demandes.suivre_auteur(n, demandes.famille(o["genre"]), o["refs"].get(n), [u["id"]])
     if choix == "aucun":
         return {"id": None}
     if not suivre and choix == "tout" and avoir.marquer({**o})["complet"]:
@@ -724,6 +728,21 @@ def refuser_ensemble(ids: list[int] = Body(embed=True)):
     return {"ok": True}
 
 
+@app.post("/api/demandes/retirer", dependencies=[Depends(connecte)])
+def retirer_ensemble(ids: list[int] = Body(), qui: str = Body("")):
+    """Retirer d'un seul geste toutes celles qui sont à l'écran. `qui` : celles de cette personne ; ce que quelqu'un d'autre attend aussi reste cherché pour lui."""
+    u = comptes.par_nom(qui) if qui else None
+    if qui and not u:
+        raise HTTPException(404, "ce compte n'existe plus")
+    la = {p["id"] for p in comptes.toutes()}
+    for i in ids[:1000]:
+        if u and (d := demandes.lire(i)) and (la & set(d["par"])) - {u["id"]}:
+            demandes.maj(i, par=[x for x in d["par"] if x != u["id"]])
+        else:
+            oublier_demande(i)
+    return {"ok": True}
+
+
 @app.post("/api/demandes/{i}/chercher", dependencies=[Depends(connecte)])
 def chercher_demande(i: int, forcer: bool = Body(False), signature: str = Body("")):
     if not demandes.lire(i):
@@ -745,7 +764,7 @@ def oublier_demande(i: int):
 def suivre_auteur(nom: str = Body(), famille: str = Body("livre"), ref: str | int | None = Body(None)):
     if famille not in ("livre", "dessin", "audio") or not sources.mots(nom) or len(nom) > 120:
         raise HTTPException(400, "auteur inconnu")
-    return {"id": demandes.suivre_auteur(nom, famille, ref if str(ref or "").isdigit() else None)}
+    return {"id": demandes.suivre_auteur(nom, famille, ref if str(ref or "").isdigit() else None, comptes.en_mon_nom())}
 
 
 @app.delete("/api/auteurs/{i}", dependencies=[Depends(connecte)])
@@ -798,7 +817,7 @@ def trancher(nom: str = Body(), geste: str = Body()):
         grimmory.trancher(nom, geste)
         for t in avant if geste == "jeter" else ():
             if t["message"].startswith(grimmory.A_VERIFIER) and t["demande"]:  # ce n'était pas le bon : on cherche le vrai
-                demandes.reprendre(json.loads(t["oeuvre"])["oeuvre"], t["numero"], t["demande"], t["signature"])
+                demandes.reprendre(json.loads(t["oeuvre"])["oeuvre"], t["numero"], t["demande"], t["signature"], comptes.en_mon_nom())
             else:
                 demandes.refuser_version(t["demande"], t["signature"])
     except grimmory.Erreur as e:
