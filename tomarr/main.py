@@ -1,5 +1,6 @@
 """Serveur web de Tomarr."""
 import asyncio
+import base64
 import contextlib
 import hashlib
 import json
@@ -20,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import accueil as chez_toi
-from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, comics, communaute, comparer, comptes, connus, couvertures, demandes, envies, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, livres, logos, opds, parcourir, personnes, portraits, pose, qbit, rayons, soin, regles, relais, releve, reponses, ronde, souhaits, sources, suivi
+from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, calendrier, comics, communaute, comparer, comptes, connus, conseils, demandes, envies, fichiers, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, listes, livres, logos, miniatures, opds, parcourir, personnes, portraits, pose, qbit, rayons, soin, regles, relais, releve, reponses, ronde, souhaits, sources, suivi, vf
 from . import VERSION
 from .comptes import connecte
 from .texte import FORMATS, GENRES, PARLEES, debut, est_chapitre, numero_fichier
@@ -95,6 +96,10 @@ def migrer():
         for u in comptes.toutes():  # ceux qui lisaient Tomarr en français continuent, quelle que soit la langue de leur appareil
             comptes.poser(u["id"], prefs=json.dumps({**u["prefs"], "langue": u["prefs"].get("langue") or "fr"}, ensure_ascii=False))
         base.ecrire("version", 13)
+    if v < 14:  # les couvertures et les conseils se choisissent autrement
+        base.executer("DELETE FROM cache WHERE cle LIKE 'couverture2 %' OR cle LIKE 'rayon4 %' OR cle LIKE 'conseils %' OR cle LIKE 'autour2 %'")
+        base.cache_serrer()
+        base.ecrire("version", 14)
 
 
 def _vers_8():
@@ -161,12 +166,15 @@ async def vie(app):
     base.cx()
     migrer()
     installation.relier()
+    if not comptes.toutes():
+        logging.getLogger("uvicorn.error").warning("Premier compte, si tu le crées depuis internet / first account, if created from the internet : code %s", comptes.code_premier())
     asyncio.get_running_loop().run_in_executor(None, connus.charger)
-    connaitre = asyncio.create_task(asyncio.to_thread(fonds.vedettes))
+    connaitre = asyncio.create_task(asyncio.to_thread(fonds.chauffer))
     connaitre.add_done_callback(lambda t: t.cancelled() or t.exception())
-    taches = [asyncio.create_task(f()) for f in (suivi.boucle, demandes.boucle, rayons.boucle, grimmory.boucle, liens.boucle, soin.boucle, ronde.boucle, chez_toi.boucle, relais.boucle)]
+    taches = [asyncio.create_task(f()) for f in (suivi.boucle, demandes.boucle, rayons.boucle, grimmory.boucle, liens.boucle, soin.boucle, ronde.boucle, chez_toi.boucle, relais.boucle, miniatures.boucle, vf.boucle)]
     await asyncio.to_thread(bibliotheque.charger)
     await asyncio.to_thread(pose.reprendre)
+    asyncio.get_running_loop().run_in_executor(None, fichiers.balayer)
     liseuses.ouvrir_atelier()
     yield
     for t in taches:
@@ -176,16 +184,37 @@ async def vie(app):
 app = FastAPI(title="Tomarr", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vie)
 
 
+@app.exception_handler(envies.Plein)
+async def trop_d_envies(requete, erreur):
+    return JSONResponse({"detail": str(erreur)}, 409)
+
+
+@app.exception_handler(OverflowError)
+async def nombre_absurde(requete, erreur):
+    """Un numéro que la base ne sait pas écrire ne désigne rien ici."""
+    return JSONResponse({"detail": "Introuvable."}, 404)
+
+
+@app.exception_handler(UnicodeEncodeError)
+@app.exception_handler(httpx.InvalidURL)
+async def texte_absurde(requete, erreur):
+    """Une adresse impossible, ou un texte coupé au milieu d'un signe."""
+    return JSONResponse({"detail": "Ce texte ne se lit pas." if isinstance(erreur, UnicodeEncodeError) else "Cette adresse n'est pas valide."}, 400)
+
+
 @app.middleware("http")
 async def entetes(req: Request, suite):
     if req.method not in ("GET", "HEAD") and req.headers.get("x-tomarr") != "1":
         return JSONResponse({"detail": "requête refusée"}, 403)
     r = await suite(req)
-    r.headers.setdefault("Content-Security-Policy", "default-src 'self'; img-src 'self' https: data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+    r.headers.setdefault("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
     r.headers["X-Content-Type-Options"] = "nosniff"
     r.headers["Referrer-Policy"] = "no-referrer"
     if req.url.path.startswith("/api"):
         r.headers["X-Edition"] = EDITION
+        r.headers["Cross-Origin-Resource-Policy"] = "same-origin"  # un autre site ne montre pas nos couvertures avec le compte de qui le visite
+    if comptes.en_https(req):
+        r.headers["Cross-Origin-Opener-Policy"] = "same-origin"
     r.headers.setdefault("Cache-Control", "no-store")
     return r
 
@@ -250,7 +279,7 @@ app.add_middleware(Compresser)
 app.add_middleware(Peser)
 
 
-for r in (personnes.routes, inscription.routes, chez_toi.routes, souhaits.routes, livres.routes, communaute.routes, identite.routes, grimoire.routes, liseuses.routes, opds.routes, liens.routes, apports.routes, comparer.routes, installation.routes):
+for r in (personnes.routes, inscription.routes, chez_toi.routes, souhaits.routes, livres.routes, communaute.routes, listes.routes, identite.routes, grimoire.routes, liseuses.routes, opds.routes, liens.routes, apports.routes, comparer.routes, installation.routes):
     app.include_router(r)
 
 
@@ -270,6 +299,8 @@ async def etat(req: Request):
     u = await asyncio.to_thread(comptes.reconnaitre, req)
     l = await asyncio.to_thread(comptes.toutes)
     r = {"initialise": bool(l), "connecte": bool(u), "seul": len(l) < 2 and not base.sql("SELECT 1 FROM inscriptions LIMIT 1")}
+    if not l:
+        r["code"] = comptes.dehors(req)
     if not u and l:
         r.update(inscription=inscription.mode() != "ferme", courriel=inscription.par_courriel())
     if u:
@@ -299,9 +330,11 @@ def _marquer(l):
     return l
 
 
-def _leger(l):
-    """Marque les œuvres et raccourcit leur résumé : une liste n'en affiche pas, et le texte entier revient avec la fiche."""
-    connus.retenir(l)
+def _leger(l, commun=True):
+    """Marque les œuvres et raccourcit leur résumé : une liste n'en affiche pas, et le texte entier revient avec la fiche.
+    `commun` : elles sortent d'un catalogue. Ce qu'une personne a aimé, listé ou demandé n'entre pas dans la mémoire de tous."""
+    if commun:
+        connus.retenir(l)
     return envies.marquer(_marquer([{**o, "resume": debut(o["resume"], 240)} for o in l]))
 
 
@@ -349,34 +382,37 @@ async def logo(source: str, site: str):
 
 
 @app.get("/api/image", dependencies=[Depends(connecte)])
-async def relayer(u: str, g: int = 0):
-    """Une couverture que le navigateur n'a pas réussi à prendre lui-même. Seulement chez les catalogues que Tomarr connaît. `g` : pour la page du livre."""
+async def relayer(u: str, g: int = 0, s: str = ""):
+    """Une image d'un catalogue, à la bonne taille. Ailleurs, seulement à une adresse que Tomarr a lui-même proposée : `s` est sa signature."""
     try:
-        r = await relais.prendre(u, g)
+        r = await relais.prendre(u, g, signe=relais.signee(u, s))
     except relais.PasEncore:
         raise HTTPException(503, "pas encore")
-    if not r:
-        raise HTTPException(404, "pas d'image")
-    return Response(r[1], media_type=r[0], headers={"Cache-Control": "private, max-age=2592000"})
+    if not r:  # un point vide : la page sait tout de suite qu'il est inutile de redemander
+        return Response(POINT, media_type="image/gif", headers={"Cache-Control": "private, max-age=3600"})
+    return Response(r[1], media_type=r[0], headers={"Cache-Control": "private, max-age=2592000, immutable"})
 
 
+POINT = base64.b64decode("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7")
 COUVERTURES = anyio.CapacityLimiter(8)  # un mur entier de couvertures ne prend pas la place des autres réponses, et ménage Grimmory
 
 
 @app.get("/api/couverture/{livre}", dependencies=[Depends(connecte)])
 async def couverture(livre: int, v: str = "", g: int = 0):
     v = re.sub(r"\D", "", v)[:17]
-    r = not g and parcourir.en_main(livre, v) or await anyio.to_thread.run_sync(parcourir.couverture, livre, v, bool(g), limiter=COUVERTURES)
+    if base.lire("reserves", []) and any(f["id"] == livre and adultes.cacher(f) for f in bibliotheque._etat.get("fiches") or []):
+        raise HTTPException(404, "pas de couverture")
+    r = miniatures.en_main(livre, v, g) or await anyio.to_thread.run_sync(miniatures.prendre, livre, v, g, limiter=COUVERTURES)
     if not r:
         raise HTTPException(404, "pas de couverture")
-    return Response(r[1], media_type=r[0], headers={"Cache-Control": "private, max-age=604800"})
+    return Response(r[1], media_type=r[0], headers={"Cache-Control": "private, max-age=2592000, immutable" if v else "private, max-age=3600"})
 
 
 @app.get("/api/rayon/{ident}", dependencies=[Depends(connecte)])
 async def rayon(ident: str, page: int = 1):
     if ident in parcourir.MELANGES:
         r = await parcourir.melange(ident, max(1, min(page, 120)))
-        return {**r, "oeuvres": await asyncio.to_thread(_leger, parcourir.sans_ecartes(r["oeuvres"]))}
+        return {**r, "oeuvres": await asyncio.to_thread(_leger, parcourir.a_montrer(r["oeuvres"]))}
     if ident not in rayons.RAYONS or ident in rayons.X.values() and not adultes.ouvert():
         raise HTTPException(404, "rayon inconnu")
     try:
@@ -384,7 +420,7 @@ async def rayon(ident: str, page: int = 1):
     except Exception as e:
         logging.getLogger("tomarr").warning("rayon %s : %s", ident, type(e).__name__)
         raise HTTPException(502, "Ce rayon ne répond pas pour l'instant.")
-    r = {**r, "oeuvres": await asyncio.to_thread(_leger, parcourir.sans_ecartes(r["oeuvres"]))}
+    r = {**r, "oeuvres": await asyncio.to_thread(_leger, parcourir.a_montrer(r["oeuvres"]))}
     return r
 
 
@@ -1020,7 +1056,13 @@ def tester_grimmory(corps: dict = Body()):
     except grimmory.Erreur as e:
         raise HTTPException(502, str(e))
     manque = [] if p.get("admin") or p.get("isAdmin") else [n for d, n in (("canAccessBookdrop", "accéder au Bookdrop"), ("canEditMetadata", "modifier les métadonnées")) if not p.get(d)]
-    return {"version": version, "bibliotheques": [{"id": b["id"], "nom": b["nom"]} for b in bibs], "manque": manque}
+    selon = {}  # où irait chaque genre si personne ne choisit
+    for g in GENRES:
+        try:
+            selon[g] = grimmory._destination({"genre": g}, bibs, {"ranger": {}})["nom"]
+        except grimmory.Erreur:
+            selon[g] = ""
+    return {"version": version, "bibliotheques": [{"id": b["id"], "nom": b["nom"]} for b in bibs], "selon": selon, "manque": manque}
 
 
 # ---------- sources ----------
