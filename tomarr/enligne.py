@@ -10,7 +10,7 @@ from urllib.parse import urljoin, urlsplit
 import httpx
 from lxml import html
 
-from . import adultes, base, homonymie, releve
+from . import adultes, base, flux, homonymie, releve
 from .flux import Illisible
 from .texte import couverture, mots
 
@@ -78,7 +78,7 @@ async def _catalogue(client, langue, frais=False):
         return sorted({m[1] for h in d.xpath("//a/@href") if (m := re.search(rf"/{langue}/genres/([a-z_-]+)(?:\?|$)", h))})
 
     async def lire(page):
-        x = await client.get(f"https://www.webtoons.com/{langue}/{page}", follow_redirects=True, timeout=25)
+        x = await flux.suivre(client, f"https://www.webtoons.com/{langue}/{page}", timeout=25)
         x.raise_for_status()
         await asyncio.sleep(0.4)
         return await asyncio.to_thread(comprendre, x.content)
@@ -297,6 +297,14 @@ async def affiches(client, noms):
 
 async def par_tome(client, noms, auteurs=()):
     """{numéro: [adresses]} : les couvertures de chaque tome sur MangaDex, la française d'abord."""
+    r = {}
+    for _, n, u in await habits(client, noms, auteurs):
+        r.setdefault(n, []).append(u)
+    return r
+
+
+async def habits(client, noms, auteurs=()):
+    """[(langue, tome, adresse)] : les couvertures d'une série sur MangaDex, édition par édition."""
     qui = {m for a in auteurs for m in mots(a)}
     for q in noms[:2]:
         for m in await _series(client, q):
@@ -304,13 +312,11 @@ async def par_tome(client, noms, auteurs=()):
             signe = {x for r in m["relationships"] if r["type"] == "author" and r.get("attributes") for x in mots(r["attributes"]["name"])}
             if not _proche(noms, n) or max(couverture(a, b) for a in noms for b in n) < 0.99 or qui and signe and not qui & signe:
                 continue  # six séries s'appellent « Happiness »
-            r, ordre = {}, {"fr": 0, "en": 1, "ja": 2}
+            ordre = {"fr": 0, "en": 1, "ja": 2}
             j = await _api(client, "/cover", [("manga[]", m["id"]), ("limit", 100), ("order[volume]", "asc")])
-            for c in sorted((d["attributes"] for d in j.get("data") or []), key=lambda c: ordre.get(c.get("locale"), 3)):
-                if re.fullmatch(r"\d{1,3}", c.get("volume") or ""):
-                    r.setdefault(int(c["volume"]), []).append(f"https://uploads.mangadex.org/covers/{m['id']}/{c['fileName']}")
-            return r
-    return {}
+            return [(c.get("locale") or "", int(c["volume"]), f"https://uploads.mangadex.org/covers/{m['id']}/{c['fileName']}")
+                    for c in sorted((d["attributes"] for d in j.get("data") or []), key=lambda c: ordre.get(c.get("locale"), 3)) if re.fullmatch(r"\d{1,3}", c.get("volume") or "")]
+    return []
 
 
 async def oeuvres(client, q, releve_=False):
@@ -378,7 +384,7 @@ async def lire(client, url):
             raise Illisible("cette série n'a aucun épisode en accès libre")
         no, m = re.search(r"title_no=(\d+)", url)[1], RE_WEBTOON.match(url)
         page = f"https://www.webtoons.com/{m[1]}/{m[2]}/{m[3]}/list?title_no={no}"
-        x = await client.get(page, follow_redirects=True, timeout=25)
+        x = await flux.suivre(client, page, timeout=25)
         d = html.document_fromstring(x.content, parser=html.HTMLParser(encoding="utf-8"))
         meta = lambda p: next((v.strip() for v in d.xpath("//meta[@property=$p]/@content", p=p)), "")
         e = re.search(r"episode_no=(\d+)", url)
@@ -419,7 +425,7 @@ async def pages(client, url):
         j = await _api(client, f"/at-home/server/{m[2]}")
         return [f"{j['baseUrl']}/data/{j['chapter']['hash']}/{f}" for f in j["chapter"]["data"]]
     if RE_WEBTOON.match(url) and "/viewer" in url:
-        x = await client.get(url, follow_redirects=True, timeout=25)
+        x = await flux.suivre(client, url, timeout=25)
         x.raise_for_status()
         l = html.document_fromstring(x.content, parser=html.HTMLParser(encoding="utf-8", huge_tree=True)).xpath("//*[@id='_imageList']//img/@data-url")
         if not l:
