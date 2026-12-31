@@ -1,5 +1,5 @@
 import { h, fil, api, annoncer, majuscule, icone, image, vignette, charger, enVue, fenetre, num, pluriel, mesure } from "./outils.js";
-import { champ, dire } from "./compte.js";
+import { champ, dire, segments } from "./compte.js";
 
 const nomDe = d => d.serie ? `${d.serie}, ${mesure(d.titre).toLowerCase()} ${num(d.numero)}` : d.titre;
 /* une recherche qui se remplit au fil des réponses ; la précédente s'arrête dès qu'on en lance une autre */
@@ -34,9 +34,20 @@ async function habiller(d, page, apercu, envoyer, mot) {
   const avant = d.image; if (apercu) page.montrer(apercu);
   try { const r = await envoyer(); annoncer(mot); page.montrer(r.image); await page.relire(); suivre(d, page, r.image, avant); } catch (x) { page.montrer(avant); annoncer(majuscule(x.message), true); }
 }
-export function changerCouverture(d, page) {
+export function changerCouverture(d, page, serie = false) {
   const audio = d.genre === "audio", chapitre = mesure(d.titre) === "Chapitre", mots = [chapitre ? d.serie : d.serie ? `${d.serie} tome ${num(d.numero)}` : d.titre, d.auteurs[0]].filter(Boolean).join(" ");
-  const f = fenetre("Changer la couverture", { class: "choix-face", onclose: () => { r.arreter(); f.remove(); } }), dit = h("p", { class: "dit", role: "status" }), mur = h("div", { class: "faces" + (audio ? " carrees" : "") });
+  /* une série : ce tome seulement, ou tous les tomes d'un coup dans la même édition */
+  const enSerie = d.serie && !chapitre && !audio && d.numero != null; let entiere = !!(serie && enSerie);
+  async function habits() {
+    r.arreter(); mur.replaceChildren(); dire(dit, "Recherche…");
+    try {
+      const l = await api(`livre/${d.id}/habits`); if (!entiere) return;
+      dire(dit, l.length ? "Tous les tomes prennent la couverture de l'édition que tu choisis." : "Aucune édition complète trouvée pour cette série.");
+      mur.append(...l.map(x => h("button", { type: "button", onclick: () => { f.close(); habiller(d, page, vignette(x.image, "petite"), async () => { await api(`livre/${d.id}/habits`, "PUT", { langue: x.langue }); return { image: vignette(x.image, "grande") }; }, "Les tomes changent un par un"); } }, image(x.image, x.nom, true, "petite"), h("small", {}, `${x.nom}, ${x.n} tome${x.n > 1 ? "s" : ""}${x.n < x.sur ? ` sur ${x.sur}` : ""}`))));
+    } catch (x) { if (entiere) dire(dit, majuscule(x.message), "ko"); }
+  }
+  const quoi = h("p", { class: "dit" }), nommer = () => { quoi.textContent = entiere ? d.serie : nomDe(d) + (chapitre ? ". Tous les chapitres de la série prendront celle que tu choisis." : ""); };
+  const f = fenetre("Changer la couverture", { class: "choix-face", autofocus: true, onclose: () => { r.arreter(); f.remove(); } }), dit = h("p", { class: "dit", role: "status" }), mur = h("div", { class: "faces" + (audio ? " carrees" : "") });
   const poser = (apercu, envoyer) => { f.close(); habiller(d, page, apercu, envoyer, chapitre ? "Couverture changée, les autres chapitres suivent" : "Couverture changée"); };
   const prendre = (url, mini) => poser(mini, () => api(`livre/${d.id}/couverture`, "PUT", { url }));
   const vues = new Set();
@@ -49,11 +60,12 @@ export function changerCouverture(d, page) {
   });
   const c = h("input", { class: "champ", type: "search", value: mots, "aria-label": "Chercher une couverture, ou coller l'adresse d'une image", placeholder: "Un titre, ou l'adresse d'une image", autocomplete: "off", enterkeyhint: "search" });
   const choix = h("input", { type: "file", accept: "image/jpeg,image/png,image/webp", hidden: true, onchange: async () => { const x = choix.files[0]; choix.value = ""; if (!x) return; try { poser(await lireImage(x), () => deposer(d.id, x)); } catch (y) { dire(dit, majuscule(y.message), "ko"); } } });
-  f.append(h("header", {}, h("h2", {}, "Changer la couverture"), h("p", { class: "dit" }, nomDe(d) + (chapitre ? ". Tous les chapitres de la série prendront celle que tu choisis." : "")),
+  f.append(h("header", {}, h("h2", {}, "Changer la couverture"), quoi,
+      enSerie && segments("Ce qui change", [["", "Ce tome"], ["serie", "Toute la série"]], entiere ? "serie" : "", v => { entiere = !!v; nommer(); f.classList.toggle("en-serie", entiere); entiere ? habits() : r.lancer(`livre/${d.id}/couvertures`); }),
       h("form", { class: "cherche-face", onsubmit: e => { e.preventDefault(); const v = c.value.trim(); if (/^https:\/\//.test(v)) prendre(v, v); else if (/^http:/.test(v)) dire(dit, "Il faut une adresse qui commence par https://.", "ko"); else if (v) r.lancer(`livre/${d.id}/couvertures?q=${encodeURIComponent(v)}`); } }, c, h("button", { class: "bouton doux" }, icone("loupe"), "Chercher")), dit),
     h("div", { class: "corps" }, mur),
     h("footer", {}, h("button", { type: "button", class: "bouton doux", onclick: () => choix.click() }, icone("appareil"), "Une image à moi"), choix, h("button", { type: "button", class: "bouton doux", onclick: () => poser(null, () => api(`livre/${d.id}/couverture`, "DELETE")) }, "Celle du fichier"), h("button", { type: "button", class: "lien", onclick: () => f.close() }, "Fermer")));
-  f.showModal(); r.lancer(`livre/${d.id}/couvertures`);
+  nommer(); f.classList.toggle("en-serie", entiere); f.showModal(); entiere ? habits() : r.lancer(`livre/${d.id}/couvertures`);
 }
 async function deposer(id, fichier) {
   const r = await fetch(`/api/livre/${id}/couverture`, { method: "POST", headers: { "X-Tomarr": "1", "Content-Type": "application/octet-stream" }, body: fichier });
