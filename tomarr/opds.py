@@ -169,7 +169,10 @@ def _donner(lis, i):
 
 
 def _face(i):
-    c = parcourir.couverture(i)
+    try:
+        c = parcourir.couverture(i, str(lecture.fiche(i).get("couv") or ""))
+    except lecture.Erreur:
+        c = None
     if not c:
         raise HTTPException(404, "Pas de couverture.")
     return Response(c[1], media_type=c[0], headers={"Cache-Control": "private, max-age=86400"})
