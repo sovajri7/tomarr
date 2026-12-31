@@ -4,43 +4,140 @@ import io
 import logging
 import re
 import zipfile
+import zlib
 
 import httpx
-from PIL import Image
+from PIL import Image, ImageChops, ImageStat
 
-from . import fichiers
+from . import bornes, fichiers, reseau
 from .logos import nature
 from .sources import IMAGES as CATALOGUES
 
 journal = logging.getLogger("uvicorn.error")
 NETTE = 450  # points de large : en dessous, une couverture est floue sur un écran d'aujourd'hui
+DESSIN = 0.4  # deux éditions du même tome, avec un autre titre écrit autrement
 PAREIL = 0.6  # relevé sur mille tomes : le même dessin dépasse 0,6 même avec un autre logo, deux dessins différents restent sous 0,4
 
 
 def dimensions(b):
     try:
-        return Image.open(io.BytesIO(b or b"")).size
+        return bornes.image(b).size
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return 0, 0
 
 
-def nette(b):
-    """Assez grande, et de la forme d'une couverture : ni bandeau, ni bout de bande verticale."""
+def forme(b):
+    """La hauteur pour une largeur de un. 0 : ce n'est pas une image."""
     l, h = dimensions(b)
-    return l >= NETTE and 1.15 * l <= h <= 1.85 * l
+    return h / l if l else 0
 
 
-def reduire(b, large, leger=250_000):
-    """La même image, pas plus large que l'écran ne la montre. Rendue telle quelle si elle est déjà légère."""
+def nette(b):
+    """Assez grande, et de la forme d'une couverture : ni bandeau, ni bout de bande verticale, ni photo d'un coffret."""
+    l, h = dimensions(b)
+    return l >= NETTE and 1.15 * l <= h <= 1.85 * l and not objet(b)
+
+
+# ---------- des bords propres ----------
+MARGE = .032  # d'un bord de papier autour de l'image, en part de la largeur
+
+
+def _ligne(i, cote, k):
+    l, h = i.size
+    return i.crop({"g": (k, 0, k + 1, h), "d": (l - 1 - k, 0, l - k, h), "h": (0, k, l, k + 1), "b": (0, h - 1 - k, l, h - k)}[cote])
+
+
+def _plein(i, cote, k):
+    """Derrière la bande de ce bord, l'image occupe toute la longueur : quelques lettres sur un fond blanc ne suffisent pas."""
+    r, v, b = ImageChops.difference(_ligne(i, cote, 0), _ligne(i, cote, k + 2)).split()
+    return ImageStat.Stat(ImageChops.lighter(ImageChops.lighter(r, v), b).point(lambda x: 255 * (x > 12))).mean[0] > 150  # six points sur dix
+
+
+def _bande(i, cote, maxi):
+    """L'épaisseur, en points, d'une bande unie collée à ce bord. 0 : aucune, ou bien trop large pour être un défaut."""
+    l, h = i.size
+    long = l if cote in "gd" else h
+    voir = lambda k: ((s := ImageStat.Stat(_ligne(i, cote, k))).mean, max(s.stddev))
+    teinte, ecart = voir(0)
+    if ecart > 9 or not (min(teinte) > 232 or max(teinte) < 22):
+        return 0
+    for k in range(1, int(long * maxi) + 3):
+        m, e = voir(k)
+        if e > 9 or max(abs(a - b) for a, b in zip(m, teinte)) > 7:
+            return k if k <= long * maxi else 0
+    return 0
+
+
+def sans_bandes(i):
+    """Deux fines bandes unies face à face, blanches ou noires : le reste d'une image recadrée de travers. Sur quatre côtés, c'est la marge du scan si elle est partout la même et si l'image commence juste derrière."""
+    l, h = i.size
+    if l < 200 or h < 250:
+        return i
+    g, d, a, b = (_bande(i, c, MARGE if c in "gd" else MARGE * l / h) for c in "gdhb")
+    if g and d and a and b:
+        if max(g, d, a, b) - min(g, d, a, b) > max(3, l * .007) or not all(_plein(i, c, k) for c, k in zip("gdhb", (g, d, a, b))):
+            return i  # un cadre dessiné, ou une couverture au fond blanc
+        return i.crop((g + 1, a + 1, l - d - 1, h - b - 1))
+    if g and d and not a and not b and l * .003 <= min(g, d) and max(g, d) <= l * .017 and abs(g - d) <= max(2, l * .004):
+        return i.crop((g + 1, 0, l - d - 1, h))
+    if a and b and not g and not d and h * .003 <= min(a, b) and max(a, b) <= h * .017 and abs(a - b) <= max(2, h * .004):
+        return i.crop((0, a + 1, l, h - b - 1))
+    return i
+
+
+def propre(b):
+    """La même couverture sans ces bandes. Rendue telle quelle quand il n'y a rien à ôter."""
     try:
-        i = Image.open(io.BytesIO(b))
-        if i.size[0] <= large * 1.1 and len(b) < leger:
+        i = bornes.image(b, bornes.PIXELS).convert("RGB")
+        r = sans_bandes(i)
+        if r is i:
             return b
-        i.draft("RGB", (large, large * 2))
-        i = i.convert("RGB")
-        i.thumbnail((large, large * 3), Image.LANCZOS)
         s = io.BytesIO()
-        i.save(s, "WEBP", quality=84, method=4)
+        r.save(s, "JPEG", quality=94, subsampling=0)
+        return s.getvalue()
+    except (OSError, ValueError, SyntaxError, TypeError, Image.DecompressionBombError):
+        return b
+
+
+def _petite(b):
+    try:
+        i = bornes.image(b)
+        i.draft("RGB", (120, 180))
+        return bornes.tenable(i).convert("RGB").resize((48, 72), Image.BOX)
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None
+
+
+def objet(b):
+    """La photo d'un coffret posé sur du blanc : rien sur le dixième du haut, ni sur celui du bas. Une couverture, elle, porte toujours là un titre ou un éditeur."""
+    if not (i := _petite(b)):
+        return False
+    v, bord = i.tobytes(), 48 * 3 * 7
+    return min(v[:bord]) > 245 and min(v[-bord:]) > 245 and min(v) < 200
+
+
+def planche(b):
+    """Une page de l'histoire plutôt qu'une couverture : du noir sur du blanc, sans couleur."""
+    if not (i := _petite(b)):
+        return False
+    v = i.tobytes()
+    blancs = sum(min(v[k:k + 3]) > 235 for k in range(0, len(v), 3)) * 3 / len(v)
+    return blancs > .25 and ImageStat.Stat(i.convert("HSV")).mean[1] < 14
+
+
+def reduire(b, large, leger=250_000, qualite=82):
+    """La même image, pas plus large que l'écran ne la montre, et sans bandes sur les bords. Rendue telle quelle si elle est déjà légère et propre."""
+    try:
+        i = bornes.image(b)
+        petite = i.size[0] <= large * 1.1 and len(b) < leger
+        i.draft("RGB", (large, large * 2))
+        i = bornes.tenable(i).convert("RGB")
+        r = sans_bandes(i)
+        if petite and r is i:
+            return b
+        r.thumbnail((large, large * 3), Image.LANCZOS)
+        s = io.BytesIO()
+        r.save(s, "WEBP", quality=qualite, method=4)
         return s.getvalue()
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return b
@@ -52,7 +149,7 @@ def lisible(b):
         return b
     try:
         s = io.BytesIO()
-        Image.open(io.BytesIO(b or b"")).convert("RGB").save(s, "JPEG", quality=92)
+        bornes.image(b, bornes.PIXELS).convert("RGB").save(s, "JPEG", quality=92)
         return s.getvalue()
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         return None
@@ -62,9 +159,9 @@ def empreinte(b, mini=120):
     """L'allure générale d'une image, ou None si ce n'est pas une couverture. Les bords ne comptent pas : ils changent d'un tirage à l'autre.
     Chaque couleur est ramenée à sa moyenne : deux couvertures rouges ne sont pas la même couverture."""
     try:
-        i = Image.open(io.BytesIO(b or b""))
+        i = bornes.image(b)
         i.draft("RGB", (300, 450))
-        l, h = i.size
+        l, h = bornes.tenable(i).size
         if min(l, h) < mini or l > h * 1.15:
             return None
         i = i.convert("RGB")
@@ -98,9 +195,9 @@ def prendre(u):
         return None
     for _ in range(2):
         try:
-            r = httpx.get(u, timeout=12, follow_redirects=True, headers=entetes(u))
-            if r.status_code == 200:
-                return r.content
+            etat, _, b = reseau.prendre(u, headers=entetes(u))
+            if etat == 200:
+                return b
         except httpx.HTTPError:
             pass
     return None
@@ -115,10 +212,10 @@ def entetes(u):
 def pages(p, combien=1):
     """Les premières pages d'un volume. La couverture y est presque toujours, parfois après une page de garde."""
     try:
-        with zipfile.ZipFile(p) as z:
+        with bornes.ouvrir(p) as z:
             l = sorted((n for n in z.namelist() if fichiers.utile(n) and fichiers.ext(n) in fichiers.EXT_IMAGE), key=fichiers.ordre)
-            return [z.read(n) for n in l[:combien] if z.getinfo(n).file_size < fichiers.PAGE]
-    except (OSError, zipfile.BadZipFile, NotImplementedError, RuntimeError):
+            return [bornes.lire(z, n) for n in l[:combien] if z.getinfo(n).file_size < fichiers.PAGE]
+    except (OSError, zipfile.BadZipFile, zlib.error, NotImplementedError, RuntimeError):
         return []
 
 
@@ -126,20 +223,41 @@ def premiere_page(p):
     return next(iter(pages(p)), None)
 
 
-def choisir(catalogue, trouvee, fichier):
-    """L'adresse de la couverture à donner à Grimmory, ou None pour lui laisser la première page du fichier. Une miniature, même juste, ne vaut pas l'image nette du fichier."""
-    cb, tb, pb = prendre(taille(catalogue, True)) if catalogue else None, prendre(trouvee) if trouvee else None, premiere_page(fichier)
+def etrangere(u):
+    """L'image vient-elle d'une édition étrangère ? L'ISBN écrit dans l'adresse le dit : 978-2 et 979-10 sont français."""
+    m = re.search(r"/(97[89]\d{10})[^/]*/\d+x\d+", u or "")
+    return bool(m) and not m[1].startswith(("9782", "97910"))
+
+
+def confirmee(page, temoins):
+    """La première page du fichier est-elle bien la couverture de ce tome ? Il faut qu'une image venue d'ailleurs montre le même dessin."""
+    return nette(page) and not planche(page) and bool(e := empreinte(page)) and any(pareilles(e, empreinte(b, 60)) for b in temoins)
+
+
+def choisir(catalogue, trouvee, fichier, temoins=lambda: ()):
+    """L'adresse de la couverture à donner à Grimmory, ou None pour lui laisser la première page du fichier. Une miniature, même juste, ne vaut pas l'image nette du fichier.
+    `temoins` : d'autres images du même tome, prises seulement quand le catalogue et le fichier se contredisent. Celle que le fichier porte a raison dès qu'une seule la confirme."""
+    dedans = pages(fichier, 4)
+    cb, tb, pb = prendre(taille(catalogue, True)) if catalogue else None, prendre(trouvee) if trouvee else None, dedans[0] if dedans else None
     c, t, p = empreinte(cb, 60), empreinte(tb, 60), empreinte(pb)
+    vues = [e for b in dedans if (e := empreinte(b))]
+    portee = lambda e: any(pareilles(e, x) for x in vues)
+    if etrangere(catalogue) and ressemblance(c, p) >= DESSIN and nette(pb):
+        return None  # le même dessin, avec le titre français
     catalogue = taille(catalogue, True) if c else None
-    if pareilles(c, p) or pareilles(c, t):
+    if portee(c):
         if nette(cb):
             return catalogue
         if pareilles(c, t) and nette(tb):
             return trouvee
         if pareilles(c, p) and nette(pb):
             return None
-    elif pareilles(t, p) and (nette(tb) or nette(pb)):
+    elif portee(t) and (nette(tb) or pareilles(t, p) and nette(pb)):
         return trouvee if nette(tb) else None
+    elif (c or t) and p and nette(pb) and not planche(pb) and confirmee(pb, temoins()):
+        return None  # deux séries du même nom, une réédition : le fichier porte la sienne
+    elif pareilles(c, t) and (nette(cb) or nette(tb)):
+        return catalogue if nette(cb) else trouvee
     elif c and nette(cb):
         return catalogue
     elif t and not p and nette(tb):
