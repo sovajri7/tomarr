@@ -23,6 +23,11 @@ def adresse():
     return (base.lire("flaresolverr") or {}).get("url") or ""
 
 
+def pour(src):
+    """Un vrai navigateur, posé dans la maison, va seulement chez les sites que l'admin a ajoutés, ou là où il l'envoie lui-même."""
+    return bool(adresse()) and not src.get("sans_navigateur")
+
+
 def protege(r, b):
     """Cette réponse vient-elle de la vérification de Cloudflare, et pas d'un simple refus ?"""
     return r.headers.get("cf-mitigated") == "challenge" or r.headers.get("server", "").lower() == "cloudflare" and (r.status_code in (403, 429, 503) or bool(RE_DEFI.search(b[:40000].decode("utf-8", "replace"))))
@@ -45,11 +50,13 @@ def inutile(url):
     return bool(p) and p["refus"] > 0
 
 
-async def lire(client, url):
+async def lire(client, url, src=None):
     """La page telle que le navigateur la voit une fois passé : (contenu, adresse, type)."""
     global _repos
+    if (src or {}).get("sans_navigateur"):
+        raise Panne("ce site est protégé par Cloudflare, seul un admin peut le lire avec Tomarr" if adresse() else "ce site est protégé par Cloudflare")
     if not adresse():
-        raise Panne("ce site est protégé par Cloudflare. Indique l'adresse de ton FlareSolverr dans Réglages, Sources")
+        raise Panne("ce site est protégé par Cloudflare. Indique l'adresse de ton FlareSolverr dans Réglages, Connexions")
     if p := _pour(url):
         p["refus"] += 1
     async with _verrou:
@@ -59,7 +66,7 @@ async def lire(client, url):
         except httpx.TimeoutException:
             raise Panne("FlareSolverr n'a pas répondu à temps")
         except (httpx.HTTPError, ValueError):
-            raise Panne("FlareSolverr ne répond pas, vérifie son adresse dans Réglages, Sources")
+            raise Panne("FlareSolverr ne répond pas, vérifie son adresse dans Réglages, Connexions")
     if _repos:
         _repos.cancel()
     _repos = asyncio.get_running_loop().call_later(240, lambda: asyncio.ensure_future(fermer(client)))
