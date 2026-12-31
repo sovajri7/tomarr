@@ -48,7 +48,8 @@ COLONNES = {
     "telechargements": {"detail": "TEXT NOT NULL DEFAULT '[]'", "demande": "INTEGER", "attendus": "TEXT NOT NULL DEFAULT '[]'", "signature": "TEXT NOT NULL DEFAULT ''",
                         "remplace": "TEXT NOT NULL DEFAULT '{}'", "bouge": "REAL NOT NULL DEFAULT 0", "muet": "INTEGER NOT NULL DEFAULT 0", "chutes": "INTEGER NOT NULL DEFAULT 0"},
     "demandes": {"priorite": "INTEGER NOT NULL DEFAULT 1", "mieux": "REAL NOT NULL DEFAULT 0", "vus_mieux": "TEXT NOT NULL DEFAULT '[]'",
-                 "refus": "TEXT NOT NULL DEFAULT '[]'", "langue": "TEXT NOT NULL DEFAULT ''"},
+                 "refus": "TEXT NOT NULL DEFAULT '[]'", "langue": "TEXT NOT NULL DEFAULT ''", "par": "TEXT NOT NULL DEFAULT '[]'"},
+    "auteurs": {"par": "TEXT NOT NULL DEFAULT '[]'"},
     "fonds": {"texte": "TEXT NOT NULL DEFAULT ''"},
     "souhaits": {"cache": "INTEGER NOT NULL DEFAULT 0"},
 }
@@ -129,12 +130,29 @@ def cx():
                 id TEXT PRIMARY KEY, genre TEXT NOT NULL, rayon TEXT NOT NULL, cle TEXT NOT NULL, numero REAL, avis INTEGER NOT NULL, date TEXT NOT NULL,
                 themes TEXT NOT NULL, oeuvre TEXT NOT NULL, vu REAL NOT NULL);
         """)
+        neuves = set()
         for table, colonnes in COLONNES.items():
             la = {l["name"] for l in _cx.execute(f"PRAGMA table_info({table})")}
             for nom, genre in colonnes.items():
                 if nom not in la:
                     _cx.execute(f"ALTER TABLE {table} ADD COLUMN {nom} {genre}")
+                    neuves.add((table, nom))
+        if ("demandes", "par") in neuves:
+            _qui_a_demande(_cx)
     return _cx
+
+
+def _qui_a_demande(c):
+    """Les demandes d'avant la version 33 n'avaient pas toujours de nom. Il se retrouve par le souhait accepté, ou parce qu'il n'y avait alors qu'un seul compte. Sinon, rien n'est inventé."""
+    par = {}
+    for l in c.execute("SELECT demande, utilisateur FROM souhaits WHERE demande IS NOT NULL GROUP BY demande, utilisateur ORDER BY min(id)"):
+        par.setdefault(l["demande"], []).append(l["utilisateur"])
+    gens, dernier = c.execute("SELECT id, cree FROM utilisateurs ORDER BY id").fetchall(), c.execute("SELECT seq FROM sqlite_sequence WHERE name='utilisateurs'").fetchone()
+    if gens and dernier and dernier["seq"] == len(gens):  # aucun compte n'a été supprimé depuis
+        for l in c.execute("SELECT id, cree FROM demandes").fetchall():
+            if sum(g["cree"] <= l["cree"] for g in gens) < 2:
+                par.setdefault(l["id"], [gens[0]["id"]])
+    c.executemany("UPDATE demandes SET par=? WHERE id=?", [(json.dumps(v), k) for k, v in par.items()])
 
 
 def sans_factices():
