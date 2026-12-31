@@ -69,7 +69,7 @@ export function delai(parent, ms) {
 }
 export function annoncer(t, ko, geste) {  /* geste : [nom, fonction], le temps de se raviser */
   const d = h("div", { class: ko ? "ko" : "" }, t, geste && h("button", { type: "button", onclick: async () => { d.remove(); try { await geste[1](); } catch (x) { annoncer(majuscule(x.message), true); } } }, geste[0]));
-  document.getElementById("annonces").append(d);
+  const la = document.getElementById("annonces"); la.append(d); for (const s of ["div:not(.ko)", "div.ko"]) [...la.querySelectorAll(s)].slice(0, -2).forEach(x => x.remove());  // les deux derniers suffisent
   setTimeout(() => d.remove(), ko || geste ? 7000 : 3500);
 }
 export const minuscule = t => t ? t[0].toLowerCase() + t.slice(1) : t;
@@ -139,7 +139,7 @@ const TRACES = {
   nuage: "M7.5 18h9.2a3.8 3.8 0 00.8-7.5A5.6 5.6 0 0012.2 6c-1 0-2 .3-2.8.8M7 9.6A4.3 4.3 0 007.5 18M4 4l16 16",
   bas: "M6 9.5l6 6 6-6",
   glisser: "M9 6v.01M9 12v.01M9 18v.01M15 6v.01M15 12v.01M15 18v.01",
-  points: "M6 12a1 1 0 11-2 0 1 1 0 012 0zM13 12a1 1 0 11-2 0 1 1 0 012 0zM20 12a1 1 0 11-2 0 1 1 0 012 0z", plus: "M12 5v14M5 12h14", coche: "M5 12.5l4.5 4.5L19 7.5", cloche: "M6 16.5V11a6 6 0 0112 0v5.5l1.5 2h-15zM10 21h4", loupe: "M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L21 21",
+  points: "M6 12a1 1 0 11-2 0 1 1 0 012 0zM13 12a1 1 0 11-2 0 1 1 0 012 0zM20 12a1 1 0 11-2 0 1 1 0 012 0z", plus: "M12 5v14M5 12h14", copier: "M9 9h10.5v10.5H9zM15 9V4.5H4.5V15H9", coche: "M5 12.5l4.5 4.5L19 7.5", cloche: "M6 16.5V11a6 6 0 0112 0v5.5l1.5 2h-15zM10 21h4", loupe: "M10.5 17a6.5 6.5 0 100-13 6.5 6.5 0 000 13zM15.5 15.5L21 21",
   gauche: "M14.5 5.5L8 12l6.5 6.5", droite: "M9.5 5.5L16 12l-6.5 6.5", croix: "M6 6l12 12M18 6L6 18", recharger: "M19 12a7 7 0 1 1-2.05-4.95L19 9.1M19 4.6v4.5h-4.5",
   collection: "M4 5.5h4v14H4zM10 4.5h4v15h-4zM16.2 6.4l3.6-.9 3 13.2-3.6.9z", demandes: "M6.5 4h11v16.5L12 16l-5.5 4.5zM12 7v5M9.5 9.5h5", telechargements: "M12 4v11M7 10.5l5 5 5-5M5 20h14",
   livre: "M12 6.5C10 5 7 4.5 4 5v13.5c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V5c-3-.5-6 0-8 1.5zM12 6.5V20", bd: "M4 4.5h16v15H4zM4 12h16M11 4.5V12M14.5 12v7.5", manga: "M6 4h12v16H6zM15 4v16M8.5 8h3.5M8.5 11.5h3.5",
@@ -157,6 +157,7 @@ const TRACES = {
   boussole: "M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM15.5 8.5l-2 5-5 2 2-5z", maison: "M4 11.5L12 5l8 6.5M6 10v9.5h12V10M10 19.5V14h4v5.5", appareil: "M4 8h3.5l1.6-2.5h5.8L16.5 8H20v11H4zM12 16.5a3.4 3.4 0 100-6.8 3.4 3.4 0 000 6.8z", etincelle: "M11 5l1.9 5.1L18 12l-5.1 1.9L11 19l-1.9-5.1L4 12l5.1-1.9zM18.5 3.5v4M16.5 5.5h4", etoile: "M12 4l2.4 5 5.5.7-4 3.8 1 5.5-4.9-2.7L7.1 19l1-5.5-4-3.8L9.6 9z",
   sourire: "M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM9 10v.01M15 10v.01M8.5 14c2 2.2 5 2.2 7 0", rose: "M12 20.5v-7M12 13.5c-3.5 0-5-2.5-5-6V5l2.5 2L12 4l2.5 3L17 5v2.5c0 3.5-1.5 6-5 6zM12 19c-2.5 0-4-1.2-4.5-3M12 19c2.5 0 4-1.2 4.5-3",
   ballon: "M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM12 8.5l3.3 2.4-1.3 3.9h-4l-1.3-3.9zM12 8.5V3.7M15.3 10.9l4.7-1.5M14 14.8l2.9 4M10 14.8l-2.9 4M8.7 10.9L4 9.4", epee: "M19.5 4.5H15L7.5 12l4.5 4.5L19.5 9zM5.5 11.5l7 7M8.7 15.3l-4.2 4.2",
+  tomarr: "M12 4.875C9.375 1.875 5.25 1.125.75 2.25V6c4.5-1.125 8.625-.375 11.25 2.25C14.625 5.625 18.75 4.875 23.25 6V2.25C18.75 1.125 14.625 1.875 12 4.875zM9.863 6.375V23.25L12 21.075l2.137 2.175V6.375z",
   fantome: "M6 20v-9a6 6 0 0112 0v9l-2-1.8-2 1.8-2-1.8-2 1.8-2-1.8zM10 10.5v.01M14 10.5v.01", cadeau: "M4 9h16v4H4zM5.5 13v7h13v-7M12 9v11M12 9C9 9 7.5 7.8 7.5 6.3S10 4 12 9c2-5 4.5-4.2 4.5-2.7S15 9 12 9z",
   oeil: "M3 12c2.5-4.5 5.5-6.5 9-6.5s6.5 2 9 6.5c-2.5 4.5-5.5 6.5-9 6.5S5.5 16.5 3 12zM12 14.8a2.8 2.8 0 100-5.6 2.8 2.8 0 000 5.6z", masquer: "M4 4l16 16M9.5 6c.8-.3 1.6-.5 2.5-.5 3.5 0 6.5 2 9 6.5-.9 1.6-1.9 2.9-3 3.9M6.5 7.5C5.2 8.5 4 10 3 12c2.5 4.5 5.5 6.5 9 6.5 1.5 0 3-.4 4.3-1.2M10 10a2.8 2.8 0 004 4",
   cle: "M14.5 13a4.5 4.5 0 10-4.2-2.9L4 16.4V20h3.6v-2.2h2.2v-2.2h1.6l1.5-1.5M15.7 7.9v.01",
