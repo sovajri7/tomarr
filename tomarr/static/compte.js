@@ -1,7 +1,5 @@
-import { LOC, tr } from "./langue.js";
+import { LOC, LANGUE, tr, changerLangue } from "./langue.js";
 import { S, PARLEES, parlee, h, api, annoncer, majuscule, icone, fenetre, aller, moi, pastille, demonter, monter, oublierEcrans, jours, pluriel } from "./outils.js";
-import { oublierRayons } from "./decouvrir.js";
-import { oublierBiblio } from "./biblio.js";
 import { gardes, rendre, toutOublier } from "./hors.js";
 
 /* ---------- ce que les pages de réglages partagent ---------- */
@@ -21,6 +19,12 @@ export function bascule(nom, detail, coche, f) {
 }
 /* une ligne de réglages : son nom, ce qu'elle vaut, et on entre dedans */
 export const porteVers = (signe, nom, detail, f, voyant) => { const dit = h("small", {}, detail), e = h("button", { type: "button", class: "vers", onclick: f }, typeof signe === "string" ? h("i", {}, icone(signe)) : signe, h("span", {}, h("b", {}, nom), dit), icone("droite")); e.dire = (t, c) => { dit.textContent = t; dit.className = c || ""; }; return e; };
+/* un nom, et de quoi choisir en face */
+export const rang = (nom, c, detail) => h("div", { class: "bascule haute" }, h("span", {}, nom, detail && h("small", {}, detail)), c);
+/* deux colonnes quand l'écran le permet : tout se voit d'un coup */
+export const enDeux = (gauche, droite) => h("div", { class: "en-deux" }, h("div", {}, gauche), h("div", {}, droite));
+/* une liste qui peut être longue : ses premières lignes, le reste d'un clic */
+const abrege = (l, n) => l.length <= n + 1 ? l : [...l.slice(0, n), h("div", { class: "ligne-reglage" }, h("button", { type: "button", class: "lien", onclick: e => e.currentTarget.parentNode.replaceWith(...l.slice(n)) }, `Montrer les ${l.length - n} autres`))];
 export const groupe = (titre, ...l) => h("section", { class: "groupe-reglages" }, titre && h("h2", {}, titre), h("div", { class: "bloc-reglages" }, l));
 
 /* la langue des éditions cherchées : celle que l'on veut, puis celle que l'on accepte à défaut */
@@ -60,7 +64,7 @@ function portrait(u, fini) {
   const choix = h("input", { type: "file", accept: "image/*", hidden: true, onchange: async () => { const f = choix.files[0]; choix.value = ""; if (!f) return; try { await envoyer(await reduire(f), "Photo changée"); } catch (x) { annoncer(majuscule(x.message), true); } } });
   const la = !!S.etat.photos?.[u.nom];
   return [h("button", { type: "button", class: "portrait", title: la ? "Changer ma photo" : "Ajouter une photo", "aria-label": la ? "Changer ma photo" : "Ajouter une photo", onclick: () => choix.click() }, pastille(u.nom, "grande"), h("i", { "aria-hidden": "true" }, icone("appareil"))), choix,
-    h("p", { class: "dit" }, ROLES[u.role][0], ", ", h("button", { type: "button", class: "lien", onclick: () => la ? envoyer("", "Photo retirée") : choix.click() }, la ? "retirer ma photo" : "ajouter une photo"))];
+    h("p", { class: "dit" }, ROLES[u.role][0], h("button", { type: "button", class: "lien", onclick: () => la ? envoyer("", "Photo retirée") : choix.click() }, la ? "Retirer ma photo" : "Ajouter une photo"))];
 }
 
 /* ---------- les personnes ---------- */
@@ -108,12 +112,13 @@ export function pagePersonnes(zone, vivant, fini) {
     let r; try { r = await api("personnes"); } catch (x) { zone.replaceChildren(h("p", { class: "dit ko" }, majuscule(x.message))); return; }
     if (!vivant()) return; fini(r);
     const agir = f => async e => { e.currentTarget.disabled = true; try { await f(); } catch (x) { annoncer(majuscule(x.message), true); } lire(); };
-    zone.replaceChildren(...(r.attente.length ? [groupe("Voudraient entrer", r.attente.map(x => h("div", { class: "ligne-reglage" }, h("span", {}, h("b", { translate: "no" }, x.nom), h("small", {}, [jours(x.cree), x.courriel].filter(Boolean).join(", "))), h("button", { type: "button", class: "bouton", onclick: agir(() => repondreEntree(x, true)) }, "Accepter"), h("button", { type: "button", class: "bouton doux", onclick: agir(() => repondreEntree(x, false)) }, "Refuser"))))] : []),
+    zone.replaceChildren(enDeux([...(r.attente.length ? [groupe("Voudraient entrer", r.attente.map(x => h("div", { class: "ligne-reglage" }, h("span", {}, h("b", { translate: "no" }, x.nom), h("small", {}, [jours(x.cree), x.courriel].filter(Boolean).join(", "))), h("button", { type: "button", class: "bouton", onclick: agir(() => repondreEntree(x, true)) }, "Accepter"), h("button", { type: "button", class: "bouton doux", onclick: agir(() => repondreEntree(x, false)) }, "Refuser"))),
+      r.attente.length > 3 && h("div", { class: "ligne-reglage" }, h("span", {}), h("button", { type: "button", class: "bouton doux", onclick: agir(async () => { await api("inscriptions", "DELETE"); annoncer("Personne de plus n'entrera"); }) }, "Tout refuser")))] : []),
       ...(r.oublis.length ? [groupe("Mot de passe oublié", r.oublis.map(x => h("div", { class: "ligne-reglage" }, h("span", {}, h("b", { translate: "no" }, x.nom), h("small", {}, `Demandé ${jours(x.quand)}`)), h("button", { type: "button", class: "bouton", onclick: agir(() => donnerLien(x)) }, "Donner un lien"), h("button", { type: "button", class: "rond", title: "Ignorer", "aria-label": `Ignorer ${x.nom}`, onclick: agir(() => api("oublis/" + x.id, "DELETE")) }, icone("croix")))))] : []),
       groupe(null, r.personnes.map(u => h("button", { type: "button", class: "vers" + (u.actif ? "" : " eteint"), onclick: () => regler(u, lire) }, pastille(u.nom), h("span", {}, h("b", {}, u.nom), h("small", {}, [ROLES[u.role][0], !u.actif ? "suspendu" : u.role === "utilisateur" && u.direct ? "demandes acceptées d'office" : u.role === "utilisateur" && u.limite ? `${u.limite} demandes par semaine` : null, u.id === moi().id ? "toi" : u.vu ? "vu " + jours(u.vu) : null].filter(Boolean).join(", "))), icone("droite")))),
-      ...(r.invitations.length ? [groupe("Invitations en attente", r.invitations.map(v => h("div", { class: "ligne-reglage" }, h("span", {}, h("b", {}, ROLES[v.role][0]), h("small", {}, `Créée ${jours(v.cree)}, valable jusqu'au ${new Date(v.expire * 1000).toLocaleDateString(LOC, { day: "numeric", month: "long" })}`)), h("button", { type: "button", class: "bouton doux", onclick: async () => { try { await api("invitations/" + v.id, "DELETE"); lire(); } catch (x) { annoncer(majuscule(x.message), true); } } }, "Annuler"))))] : []),
-      r.personnes.length < 2 && !r.invitations.length ? h("p", { class: "dit apres" }, "Invite un ami : il reçoit un lien, choisit son nom, et c'est prêt.") : "",
-      groupe("Inscription", h("div", { class: "bascule haute" }, h("span", {}, "Créer un compte soi-même", h("small", {}, { ferme: "Personne n'entre sans un lien de toi.", accord: "Tu dis oui ou non à chacun.", ouvert: "Toute personne qui connaît l'adresse peut entrer." }[r.inscription])), segments("Inscription", INSCRIPTIONS, r.inscription, async v => { try { await api("reglages", "PUT", { inscription: v }); } catch (y) { annoncer(majuscule(y.message), true); } lire(); }))));
+      r.personnes.length < 2 && !r.invitations.length ? h("p", { class: "dit apres" }, "Invite un ami : il reçoit un lien, choisit son nom, et c'est prêt.") : ""],
+      [groupe("Inscription", h("div", { class: "bascule haute" }, h("span", {}, "Créer un compte soi-même", h("small", {}, { ferme: "Personne n'entre sans un lien de toi.", accord: "Tu dis oui ou non à chacun.", ouvert: "Toute personne qui connaît l'adresse peut entrer." }[r.inscription])), segments("Inscription", INSCRIPTIONS, r.inscription, async v => { try { await api("reglages", "PUT", { inscription: v }); } catch (y) { annoncer(majuscule(y.message), true); } lire(); }))),
+      ...(r.invitations.length ? [groupe("Invitations en attente", abrege(r.invitations.map(v => h("div", { class: "ligne-reglage" }, h("span", {}, h("b", {}, ROLES[v.role][0]), h("small", {}, `Créée ${jours(v.cree)}, valable jusqu'au ${new Date(v.expire * 1000).toLocaleDateString(LOC, { day: "numeric", month: "long" })}`)), h("button", { type: "button", class: "bouton doux", onclick: async () => { try { await api("invitations/" + v.id, "DELETE"); lire(); } catch (x) { annoncer(majuscule(x.message), true); } } }, "Annuler"))), 5))] : [])]));
   }
   lire(); return inviteur;
 }
@@ -131,10 +136,10 @@ export function pageMoi(zone, r, relire) {
   const adresse = () => { const [a, la] = champ("Adresse e-mail", r.courriel, { type: "email", large: true, autocomplete: "email" }), [m, lm] = champ("Mot de passe actuel", "", { type: "password", large: true, autocomplete: "current-password" }); formulaire("Adresse e-mail", "Un lien y partira si tu perds ton mot de passe.", [la, lm], async () => { await api("moi/courriel", "PUT", { adresse: a.value, mdp: m.value }); relire(); return a.value.trim() ? "Adresse enregistrée" : "Adresse retirée"; }, "Enregistrer"); };
   const passe = () => { const [a, la] = champ("Mot de passe actuel", "", { type: "password", autocomplete: "current-password" }), [n, ln] = champ("Nouveau mot de passe", "", { type: "password", autocomplete: "new-password", minlength: "8" }); let aussi = true; formulaire("Changer de mot de passe", "Tes autres appareils devront se reconnecter.", [la, ln, h("div", { class: "large" }, bascule("Déconnecter aussi mes liseuses", "Utile si quelqu'un a vu ton mot de passe.", true, v => { aussi = v; }))], async () => { await api("motdepasse", "PUT", { ancien: a.value, nouveau: n.value, liseuses_aussi: aussi }); relire(); return "Mot de passe changé"; }, "Changer"); };
   const relier = () => { const [n, l] = champ("Utilisateur Grimmory", r.grimmory || "", { autocomplete: "off" }), [m, lm] = champ("Mot de passe", "", { type: "password", autocomplete: "new-password" }); formulaire("Mes lectures", "Relie ton compte Grimmory pour retrouver ce que tu y lis.", [l, lm], async () => { await api("moi/grimmory", "PUT", { nom: n.value, mdp: m.value }); await S.relireEtat(); oublierBiblio(); oublierEcrans(); relire(); return n.value.trim() ? "Compte relié" : "Compte détaché"; }, "Relier"); };
-  const sortir = () => partir(async () => { await rendre().catch(() => {}); try { await api("deconnexion", "POST"); } catch { /* la session était déjà fermée */ } await toutOublier(); history.replaceState(null, "", "/"); oublierRayons(); oublierBiblio(); S.demarrer(); });
-  zone.append(h("div", { class: "titre moi" }, cadreur, choix, h("div", {}, h("h2", { class: "partie-nom", translate: "no" }, r.nom), role)),
+  const sortir = () => partir(async () => { await rendre().catch(() => {}); try { await api("deconnexion", "POST"); } catch (x) { if (x.reseau || x.code) return annoncer("Tu es encore connecté : le serveur n'a pas répondu", true); /* sinon la session était déjà fermée */ } await toutOublier(); location.replace("/"); });
+  zone.append(h("div", { class: "titre moi" }, cadreur, choix, h("div", {}, h("h2", { class: "partie-nom", translate: "no" }, r.nom), role), !r.seul && h("button", { type: "button", class: "bouton doux", onclick: () => aller({ vue: "profil" }) }, icone("foule"), "Mon profil")),
     groupe(null, porteVers("personne", "Nom", r.nom, nom), porteVers("courriel", "Adresse e-mail", r.courriel || "Si tu perds ton mot de passe", adresse), porteVers("cle", "Mot de passe", r.appareils > 1 ? `Connecté sur ${r.appareils} appareils` : "Le changer", passe),
-      porteVers("livre", "Mes lectures", r.relie ? `Gardées aussi dans Grimmory, compte ${r.grimmory}` : "Gardées dans Tomarr", relier),
-      !r.seul && bascule("Lectures publiques", "Ce que tu lis, tes notes et tes coups de cœur, dans Communauté.", r.public, async v => { await api("moi", "PATCH", { public: v }); if (S.etat.moi) S.etat.moi.public = v; oublierEcrans(); })),
-    groupe(null, porteVers("telecharger", "Livres sur cet appareil", gardes().length ? pluriel(gardes().length, "livre") : "À lire même sans réseau", () => aller({ vue: "hors" })), porteVers("sortir", "Se déconnecter", "Sur cet appareil", sortir)));
+      porteVers("livre", "Mes lectures", r.relie ? `Gardées aussi dans Grimmory, compte ${r.grimmory}` : "Gardées dans Tomarr", relier)),
+    groupe(null, rang("Langue de Tomarr", h("span", { translate: "no" }, segments("Langue", [["fr", "Français"], ["en", "English"]], LANGUE, async v => { try { await api("moi", "PATCH", { langue: v }); changerLangue(v); } catch (x) { annoncer(majuscule(x.message), true); } })))),
+    groupe(null, porteVers("sortir", "Se déconnecter", "Sur cet appareil", sortir)));
 }
