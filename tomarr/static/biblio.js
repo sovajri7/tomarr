@@ -1,5 +1,5 @@
 import { S, GENRES, NOMS, PARLEES, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, admin, cherchePour, mesure, lettre, isbnDe, lue, vignette, charger, asseoir } from "./outils.js";
-import { tranches, mur, ecarter, avanceDe, lecture, livre, lireVite as lireLa } from "./cartes.js";
+import { tranches, mur, ecarter, avanceDe, deTrop, lecture, livre, lireVite as lireLa } from "./cartes.js";
 import { allees, choixGenre, piste, derouler, couler, attente, memesRangs } from "./etal.js";
 import { lireEnvies, oublierEnvies, envies, envieDe, gestes, duo, suivreEnvies } from "./envies.js";
 import { demander } from "./demander.js";
@@ -117,7 +117,7 @@ function avecGestes(cible, e, ...enfants) {
 export function nouveaute(x) {
   const l = x.nums || [], suite = l.length > 1, nom = x.serie || x.titre;
   const e = h("div", { class: "livre" + (x.genre === "audio" ? " carre" : ""), "data-g": x.genre }), c = [h("button", { type: "button", class: "ouvrir", onclick: () => suite ? aller({ vue: "serie", dessin: x.dessin, nom: x.cle }) : aller({ vue: "livre", id: x.id }) },
-    h("span", { class: "dos" }, image(x.image, nom, false, "petite", x.auteur), x.frais && h("span", { class: "obi neuf" }, suite ? `${l.length} nouveaux ${mesure(x.titre).toLowerCase()}s` : "Nouveau")), h("span", { class: "nom" }, nom), h("span", { class: "qui" }, x.serie ? (suite ? tirages(l, lettre(x.titre)) : `${mesure(x.titre)} ${num(x.numero)}`) : x.auteur || " ")), lireVite({ id: x.lire, genre: x.genre, lisible: true }, `${x.genre === "audio" ? "Écouter" : "Lire"} ${nom}${x.serie ? `, tome ${num(x.numero)}` : ""}`)];
+    h("span", { class: "dos" }, image(x.image, nom, false, "petite", x.auteur), x.frais && h("span", { class: "obi neuf" }, suite ? [`${l.length} nouveaux`, deTrop(` ${mesure(x.titre).toLowerCase()}s`, mesure(x.titre) !== "Tome")] : "Nouveau")), h("span", { class: "nom" }, nom), h("span", { class: "qui" }, x.serie ? (suite ? tirages(l, lettre(x.titre)) : `${mesure(x.titre)} ${num(x.numero)}`) : x.auteur || " ")), lireVite({ id: x.lire, genre: x.genre, lisible: true }, `${x.genre === "audio" ? "Écouter" : "Lire"} ${nom}${x.serie ? `, tome ${num(x.numero)}` : ""}`)];
   return avecGestes(x.serie ? { s: { k: cleSerie(x.dessin, x.cle), nom } } : { x }, e, ...c);
 }
 /* une série, vue de face : ce que tu en as lu, et la bande jaune quand il en manque */
@@ -125,7 +125,7 @@ const etoile = n => n > 0 ? h("span", { class: "note-de" }, icone("etoile"), num
 export function face(s, note) {
   const manque = s.manque?.length, l = lectureDe(s), t = l.suivant;
   return avecGestes({ s }, h("div", { class: "livre serie-face" + (s.genre === "audio" ? " carre" : ""), "data-g": s.genre }), h("button", { type: "button", class: "ouvrir", onclick: () => ouvrirSerie(s) },
-    h("span", { class: "dos" }, image(s.image, s.nom, false, "petite", s.auteur), manque ? h("span", { class: "obi partie" }, manque > 1 ? `Manque ${manque} tomes` : `Manque ${tirages(s.manque)}`) : null, l.etat === "encours" && avanceDe(100 * (l.lus + etatDe(l.ouvert?.id).part / 100) / l.n), l.etat === "lu" && h("i", { class: "lu", title: "Tout lu" }, icone("coche"))),
+    h("span", { class: "dos" }, image(s.image, s.nom, false, "petite", s.auteur), manque ? h("span", { class: "obi partie" }, manque > 1 ? [`Manque ${manque}`, deTrop(" tomes")] : `Manque ${tirages(s.manque)}`) : null, l.etat === "encours" && avanceDe(100 * (l.lus + etatDe(l.ouvert?.id).part / 100) / l.n), l.etat === "lu" && h("i", { class: "lu", title: "Tout lu" }, icone("coche"))),
     h("span", { class: "nom" }, s.nom), h("span", { class: "qui" }, note === true && etoile(s.note), l.etat === "encours" ? `${l.lus} lu${l.lus > 1 ? "s" : ""} sur ${l.n}` : pluriel(s.livres.length || s.eus.length, unite(s)))), lireVite(t, l.etat === "encours" ? `Continuer ${s.nom}, ${unite(s)} ${num(t?.numero)}` : `Lire ${s.nom}, ${unite(s)} ${num(t?.numero)}`));
 }
 export function unLivre(x, court, note) {
