@@ -54,6 +54,11 @@ def demander(u, o, choix, numeros, suivre, priorite=None):
         o = {**o, "voulue": u["prefs"]["livres"]}  # ses livres à lui, dans sa langue
     if u["niveau"] >= comptes.MODERER:
         return {"id": demandes.creer(o, choix, numeros, suivre, priorite, [u["id"]]), "accord": False}
+    with base.ensemble():  # dix demandes lancées au même instant comptent pour dix
+        return _demander(u, o, choix, numeros, suivre)
+
+
+def _demander(u, o, choix, numeros, suivre):
     c = demandes.cles(o)
     ancien = next((s for s in de(u["id"]) if c & demandes.cles(s["oeuvre"]) and not demandes.homonymes(o, s["oeuvre"])), None)
     if not (ancien and ancien["etat"] == "attente"):
@@ -138,16 +143,20 @@ def nouvelles(u):
     return sum(_ou(s, e)[0] in ("arrive", "refuse", "retire") for s in l)
 
 
+@routes.post("/api/souhaits/vus", dependencies=[Depends(connecte)])
+def tout_vu():
+    """La personne vient de lire ses demandes : ce qui était neuf ne l'est plus."""
+    for s in suivis(comptes.moi()["id"], etapes()):
+        if s["neuf"]:
+            base.executer("UPDATE souhaits SET vu=? WHERE id=?", s["ou"], s["id"])
+    return {"ok": True}
+
+
 @routes.get("/api/souhaits", dependencies=[Depends(connecte)])
-def liste(vu: bool = False):
-    u, e = comptes.moi(), etapes()
-    miens = suivis(u["id"], e)
-    if vu:
-        for s in miens:
-            if s["neuf"]:
-                base.executer("UPDATE souhaits SET vu=? WHERE id=?", s["ou"], s["id"])
+def liste():
+    u = comptes.moi()
     n, quand = reste(u)
-    r = {"miens": miens, "reste": n, "quand": quand, "attente": []}
+    r = {"miens": suivis(u["id"], etapes()), "reste": n, "quand": quand, "attente": []}
     if u["niveau"] >= comptes.MODERER:
         r["attente"] = a_trancher()
     return r
@@ -161,6 +170,11 @@ def a_trancher():
 
 @routes.post("/api/souhaits/{i}/repondre", dependencies=[Depends(connecte)])
 def repondre(i: int, oui: bool = Body(), mot: str = Body("")):
+    with base.ensemble():
+        return _repondre(i, oui, mot)
+
+
+def _repondre(i, oui, mot):
     l = base.sql("SELECT * FROM souhaits WHERE id=?", i)
     if not l:
         raise HTTPException(404, "Cette demande n'existe plus.")
