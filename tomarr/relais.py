@@ -6,11 +6,13 @@ import collections
 import contextlib
 import hashlib
 import hmac
+import json
 import logging
 import os
 import re
 import secrets
 import time
+from http.cookiejar import DefaultCookiePolicy
 from urllib.parse import quote, unquote, urlsplit
 
 import anyio
@@ -24,6 +26,7 @@ MAXI, MEMOIRE = 1_200_000_000, 60_000_000  # sur le disque, puis sous la main
 LARGES = {3: 160, 0: 360, 2: 600, 1: 1000}  # une ligne, l'étagère, une carte, la page du livre
 LEGERES = {3: 14_000, 0: 60_000, 2: 140_000, 1: 250_000}
 PATIENCE, REPOS = 6, 30  # secondes : ce qu'une page attend, et le silence laissé à un catalogue en panne
+SOLIDES = (".mzstatic.com", ".media-amazon.com", ".anilist.co")  # faits pour servir des milliers d'images : on peut leur en demander douze à la fois, six ailleurs
 _main, _cours, _rates, _rien, _fortes = {}, {}, {}, {}, {}
 _file, _prevues = collections.deque(maxlen=8000), {}
 _formes = {"l": None}
@@ -193,6 +196,19 @@ async def _ailleurs(u):
     return b""
 
 
+_liaison = {"boucle": None, "client": None}
+
+
+def _client():
+    """Une liaison ouverte sert à toutes les images d'un catalogue : en rouvrir une à chaque fois prenait plus de temps que l'image elle-même."""
+    b = asyncio.get_running_loop()
+    if _liaison["boucle"] is not b or _liaison["client"].is_closed:
+        c = reseau.Client(timeout=httpx.Timeout(9, connect=4), limits=httpx.Limits(max_connections=80, max_keepalive_connections=40, keepalive_expiry=180))
+        c.cookies.jar.set_policy(DefaultCookiePolicy(allowed_domains=()))  # aucun catalogue ne nous suit d'une image à l'autre
+        _liaison.update(boucle=b, client=c)
+    return _liaison["client"]
+
+
 async def chercher(u):
     """L'image telle que le catalogue la donne, b"" s'il n'en a pas. `PasEncore` quand il ne répond pas, deux fois de suite."""
     h = permise(u)
@@ -201,28 +217,33 @@ async def chercher(u):
             return await _ailleurs(u)
         except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
             raise PasEncore from e
-    async with reseau.Client(timeout=httpx.Timeout(9, connect=4), headers=_entetes(h)) as c:
-        for k in range(2):
-            try:
-                async with c.stream("GET", u) as r:
-                    b = b""
-                    async for x in r.aiter_bytes() if r.status_code == 200 else logos._rien():
-                        b += x
-                        if len(b) > 4_000_000:
-                            break
-                if logos.nature(b):
-                    return b
-                if r.status_code < 500 and r.status_code != 429:
-                    return b""
-            except (httpx.HTTPError, httpx.InvalidURL, ValueError):
-                pass
+    c, repos = _client(), .5
+    for k in range(3):
+        try:
+            async with c.stream("GET", u, headers=_entetes(h)) as r:
+                b = b""
+                async for x in r.aiter_bytes() if r.status_code == 200 else logos._rien():
+                    b += x
+                    if len(b) > 4_000_000:
+                        break
+            if logos.nature(b):
+                return b
+            if r.status_code < 500 and r.status_code != 429:
+                return b""
+        except (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError):  # une liaison gardée que le catalogue venait de refermer : on en reprend une neuve, tout de suite
             if not k:
-                await asyncio.sleep(.5)
+                continue
+        except (httpx.HTTPError, httpx.InvalidURL, ValueError):
+            pass
+        if not repos:
+            break
+        await asyncio.sleep(repos)
+        repos = 0
     raise PasEncore
 
 
 async def _rapporter(u, g, h):
-    async with _fortes.setdefault(h, asyncio.Semaphore(6)):  # jamais plus de six à la fois chez le même
+    async with _fortes.setdefault(h, asyncio.Semaphore(12 if h.endswith(SOLIDES) else 6)):
         try:
             b = await chercher(_source(u, g))
         except PasEncore:
@@ -272,9 +293,9 @@ async def prendre(u, g=0, patience=PATIENCE, signe=False):
 
 
 def prevoir(urls, devant=False):
-    """Des images que l'on va sûrement regarder : Tomarr les prend d'avance, une à une. Peut s'appeler de partout."""
+    """Des images que l'on va sûrement regarder : Tomarr les prend d'avance. `devant` : quelqu'un vient d'ouvrir la page. Peut s'appeler de partout."""
     t = time.time()
-    for u in urls:
+    for u in reversed(list(urls)) if devant else urls:
         if u and u.startswith("https://") and t - _prevues.get(u, 0) > 86400 and permise(u):
             _prevues[u] = t
             (_file.appendleft if devant else _file.append)(u)
@@ -296,21 +317,21 @@ async def _avancer():
             await prendre(u, 0, patience=20)
         except PasEncore:
             _prevues.pop(u, None)  # il est en panne : on y reviendra
-        await asyncio.sleep(3 if "openlibrary" in u else .25)
+        await asyncio.sleep(3 if "openlibrary" in u else .02 if permise(u).endswith(SOLIDES) else .25)
 
 
 def _du_jour():
-    """Le début de chaque rangée déjà prête."""
+    """Le début de chaque rangée déjà prête, puis tous les tomes des séries demandées."""
     r = []
     for _, x in base.cache_tout("rayon4"):
         r += [o.get("image") for o in (x.get("oeuvres") or [])[:24]]
-    return r
+    return r + [t.get("image") for d in base.sql("SELECT tomes FROM demandes ORDER BY id DESC") for t in json.loads(d["tomes"] or "[]")]
 
 
 async def boucle():
     await asyncio.sleep(30)
     prevoir(await asyncio.to_thread(_du_jour))
-    ouvriers = [asyncio.create_task(_avancer()) for _ in range(2)]
+    ouvriers = [asyncio.create_task(_avancer()) for _ in range(4)]
     try:
         while True:
             await asyncio.sleep(600)
