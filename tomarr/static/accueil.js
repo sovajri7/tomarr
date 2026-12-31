@@ -48,7 +48,7 @@ function autreChose(p, f) {
 }
 /* la même réponse ne redessine rien */
 const siNeuf = f => { let avant = ""; return (d, ...x) => { const c = JSON.stringify(d); if (c !== avant) { avant = c; f(d, ...x); } }; };
-const versBiblio = tri => { if (tri) localStorage.setItem("tomarr-tri-biblio", tri); for (const c of ["filtre", "genre", "coin", "plus"]) sessionStorage.removeItem("tomarr-biblio-" + c); oublierEcrans(); aller({ vue: "collection" }); };
+const versBiblio = tri => { if (tri) localStorage.setItem("tomarr-tri-biblio", tri); for (const c of ["filtre", "genre", "coin", "plus"]) sessionStorage.removeItem("tomarr-biblio-" + c); oublierEcrans("collection"); aller({ vue: "collection" }); };
 
 /* ---------- les sections ---------- */
 /* « que lire ? » : un bac par envie, comme chez un libraire. Les livres qui en dépassent sont d'ici, et changent chaque jour */
@@ -97,7 +97,7 @@ function dates(x) {
 }
 /* les séries à compléter : oui les demande, non les laisse ainsi pour de bon */
 function manque(x) {
-  const n = h("span", { class: "nombre" }), { e, p } = section(x, { classe: "rangee a-completer", outils: [n], vers: () => { sessionStorage.setItem("tomarr-biblio-filtre", "manque"); oublierEcrans(); aller({ vue: "collection" }); } });
+  const n = h("span", { class: "nombre" }), { e, p } = section(x, { classe: "rangee a-completer", outils: [n], vers: () => { sessionStorage.setItem("tomarr-biblio-filtre", "manque"); oublierEcrans("collection"); aller({ vue: "collection" }); } });
   let total = 0, geste = 0; const compter = l => { total = l; n.textContent = l; e.hidden = !l; };
   function carte(s) {
     const c = h("div", { class: "livre a-prendre", "data-g": s.genre }), partir = () => { c.remove(); compter(total - 1); };
@@ -229,6 +229,8 @@ function fin() {
 }
 
 /* ---------- l'accueil : tes sections, dans ton ordre ---------- */
+/* ce qui arrive pour de vrai se met à jour sous tes yeux. Les conseils ne changent qu'à l'ouverture : au retour d'un livre, leur rangée est telle que tu l'as laissée */
+const VIVES = ["reprendre", "neufs", "suivi", "liste", "dates", "manque"];
 function vueAccueil() {
   S.genre = "tout";
   const entree = seuil(), appel = h("div", { class: "appels" }), faites = new Map(), pied = fin();
@@ -237,28 +239,30 @@ function vueAccueil() {
   const ecran = S.ecran;
   const dire = r => { const s = faites.get("suivi"), d = r.sections.suivi || {}; faites.get("neufs")?.route(d.route || 0); entree.dire({ ...r, reprendre: r.sections.reprendre, decider: s?.combien, arrives: s?.arrives, route: d.route }); };
   /* tout se pose dans le même geste : rien n'apparaît après coup en poussant le reste */
-  function poser(r, quand) {
+  function poser(r, quand, calme) {
     attend.remove(); const l = r.plan.filter(x => x.vu); let apres = appel; appel.gouts(r.gouts); appel.porte(r.porte);
     for (const [id, e] of faites) if (!l.some(x => x.id === id)) { e.remove(); faites.delete(id); }
     for (const x of l) {
       let e = faites.get(x.id); if (!e) faites.set(x.id, e = fabriquer(x));
       if (apres.nextSibling !== e) apres.after(e); apres = e;
-      try { x.id in r.sections ? e.maj(r.sections[x.id], quand) : e.relire?.(); } catch (y) { console.error(x.id, y); }  // une section qui flanche n'emporte pas les autres
+      const la = x.id in r.sections; if (!VIVES.includes(x.id) && (calme ? e.posee || !la : e.querySelector(".piste")?.scrollLeft > 8)) continue;
+      try { if (la) { e.posee = true; e.maj(r.sections[x.id], quand); } else e.relire?.(); } catch (y) { console.error(x.id, y); }  // une section qui flanche n'emporte pas les autres
     }
     dire(r);
   }
   let r = retrouver(); if (r) poser(r, 0);
-  ecran.maj = async () => {
+  ecran.maj = async calme => {
     let quand = performance.now(), n = window.tomarrAccueil && await window.tomarrAccueil; window.tomarrAccueil = null; if (n) quand = 0; else n = await api("accueil");
-    r = n; fixe(() => poser(r, quand)); retenir(r);
-    if (r.attend.length) { quand = performance.now(); const s = await api("accueil?seulement=" + r.attend.join()); r = { ...r, attend: [], sections: { ...r.sections, ...s.sections } }; fixe(() => poser(r, quand)); retenir(r); }
+    calme ||= S.ecran !== ecran; r = n; fixe(() => poser(r, quand, calme)); retenir(r);
+    if (r.attend.length) { quand = performance.now(); const s = await api("accueil?seulement=" + r.attend.join()); r = { ...r, attend: [], sections: { ...r.sections, ...s.sections } }; fixe(() => poser(r, quand, calme || S.ecran !== ecran)); retenir(r); }
   };
   ecran.montrer = d => fixe(() => { faites.get("suivi")?.montrer(d); if (r) dire(r); });
-  ecran.revenir = () => ecran.maj().catch(() => {});
+  ecran.revenir = () => ecran.maj(true).catch(() => {});
   ecran.maj().catch(x => { attend.remove(); if (!r) appel.append(h("div", { class: "appel" }, h("p", {}, majuscule(x.message)), h("button", { type: "button", class: "bouton", onclick: vueAccueil }, "Réessayer"))); });
   lireEnvies().then(() => partout(e => e.maj?.())).catch(() => {});
   /* la bibliothèque entière se lit ensuite, sans que rien ne l'attende : la recherche et les fiches seront prêtes */
   (window.requestIdleCallback || (f => setTimeout(f, 1500)))(() => { lireCollection().catch(() => {}); lireLectures().catch(() => {}); }, { timeout: 4000 }); suivre();
 }
-vueAccueil.rafraichir = () => S.ecran?.vue === "accueil" ? S.ecran.maj?.().catch(() => {}) : null;
+/* `tout` : les conseils aussi, depuis le début de leur rangée */
+vueAccueil.rafraichir = tout => { if (S.ecran?.vue !== "accueil") return null; if (tout) S.ecran.noeud.querySelectorAll(".piste").forEach(p => { p.scrollLeft = 0; }); return S.ecran.maj?.(!tout).catch(() => {}); };
 S.vues.accueil = vueAccueil;
