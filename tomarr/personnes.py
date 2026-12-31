@@ -1,11 +1,13 @@
 """Les routes des comptes : entrer, son propre compte, et les personnes que l'admin invite."""
 import base64
 import binascii
+import io
 import re
 import secrets
 import time
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
+from PIL import Image, ImageOps
 
 from . import base, comptes, grimmory, inscription, lectures, liseuses, logos, regles, souhaits, sources
 from .comptes import connecte
@@ -42,10 +44,12 @@ def retirer_photo(u):
 
 # ---------- entrer ----------
 @routes.post("/api/initialiser")
-def initialiser(req: Request, rep: Response, mdp: str = Body(), nom: str = Body("Admin"), langue: str = Body("fr")):
-    if comptes.toutes():
-        raise HTTPException(403, "Tomarr a déjà un propriétaire.")
-    i = comptes.creer(nom, mdp, "admin", True)
+def initialiser(req: Request, rep: Response, mdp: str = Body(), nom: str = Body("Admin"), langue: str = Body("fr"), code: str = Body("")):
+    with base.ensemble():  # deux visiteurs au même instant : un seul devient le propriétaire
+        if comptes.toutes():
+            raise HTTPException(403, "Tomarr a déjà un propriétaire.")
+        comptes.premier(req, code)
+        i = comptes.creer(nom, mdp, "admin", True)
     if langue == "en":
         base.ecrire("choix", {**base.lire("choix"), "langue": "en-fr"})
     base.ecrire("accueillir", True)  # la page « Premiers pas » s'ouvre jusqu'à ce qu'on la referme
@@ -60,6 +64,7 @@ def connexion(req: Request, rep: Response, mdp: str = Body(), nom: str = Body(""
 @routes.post("/api/deconnexion", dependencies=porte)
 def deconnexion(req: Request, rep: Response):
     comptes.fermer(req, rep)
+    rep.headers["Clear-Site-Data"] = '"cache"'  # les couvertures et les photos déjà vues ne restent pas pour le suivant
     return {"ok": True}
 
 
@@ -90,9 +95,10 @@ def moi():
 
 
 @routes.patch("/api/moi", dependencies=porte)
-def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masquer: bool | None = Body(None), lecteurs: dict | None = Body(None), texte: dict | None = Body(None), adulte: bool | None = Body(None), langue: str | None = Body(None), livres: str | None = Body(None), soutien: bool | None = Body(None), ecran: dict | None = Body(None), public: bool | None = Body(None)):
+def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masquer: bool | None = Body(None), lecteurs: dict | None = Body(None), texte: dict | None = Body(None), adulte: bool | None = Body(None), langue: str | None = Body(None), livres: str | None = Body(None), soutien: bool | None = Body(None), ecran: dict | None = Body(None), public: bool | None = Body(None), mot: str | None = Body(None), vitrine: list[str] | None = Body(None)):
     u = comptes.moi()
     if nom is not None:
+        comptes.freiner((f"renommer {u['id']}",), (10,))  # le refus dit qu'un nom est pris : pas de quoi en essayer mille
         nom = comptes._nom(nom, u["id"])
         comptes.poser(u["id"], nom=nom, cle=comptes.norm(nom))
     k = {}
@@ -108,6 +114,12 @@ def me_regler(nom: str | None = Body(None), theme: str | None = Body(None), masq
         k |= {"public": public, "choix_public": True}
     if masquer is not None:
         k["masquer"] = masquer
+    if mot is not None:  # ce qu'elle dit d'elle, sur sa page
+        k["mot"] = " ".join(mot.split())[:160]
+    if vitrine is not None:  # les cinq qu'elle met en avant, pris dans ce qu'elle aime ; vide, ses derniers coups de cœur
+        from . import communaute, envies
+        siens = {x["cle"] for x in envies.toutes(u) if x["aime"]}
+        k["vitrine"] = [c for c in dict.fromkeys(vitrine) if c in siens][:communaute.PREFERES]
     for c, v in (("lecteurs", lecteurs), ("texte", texte)):  # la façon de lire de chacun : une page ou deux, la taille des lettres
         if v is not None:
             v = {str(a)[:60]: b for a, b in v.items() if (isinstance(b, str) and len(b) < 40 or isinstance(b, bool) or sources.nombre_vrai(b, -1e9, 1e9) is not None)}
@@ -133,13 +145,29 @@ def mon_courriel(req: Request, adresse: str = Body(), mdp: str = Body()):
 
 
 @routes.put("/api/motdepasse", dependencies=porte)
-def motdepasse(req: Request, rep: Response, ancien: str = Body(), nouveau: str = Body(), liseuses_aussi: bool = Body(True)):
+def motdepasse(req: Request, rep: Response, suite: BackgroundTasks, ancien: str = Body(), nouveau: str = Body(), liseuses_aussi: bool = Body(True)):
     u = comptes.moi()
     comptes.entrer(req, u["nom"], ancien)
     comptes.changer_mdp(u["id"], nouveau)
     if liseuses_aussi:
-        liseuses.deconnecter(u)
+        suite.add_task(liseuses.deconnecter, u)
     return comptes.ouvrir(req, rep, u["id"])
+
+
+def _visage(b):
+    """La photo, refaite en petit : ni dimensions absurdes, ni lieu de la prise de vue caché dedans. None : ce n'est pas une photo."""
+    try:
+        i = Image.open(io.BytesIO(b), formats=("JPEG", "PNG", "WEBP"))
+        if i.size[0] * i.size[1] > 30_000_000:
+            return None
+        i.draft("RGB", (768, 768))
+        i = ImageOps.exif_transpose(i).convert("RGB")
+        i.thumbnail((384, 384), Image.LANCZOS)
+        s = io.BytesIO()
+        i.save(s, "WEBP", quality=88, method=4)
+        return s.getvalue()
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return None
 
 
 @routes.put("/api/moi/photo", dependencies=porte)
@@ -153,7 +181,7 @@ def me_photographier(image: str = Body(embed=True)):
             b = base64.b64decode(re.sub(r"^data:[\w/+.-]+;base64,", "", image), validate=True)
         except (binascii.Error, ValueError):
             b = b""
-        if logos.nature(b) not in ("image/jpeg", "image/png", "image/webp"):
+        if not (b := _visage(b)):
             raise HTTPException(415, "Ce fichier n'est pas une photo que Tomarr sait lire.")
         v = secrets.token_hex(8)
         f = _fichier_photo(u["id"], v)
@@ -233,6 +261,8 @@ def regler_personne(i: int, suite: BackgroundTasks, role: str | None = Body(None
         comptes.poser(i, **k)
     if actif is False:
         base.executer("DELETE FROM sessions WHERE utilisateur=?", i)
+    if actif is False or role not in (None, "admin"):
+        base.executer("DELETE FROM invitations WHERE par=?", i)  # les liens qu'il avait préparés ne le feront pas revenir
     if actif is not None:
         suite.add_task(liseuses.rouvrir if actif else liseuses.couper, comptes.lire(i))
     return {"ok": True}
@@ -248,7 +278,7 @@ def retirer_personne(i: int):
     liseuses.effacer(u)
     lectures.effacer(u)
     retirer_photo(u)
-    base.executer("UPDATE invitations SET par=NULL WHERE par=?", i)
-    for t, c in (("sessions", "utilisateur"), ("invitations", "pour"), ("souhaits", "utilisateur"), ("lectures", "utilisateur"), ("envies", "utilisateur"), ("courriels", "utilisateur"), ("utilisateurs", "id")):
+    base.executer("DELETE FROM invitations WHERE par=?", i)
+    for t, c in (("sessions", "utilisateur"), ("invitations", "pour"), ("souhaits", "utilisateur"), ("lectures", "utilisateur"), ("envies", "utilisateur"), ("listes", "utilisateur"), ("courriels", "utilisateur"), ("utilisateurs", "id")):
         base.executer(f"DELETE FROM {t} WHERE {c}=?", i)
     return {"ok": True}
