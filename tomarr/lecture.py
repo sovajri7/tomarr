@@ -65,10 +65,12 @@ def chemin(f):
 
 def genre(f):
     """Comment ce livre se lit : page, pdf, texte ou son."""
-    e = (f.get("chemin") or "").rsplit(".", 1)[-1].lower()
-    if f.get("type") == "AUDIOBOOK" or "." + e in SONS:
-        return "son"
-    return {"cbz": "page", "zip": "page", "cbr": "page", "rar": "page", "cb7": "page", "7z": "page", "cbt": "page", "pdf": "pdf", "epub": "texte"}.get(e)
+    return "son" if f.get("type") == "AUDIOBOOK" else sorte((f.get("chemin") or "").rsplit(".", 1)[-1].lower())
+
+
+def sorte(e):
+    """La même chose, d'après la seule extension du fichier."""
+    return "son" if "." + e in SONS else {"cbz": "page", "zip": "page", "cbr": "page", "rar": "page", "cb7": "page", "7z": "page", "cbt": "page", "pdf": "pdf", "epub": "texte"}.get(e)
 
 
 # ---------- des archives gardées ouvertes ----------
@@ -173,7 +175,10 @@ _pdfs = _Garde(_ouvrir_pdf, _fermer_pdf, 4)
 
 # ---------- les pages dessinées ----------
 def pages(f):
-    p, g = chemin(f), genre(f)
+    return compter(chemin(f), genre(f))
+
+
+def compter(p, g):
     if g == "pdf":
         def compter(d):
             with _pdfium:
@@ -190,7 +195,10 @@ def pages(f):
 
 def page(f, n, large=0):
     """(type, octets) de la page n, la première étant 1. `large` : la largeur utile de l'écran, pour ne pas envoyer dix fois trop."""
-    p, g = chemin(f), genre(f)
+    return montrer(chemin(f), genre(f), n, large)
+
+
+def montrer(p, g, n, large=0):
     if g == "pdf":
         def rendre(d):
             with _pdfium:
@@ -393,7 +401,10 @@ def _ouvrir_epub(p):
             t = _extraire(z, x["nom"])
             vus += len(t)
             css.append(_feuille(t.decode("utf-8", "replace")))
-    return {"z": z, "noms": noms, "rang": rang, "tailles": tailles, "ou": ou, "sommaire": somm, "css": "\n".join(css)}
+    dite = next((e.get("content") for e in o.iter() if _local(e) == "meta" and (e.get("name") or "").lower() == "cover"), None)
+    images = {i: x for i, x in pieces.items() if x["type"].startswith("image/") and "svg" not in x["type"]}
+    face = next((x["nom"] for x in images.values() if "cover-image" in x["props"].split()), None) or images.get(dite, {}).get("nom") or next((x["nom"] for i, x in images.items() if re.search(r"cover|couv", f"{i} {x['nom'].rsplit('/', 1)[-1]}", re.I)), None)
+    return {"face": face, "z": z, "noms": noms, "rang": rang, "tailles": tailles, "ou": ou, "sommaire": somm, "css": "\n".join(css)}
 
 
 def _sommaire(z, noms, pieces, ncx, ou):
@@ -427,6 +438,44 @@ def _sommaire(z, noms, pieces, ncx, ou):
 
 
 _epubs = _Garde(_ouvrir_epub, lambda o: o["z"].close(), 8)
+
+
+def face(p, g):
+    """La couverture que montre le fichier lui-même, ou None."""
+    if g == "texte":
+        return _epubs.avec(p, lambda o: _extraire(o["z"], o["face"]) if o["face"] in o["z"].NameToInfo else None)
+    return montrer(p, g, 1, 800)[1] if g in ("page", "pdf") else None
+
+
+BLOCS = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "blockquote", "br", "tr", "section", "article", "td", "dd", "dt"}
+
+
+def paroles(p, g):
+    """Le texte d'un EPUB ou d'un PDF, dans l'ordre de lecture, un morceau après l'autre."""
+    if g == "texte":
+        for x in _epubs.avec(p, lambda o: [x["nom"] for x in o["rang"] if x["nom"] in o["z"].NameToInfo]):
+            try:
+                a = _arbre(_epubs.avec(p, lambda o: _extraire(o["z"], x, 5_000_000)))
+            except Erreur:
+                continue
+            a = next((e for e in a.iter() if _local(e) == "body"), a)
+            for e in a.iter():
+                if _local(e) in ("style", "script"):
+                    e.text = ""
+                elif _local(e) in BLOCS:
+                    e.tail = "\n" + (e.tail or "")
+            yield "".join(a.itertext())
+    elif g == "pdf":
+        def lire(d, k):
+            with _pdfium:  # une page à la fois : personne n'attend la fin du livre pour tourner la sienne
+                q = d[k]
+                t = q.get_textpage()
+                s = t.get_text_range()
+                t.close()
+                q.close()
+            return re.sub(r"[-\u00ad\ufffe\x02]\s*\n\s*", "", s)
+        for k in range(min(compter(p, g), 3000)):
+            yield _pdfs.avec(p, lambda d: lire(d, k))
 
 
 def _declarations(s):
