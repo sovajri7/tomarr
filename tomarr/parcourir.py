@@ -1,13 +1,12 @@
 """Comment on se promène dans Tomarr : une catégorie, ses genres, et pour chacun quelques listes à feuilleter.
 Et ta collection : chaque série que tu as commencée, avec ce qui lui manque."""
 import asyncio
-import base64
 import datetime
 import re
 import threading
 import time
 
-from . import adultes, avoir, base, bibliotheque, comptes, couvertures, demandes, envies, fonds, grimmory, logos, pose, rayons, soin, souhaits, sources
+from . import adultes, avoir, base, bibliotheque, comptes, demandes, envies, fonds, grimmory, rayons, relais, soin, souhaits, sources, vf
 from .departements import COMMUNS, COURTS, DEPARTEMENTS, LISTES, MELANGES
 from .texte import cle_serie, norm
 
@@ -19,7 +18,7 @@ def _garni(ident):
         return any(not r or o["genre"] in r for o in base.cache_lire("rayon frais") or [])
     if source == "fonds":
         return fonds.nombre() > 0
-    return source not in ("toi", "parceque", "auteurs") or bool(bibliotheque.index()["nombre"])
+    return source not in ("toi", "auteurs") or bool(bibliotheque.index()["nombre"])
 
 
 def carte(genre):
@@ -39,7 +38,7 @@ _retard = {}  # (liste, page) : les rayons que cette page n'a pas attendus
 async def melange(ident, page=1, patience=6, presse=1.5):
     """Plusieurs rayons en un. Une suite déjà garnie part sans attendre les lents : leurs livres viennent avec la page d'après."""
     nom, l = MELANGES[ident]
-    taches = {asyncio.create_task(rayons.rayon(i, p)): (i, p) for i, p in [*((i, page) for i in l.split() if page == 1 or rayons.RAYONS[i][1] not in ("parceque", "frais")), *_retard.get((ident, page - 1), ())]}
+    taches = {asyncio.create_task(rayons.rayon(i, p)): (i, p) for i, p in [*((i, page) for i in l.split() if page == 1 or rayons.RAYONS[i][1] != "frais"), *_retard.get((ident, page - 1), ())]}
     bonne, lentes, debut = lambda t: t.done() and not t.cancelled() and not t.exception(), set(taches), time.monotonic()
     while lentes:
         garnie = page > 1 and sum(len(t.result()["oeuvres"]) for t in taches if bonne(t)) >= 20
@@ -99,6 +98,14 @@ def ecarter(sorte, genre, nom, oui=True):
     """« Pas pour moi », « je ne complète pas cette série » : dit une fois, retenu pour toujours, et on peut revenir dessus."""
     c = cle_ecart(sorte, genre, nom)
     comptes.choisir(ecartes=lambda l: dict(list({**{k: v for k, v in l.items() if k != c}, **({c: nom[:200]} if oui else {})}.items())[-3000:]))
+
+
+RE_CHAPITRE = re.compile(r"\bchapitres? \d", re.I)  # une librairie vend « One Piece, chapitre 1 » à l'unité : ce n'est pas un livre à découvrir
+
+
+def a_montrer(oeuvres):
+    """Une rangée : chaque série sous son nom et sa couverture d'ici, sans ce que l'on a mis de côté, sans texte recopié, sans image qui manque ou ne se tient pas debout."""
+    return sans_ecartes([o for o in vf.habiller(oeuvres) if fonds.edite(o) and (o["est_serie"] or not RE_CHAPITRE.search(o["titre"])) and (relais.presentable(o) or avoir.visage(o))])
 
 
 def sans_ecartes(oeuvres):
@@ -163,46 +170,6 @@ def neufs(sauf=(), combien=12):
     return r
 
 
-def en_main(i, edition=""):
-    return _couvertures.get((i, edition))
-
-
-def _entiere(i, edition):
-    """L'image de départ : celle que l'on vient de choisir, sinon celle de Grimmory."""
-    if edition == pose.version(i) and (b := pose.image(i)):
-        return b
-    with grimmory.Client() as c:
-        return c.couverture(i) or b""
-
-
-def couverture(i, edition="", grande=False):
-    """(type, contenu) de la couverture d'un de tes livres, demandée à Grimmory puis gardée un mois. `grande` : pour la page du livre, sans la garder."""
-    if grande:
-        try:
-            b = couvertures.reduire(_entiere(i, edition), 1000)
-        except grimmory.Erreur:
-            return None
-        return (t, b) if (t := logos.nature(b)) else None
-    if x := en_main(i, edition):
-        return x
-    v = base.cache_lire(f"couverture2 {i} {edition}")
-    if v is None:
-        try:
-            b = couvertures.reduire(_entiere(i, edition), 480)
-        except grimmory.Erreur:
-            return None  # Grimmory redémarre : on redemandera
-        t = logos.nature(b)
-        v = {"type": t, "image": base64.b64encode(b).decode() if t else ""}
-        base.cache_ecrire(f"couverture2 {i} {edition}", v, (30 if t else 1) * sources.JOUR)
-    if not v["type"]:
-        return None
-    x = _couvertures[i, edition] = (v["type"], base64.b64decode(v["image"]))
-    while len(_couvertures) > 1500:
-        _couvertures.pop(next(iter(_couvertures)), None)
-    return x
-
-
-_couvertures = {}  # les dernières montrées, en mémoire : un mur de couvertures n'attend pas la base
 _collection, _calcul = {"cle": None, "r": None}, threading.Lock()
 
 
