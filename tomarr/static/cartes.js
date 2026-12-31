@@ -1,4 +1,4 @@
-import { LANGUES, S, h, api, num, image, icone, tirages, aller, majuscule, annoncer, partout, teinteDe, lire, mesure, lettre, unites } from "./outils.js";
+import { LANGUES, S, h, api, num, image, icone, tirages, aller, majuscule, annoncer, partout, teinteDe, lire, mesure, lettre, unites, pourquoi } from "./outils.js";
 import { demander } from "./demander.js";
 import { gestes } from "./envies.js";
 
@@ -36,7 +36,7 @@ export function refaire(e, garde, ...suite) {
 export function livre(o, numero, idee) {
   const dos = h("span", { class: "dos" }, image(o.image, o.court || o.titre, false, "petite", o.auteurs[0]), etiquetteLangue(o.langue)), audio = o.genre === "audio", e = h("div", { class: "livre" + (audio ? " carre" : ""), "data-g": o.genre });
   const qui = o.manque ? "Manque " + tirages(o.manque) : o.comme ? `comme ${o.comme}` : o.autour ? `autour de ${o.autour}` : audio && o.lecteurs?.length ? `lu par ${o.lecteurs[0]}` : o.auteurs.slice(0, 2).join(", ");
-  const ouvre = h("button", { type: "button", class: "ouvrir", onclick: () => o.vers ? o.vers() : ouvrir(o, numero, dos.querySelector("img")) }, dos, h("span", { class: "nom" }, o.court || o.titre), h("span", { class: "qui" }, majuscule(qui) || " "), o.raison && h("span", { class: "raison" }, o.raison));
+  const ouvre = h("button", { type: "button", class: "ouvrir", onclick: () => o.vers ? o.vers() : ouvrir(o, numero, dos.querySelector("img")) }, dos, h("span", { class: "nom" }, o.court || o.titre), h("span", { class: "qui" }, majuscule(qui) || " "), o.raison && h("span", { class: "raison" }, pourquoi(o.raison)));
   const plus = () => {
     const d = o.demande, nom = d ? (d.suivre ? "Suivie, modifier" : "Demandé, modifier") : "Ajouter aux demandes";
     return h("button", { type: "button", class: "plus" + (d ? " fait" : ""), title: nom, "aria-label": `${nom} : ${o.titre}`, onclick: () => demander(o, { numero, apres: () => { prevues.delete(o.id); e.maj(); } }) }, icone(d ? (d.suivre ? "cloche" : "coche") : "plus"));
@@ -82,7 +82,7 @@ export const versFiche = x => x.tomes > 1 ? aller({ vue: "serie", dessin: x.dess
 export const lireVite = (id, genre, nom) => h("button", { type: "button", class: "plus lire", title: nom, "aria-label": nom, onclick: () => lire(id, genre) }, icone(genre === "audio" ? "ecouter" : "lecture"));
 export function deChezToi(x) {
   const nom = x.serie || x.titre, cible = cibleDe(x), e = h("div", { class: "livre" + (x.genre === "audio" ? " carre" : ""), "data-g": x.genre }); let g = gestes(cible);
-  e.append(h("button", { type: "button", class: "ouvrir", onclick: () => versFiche(x) }, h("span", { class: "dos" }, image(x.image, nom, false, "petite", x.auteur)), h("span", { class: "nom" }, nom), h("span", { class: "qui" }, x.tomes > 1 ? unites(x.tomes, x.titre) : x.auteur || " "), x.raison && h("span", { class: "raison" }, x.raison)), lireVite(x.lire, x.genre, `${x.genre === "audio" ? "Écouter" : "Lire"} ${nom}`), g);
+  e.append(h("button", { type: "button", class: "ouvrir", onclick: () => versFiche(x) }, h("span", { class: "dos" }, image(x.image, nom, false, "petite", x.auteur)), h("span", { class: "nom" }, nom), h("span", { class: "qui" }, x.tomes > 1 ? unites(x.tomes, x.titre) : x.auteur || " "), x.raison && h("span", { class: "raison" }, pourquoi(x.raison))), lireVite(x.lire, x.genre, `${x.genre === "audio" ? "Écouter" : "Lire"} ${nom}`), g);
   e.maj = () => { const n = gestes(cible); g.replaceWith(n); g = n; }; return e;
 }
 
