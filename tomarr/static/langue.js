@@ -61,13 +61,13 @@ export function tr(t, fort = 0, avecRayons = true) {
 }
 
 /* ce qui porte un titre de livre ou un nom de personne : on n'y traduit que ce qui ne peut pas en être un */
-const TITRES = ".nom,h1,b,.qui,strong", JAMAIS = "[translate=no],.resume,style,script,pre,code,textarea", ATTRIBUTS = ["placeholder", "title", "aria-label", "alt"];
+const LONG = 600, TITRES = ".nom,h1,b,.qui,strong", JAMAIS = "[translate=no],.resume,style,script,pre,code,textarea", ATTRIBUTS = ["placeholder", "title", "aria-label", "alt"];
 function texte(n) {
-  const v = n.data; if (!v.trim()) return; const p = n.parentElement; if (!p) return;
+  const v = n.data; if (!v.trim() || v.length > LONG) return; const p = n.parentElement; if (!p || p.closest(JAMAIS)) return;
   const t = p.closest(TITRES), r = tr(v, !t ? 0 : t.matches(".nom") ? 2 : 1, !t || !t.matches(".nom,.qui"));
-  if (r !== v && !p.closest(JAMAIS)) n.data = r;
+  if (r !== v) n.data = r;
 }
-function attributs(e) { for (const a of ATTRIBUTS) { const v = e.getAttribute(a); if (v) { const r = tr(v); if (r !== v && !e.closest("[translate=no]")) e.setAttribute(a, r); } } }
+function attributs(e) { for (const a of ATTRIBUTS) { const v = e.getAttribute(a); if (v && v.length <= LONG) { const r = tr(v); if (r !== v && !e.closest("[translate=no]")) e.setAttribute(a, r); } } }
 function branche(n) {
   if (n.nodeType === 3) return texte(n); if (n.nodeType !== 1) return;
   attributs(n); const w = document.createTreeWalker(n, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT); for (let x; x = w.nextNode();) x.nodeType === 3 ? texte(x) : attributs(x);
