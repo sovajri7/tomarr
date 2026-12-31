@@ -7,18 +7,19 @@ import re
 import threading
 import urllib.parse
 import zipfile
+import zlib
 from concurrent.futures import ThreadPoolExecutor
 
 from lxml import etree
 from PIL import Image, ImageChops
 
-from . import base
+from . import base, bornes
 
 LOURD, PETITE = 1_000_000, 350_000   # moyenne par page au-delà de laquelle on allège ; page qu'on laisse toujours tranquille
 HAUT, QUALITE = 2200, 82
 XML = etree.XMLParser(resolve_entities=False, no_network=True, recover=True, huge_tree=False)
-PIXELS = 120_000_000  # une page plus grande que ça n'existe pas, ouverte elle remplirait la mémoire
-Image.MAX_IMAGE_PIXELS = PIXELS
+PIXELS = 60_000_000  # une page plus grande reste telle quelle : ouverte, elle remplirait la mémoire
+Image.MAX_IMAGE_PIXELS = bornes.GRANDE
 _grande = threading.Lock()
 
 
@@ -38,7 +39,7 @@ def page(nom, o):
         return nom, o
     garde = contextlib.nullcontext()
     try:
-        with Image.open(io.BytesIO(o)) as i:
+        with bornes.image(o) as i:
             if i.width * i.height > PIXELS or getattr(i, "n_frames", 1) > 1:
                 return nom, o
             if i.width * i.height > 25_000_000:
@@ -51,7 +52,7 @@ def page(nom, o):
 
 def _reduite(nom, o):
     try:
-        with Image.open(io.BytesIO(o)) as i:
+        with bornes.image(o, PIXELS) as i:
             i.load()
             icc = i.info.get("icc_profile")
             if i.mode in ("RGBA", "LA", "PA") or i.mode == "P" and "transparency" in i.info:
@@ -97,9 +98,9 @@ def pages(suite, alleger=True):
 # ---------- EPUB et PDF faits d'images ----------
 def _epub(p):
     """Les images d'un EPUB sans texte, dans l'ordre de lecture ; None si c'est un vrai texte."""
-    with zipfile.ZipFile(p) as z:
+    with bornes.ouvrir(p) as z:
         noms = set(z.namelist())
-        petit = lambda n: z.read(n) if z.getinfo(n).file_size < 5_000_000 else b""
+        petit = lambda n: bornes.lire(z, n) if z.getinfo(n).file_size < 5_000_000 else b""
         x = lambda n: etree.fromstring(petit(n), XML)
         opf = next(e.get("full-path") for e in x("META-INF/container.xml").iter() if str(e.tag).endswith("}rootfile"))
         r, dossier = x(opf), posixpath.dirname(opf)
@@ -127,8 +128,8 @@ def _epub(p):
         tailles = [(n, z.getinfo(n).file_size) for n in l]
         if max(t for _, t in tailles) > 80_000_000:
             return None
-    ouvert = zipfile.ZipFile(p)
-    return tailles, ouvert.read
+    ouvert = bornes.ouvrir(p)
+    return tailles, lambda n: bornes.lire(ouvert, n)
 
 
 def _pdf(p):
@@ -140,6 +141,9 @@ def _pdf(p):
         im = list(g.get_images().values()) if hasattr(g, "get_images") else list(g.images.values())
         r = g.obj.get("/Resources") or {}
         if len(im) != 1 or r.get("/Font") or int(g.obj.get("/Rotate") or 0) % 360:
+            d.close()
+            return None
+        if int(im[0].Width) * int(im[0].Height) > PIXELS:
             d.close()
             return None
         x0, y0, x1, y1 = (float(v) for v in g.mediabox)
@@ -182,15 +186,15 @@ def en_cbz(source, dest, info):
     def suite():
         for k, (n, _) in enumerate(l, 1):
             o = lire(n)
-            with Image.open(io.BytesIO(o)) as i:
-                e = {"JPEG": "jpg", "PNG": "png", "WEBP": "webp", "GIF": "gif"}[i.format]
+            with bornes.image(o) as i:
+                e = {"JPEG": "jpg", "MPO": "jpg", "PNG": "png", "WEBP": "webp", "GIF": "gif"}[i.format]
             yield f"{k:03}.{e}", o
     try:
         with zipfile.ZipFile(dest, "w", zipfile.ZIP_STORED, allowZip64=True) as z:
             for n, o in pages(suite(), voulu([t for _, t in l])):
                 z.writestr(n, o)
             z.writestr("ComicInfo.xml", info(len(l)))
-    except (KeyError, OSError, ValueError, RuntimeError, zipfile.BadZipFile):
+    except (KeyError, OSError, ValueError, RuntimeError, zlib.error, zipfile.BadZipFile):
         if os.path.exists(dest):
             os.unlink(dest)
         return 0
