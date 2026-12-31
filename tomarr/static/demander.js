@@ -61,7 +61,7 @@ export function demander(o, { numero = null, tomes = null, apres } = {}) {
   const lire = async rapide => {
     try {
       const r = await api("fiche", "POST", { oeuvre: o.est_serie ? o : { ...o, est_serie: true, titre: o.serie, numero: null }, rapide });
-      tomes = r.tomes; if (r.partiel && d.isConnected) lire(false);
+      tomes = r.partiel && rapide && !r.tomes.length ? null : r.tomes; if (r.partiel && rapide && d.isConnected) lire(false);  // la BnF n'a pas fini : la liste vient
     } catch { tomes ??= []; }
     if (d.isConnected) peindre();
   };
