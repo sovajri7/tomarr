@@ -1,5 +1,5 @@
 import { LOC } from "./langue.js";
-import { S, GENRES, lue, moi, modere, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, image, teinteDe, tirages, versGenre, oublierEcrans, partout, fixe, pluriel, enVue, lire } from "./outils.js";
+import { S, GENRES, lue, moi, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, image, teinteDe, tirages, versGenre, oublierEcrans, partout, fixe, pluriel, enVue, lire } from "./outils.js";
 import { choixGenre, piste, sansFin, derouler } from "./etal.js";
 import { lireEnvies, voirListe } from "./envies.js";
 import { jourDe, nomSortie, ouvrirSortie, dansCombien } from "./calendrier.js";
@@ -55,7 +55,7 @@ const versBiblio = tri => { if (tri) localStorage.setItem("tomarr-tri-biblio", t
 function bacs(x) {
   const ouvrir = (envie, tete) => queLire(envie, tete).catch(y => annoncer(majuscule(y.message), true)), { e, p } = section(x, { classe: "rangee que-faire", sorte: "bacs", outils: [h("button", { type: "button", class: "lien autres", onclick: () => ouvrir() }, icone("de"), "Surprends-moi")] });
   e.maj = siNeuf(l => { e.hidden = !l.length; p.replaceChildren(...l.map(b => {
-    const c = h("button", { type: "button", class: "bac", onclick: () => ouvrir(b.id, b.livres.map(y => y.id)) }, h("span", { class: "bac-livres", "aria-hidden": "true" }, b.livres.map(y => image(y.image, y.titre, false, "petite"))), h("span", { class: "bac-nom" }, b.nom));
+    const c = h("button", { type: "button", class: "bac", onclick: () => ouvrir(b.id, b.livres.map(y => y.id)) }, h("span", { class: "bac-livres", "aria-hidden": "true" }, b.livres.map(y => h("span", {}, image(y.image, y.titre, false, "petite")))), h("span", { class: "bac-nom" }, b.nom));
     teinteDe(b.livres[0].image).then(t => { if (t) { c.style.setProperty("--ct", t.t.toFixed(1)); c.style.setProperty("--ck", t.k.toFixed(3)); } }); return c;
   })); }); return e;
 }
@@ -71,7 +71,7 @@ function idees(x) {
   e.maj = siNeuf(n => { l = n; e.hidden = !l.length; peindre(); }); return e;
 }
 function neufs(x) {
-  let l = []; const o = onglets("derniers", () => { p.scrollLeft = 0; peindre(); }), route = h("button", { type: "button", class: "etat-route", hidden: true, onclick: () => aller({ vue: "demandes" }) }), voir = () => versBiblio("recent");
+  let l = []; const o = onglets("derniers", () => { p.scrollLeft = 0; peindre(); }), route = h("button", { type: "button", class: "etat-route", hidden: true, onclick: () => aller({ vue: "demandes", onglet: "route" }) }), voir = () => versBiblio("recent");
   const { e, p } = section(x, { classe: "rangee derniers", sorte: "grande", vers: voir, outils: [o, route] });
   const peindre = () => { o.maj(l); p.classList.toggle("carres", o.g === "audio"); derouler(p, l.filter(y => !o.g || y.genre === o.g), nouveaute, h("button", { type: "button", class: "suite", onclick: voir }, icone("collection"), "Toute la bibliothèque")); };
   e.maj = siNeuf(n => { l = n; e.hidden = !l.length; peindre(); });
@@ -192,9 +192,9 @@ function seuil() {
   const lien = (t, f) => h("button", { type: "button", class: "lien", onclick: f }, t);
   /* une seule chose, la plus utile ce matin-là, sur une seule ligne */
   e.dire = ({ nouveaux: n = 0, decider = 0, route = 0, arrives = 0, reprendre: r = [] }) => {
-    const demandes = () => aller({ vue: "demandes" });
-    dit.replaceChildren(arrives ? lien(arrives > 1 ? `${arrives} demandes arrivées` : "Une demande arrivée", demandes) : decider ? lien(decider > 1 ? `${decider} choix t'attendent` : "Un choix t'attend", demandes)
-      : n ? lien(n > 1 ? `${n} nouveaux livres` : "Un nouveau livre", () => versBiblio("recent")) : route ? lien(route > 1 ? `${route} livres en route` : "Un livre en route", demandes)
+    const demandes = onglet => () => aller({ vue: "demandes", onglet });
+    dit.replaceChildren(arrives ? lien(arrives > 1 ? `${arrives} demandes arrivées` : "Une demande arrivée", demandes("arrives")) : decider ? lien(decider > 1 ? `${decider} choix t'attendent` : "Un choix t'attend", demandes("decider"))
+      : n ? lien(n > 1 ? `${n} nouveaux livres` : "Un nouveau livre", () => versBiblio("recent")) : route ? lien(route > 1 ? `${route} livres en route` : "Un livre en route", demandes("route"))
         : r[0] ? lien(["Reprendre ", h("span", { translate: "no" }, r[0].serie || r[0].titre)], () => r[0].nums?.length > 1 ? aller({ vue: "serie", dessin: r[0].dessin, nom: r[0].cle }) : lire(r[0].lire, r[0].genre)) : lien("Une envie de lecture ?", () => queLire().catch(y => annoncer(majuscule(y.message), true))));
   };
   return e;
