@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 from . import base, fonds, regles
-from .sources import JOUR, _apple, _json, _sru, apple, calme, client, ici, images_isbn, isbn13, oeuvre
+from .sources import JOUR, _apple, _json, _recopie, _sru, apple, calme, client, ici, images_isbn, isbn13, oeuvre
 from .texte import cle_serie, couverture, mots, norm
 
 journal = logging.getLogger("tomarr")
@@ -30,7 +30,7 @@ RE_COMPILATION = re.compile(r"[œo]euvres? (?:compl[èe]te|majeure|int[ée]grale
 def serieux(entree, r):
     """Un livre du palmarès d'Apple que l'on a le droit de conseiller : vendu, publié par une vraie maison, ou lu par beaucoup de monde."""
     qui, prix, notes = entree["im:vendorName"]["label"], r.get("price") or 0, r.get("userRatingCount") or 0
-    if prix <= 0 or RE_COMPILATION.search(r.get("trackName") or ""):
+    if prix <= 0 or RE_COMPILATION.search(r.get("trackName") or "") or _recopie(prix, r.get("artworkUrl100")):
         return False
     return bool(MAISONS.search(qui)) or notes >= 25 or "immateriel" in qui.lower() and (prix >= 5.99 or notes >= 5)
 
@@ -108,7 +108,7 @@ def lire_bdgest(t):
         m = re.search(r"<h3>\s*<a[^>]*>(.*?)</a>(?:\s*<small>(.*?)</small>)?", l, re.S)
         if not m or "bdt-img" not in l:
             continue
-        n = re.search(r"<em>\s*#?\s*(\d+)", m[1])
+        n = re.search(r"<em>\s*+(?:#\s*+)?(\d+)", m[1])
         titre = _texte(re.sub(r"<em>.*?</em>", "", m[1], flags=re.S))
         r.append({"serie": titre if n else None, "numero": int(n[1]) if n else None, "titre": _texte(m[2]) or titre, "nom": titre, "auteurs": [], "rayon": "BD"})
     return r
@@ -202,7 +202,7 @@ async def relever(site):
 
 # ---------- retrouver chaque titre dans les catalogues ----------
 MANGA = re.compile(r"manga|kana\b|ki.?oon|pika|kurokawa|crunchyroll|kaz[ée]|tonkam|doki|meian|mangetsu|akata|noeve|nobi|vega", re.I)
-RE_FIN_TITRE = re.compile(r"\s*[-–:,(]?\s*(?:tome|t\.?|vol\.?|volume)\s*0*(\d{1,3})\b\)?", re.I)
+RE_FIN_TITRE = re.compile(r"(?:(?<!\s)\s++)?(?:[-–:,(]\s*+)?(?<![^\W\d_])(?:tome|t\.?|vol\.?|volume)\s*+0*(\d{1,3})\b\)?", re.I)
 
 
 def _cle(x):
