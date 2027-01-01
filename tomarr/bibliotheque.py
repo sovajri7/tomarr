@@ -8,7 +8,7 @@ import threading
 import time
 
 from . import adultes, base, comptes, homonymie
-from .texte import JUMEAUX, EXT_AUDIO, EXT_BD, EXT_LIVRE, RE_TOME, VIDES, cle_serie, mots, nettoyer, nombre, norm, numero_fichier
+from .texte import HABILLAGE, JUMEAUX, EXT_AUDIO, EXT_BD, EXT_LIVRE, RE_TOME, VIDES, cle_serie, mots, nettoyer, nombre, norm, numero_fichier, tome_ecrit
 
 VIDE = {"quand": 0, "series": {}, "livres": [], "nombre": 0, "noms": {}, "auteurs": {}, "editions": {}, "attente": [], "titres": {}, "exact": False, "fiches": []}
 _etat = dict(VIDE)
@@ -301,18 +301,18 @@ def tomes_possedes(noms, genre, attendre=False, o=None):
 _premiers = {"v": None, "de": None, "par": {}}
 
 
-def premier(noms, genre, o=None):
-    """Le tome 1 rangé de cette série : c'est lui qui la représente."""
+def premier(noms, genre, o=None, numero=1):
+    """Le tome 1 rangé de cette série : c'est lui qui la représente. Ou celui dont on donne le numéro."""
     from .avoir import famille
     i, f = index(), famille(genre)
     l, v = i.get("fiches") or [], (i.get("quand"), i.get("retouche"))
     if _premiers["de"] is not l or _premiers["v"] != v:
         par = {}
         for x in l:
-            for c in {x["serie"], x["nom"]} - {""} if x["numero"] == 1 else ():
-                par.setdefault((c, x["sorte"]), x)
+            for c in {x["serie"], x["nom"]} - {""} if x["numero"] is not None else ():
+                par.setdefault((c, x["sorte"], x["numero"]), x)
         _premiers.update(v=v, de=l, par=par)
-    return next((x for c in {cle_serie(n) for n in noms} if (x := _premiers["par"].get((c, f))) and not homonyme(c, f, o)), None)
+    return next((x for c in {cle_serie(n) for n in noms} if (x := _premiers["par"].get((c, f, numero))) and not homonyme(c, f, o)), None)
 
 
 _rangees = {"v": None, "de": None, "par": {}}
@@ -338,9 +338,26 @@ def exemplaires(o, attendre=True):
         l = [f for f in i.get("fiches") or [] if f["sorte"] == sorte]
         c = {k for k in (cle_serie(n) for n in noms_de(o)) if not homonyme(k, sorte, o)}
         return {f["numero"]: f for f in l if f["numero"] is not None and c & {f["serie"], f["nom"]}}
-    par, noms = _par_titre(i), {m for a in o["auteurs"] for m in norm(a).split() if len(m) > 2}
-    l = [f for _, f in sorted((x for t in _formes(o["titre"]) for x in par.get((sorte, t), ())), key=lambda x: x[0])]
-    return next(({None: f} for f in l if (not noms or any(proche(m, set(norm(" ".join(f["auteurs"])).split())) for m in noms))), {})
+    par, noms, k = _par_titre(i), {m for a in o["auteurs"] for m in norm(a).split() if len(m) > 2}, norm(o["titre"])
+    l = [f for _, f in sorted((x for t in _formes(o["titre"]) for x in par.get((sorte, t), ())), key=lambda x: (norm(x[1]["titre"]) != k, x[0]))]  # le titre exact d'abord : « Dune » avant « Dune : le messie »
+    return next(({None: f} for f in l if not autre_suite(o["titre"], f["titre"]) and (not noms or any(proche(m, set(norm(" ".join(f["auteurs"])).split())) for m in noms))), {})
+
+
+def seul(o):
+    """Le livre rangé sans numéro sous le nom exact de cette série, du même auteur."""
+    from .avoir import noms_de
+    f = exemplaires({**o, "est_serie": False, "titre": o.get("serie") or o["titre"]}, attendre=False).get(None) if o.get("auteurs") else None
+    return f if f and f["numero"] is None and cle_serie(f["titre"]) in {cle_serie(n) for n in noms_de(o)} else None
+
+
+def epaisseurs(o):
+    """{"pages": {numéro: pages des volumes rangés}, "sur": vrai si elles ont été comptées dans les fichiers}. À défaut, ce qu'annoncent les fiches : c'est parfois l'épaisseur d'une autre édition, ou la moitié quand une image montre deux pages."""
+    from . import soin
+    l = {n: f for n, f in exemplaires(o, attendre=False).items() if f and n is not None and not RE_CHAPITRE.search(f["titre"])}
+    vues = {n: p for n, f in l.items() if (p := (soin.epaisseurs(f["serie"]) or {}).get(float(n)))}
+    pages = vues or {n: f["pages"] for n, f in l.items() if f.get("pages")}
+    milieu = sorted(pages.values())[len(pages) // 2] if pages else 0
+    return {"pages": {n: p for n, p in pages.items() if .62 * milieu < p < 1.6 * milieu}, "sur": bool(vues)}  # deux fois plus mince ou plus gros que ses frères, un fichier ne dit rien : un extrait, un scan à part, deux tomes en un
 
 
 def en_chapitres(o):
@@ -372,11 +389,22 @@ def _debuts(titre):
     return [" ".join(mots(" ".join(p[:k]))) for k in range(1, len(p)) if p[k][:1].isupper() and any(m not in VIDES for m in norm(" ".join(p[:k])).split())]
 
 
+def autre_suite(a, b):
+    """Deux titres qui commencent pareil et continuent autrement : « Les misérables - Tome 1 » n'est pas « Les Misérables, tome II », « X : Renaissance » n'est pas « X : Brotherhood ». Un sous-titre absent ne contredit rien."""
+    if norm(a) == norm(b):
+        return False
+    x, y = tome_ecrit(a), tome_ecrit(b)
+    if x and y:
+        return x[1] != y[1]
+    p, q = (set(f[0].split()) - set(f[-1].split()) - HABILLAGE for f in (_formes(a) or [""], _formes(b) or [""]))
+    return bool(p and q) and not p & q
+
+
 def _indexer(e):
     e["titres"] = t = {}
     for titre, auteurs, sorte in e["livres"]:
         for f in {*_formes(titre), *_debuts(titre)}:
-            t.setdefault((sorte, f), []).append(auteurs)
+            t.setdefault((sorte, f), []).append((auteurs, titre))
 
 
 def possede(titre, auteurs, genre="livre"):
@@ -385,4 +413,4 @@ def possede(titre, auteurs, genre="livre"):
     if not mots(titre or "") or len(mots(titre)) == 1 and not auteurs:
         return False
     noms, t = {m for a in auteurs or [] for m in norm(a).split() if len(m) > 2}, index().get("titres") or {}
-    return any(not noms or any(proche(m, a) for m in noms) for f in _formes(titre) for a in t.get((famille(genre), f), ()))
+    return any((not noms or any(proche(m, a) for m in noms)) and not autre_suite(titre, x) for f in _formes(titre) for a, x in t.get((famille(genre), f), ()))
