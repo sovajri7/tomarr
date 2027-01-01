@@ -40,10 +40,10 @@ function onglets(cle, change, liste) {
 /* « autre chose » : ce que la personne vient de voir laisse la place. `p.loin` : jusqu'où elle a regardé */
 function autreChose(p, f) {
   p.loin = 0; p.addEventListener("scroll", () => { p.loin = Math.max(p.loin, p.scrollLeft); }, { passive: true });
-  const b = h("button", { type: "button", class: "lien autres", onclick: async () => {
+  const b = h("button", { type: "button", class: "lien autres", "aria-label": "Autre chose", onclick: async () => {
     const vues = Math.max(1, Math.round((p.loin + p.clientWidth) / (p.scrollWidth / (p.children.length || 1)))); b.disabled = true;
     try { await f(Math.min(vues, p.children.length)); p.scrollLeft = p.loin = 0; } catch (x) { annoncer(majuscule(x.message), true); } b.disabled = false;
-  } }, icone("recharger"), "Autre chose");
+  } }, icone("recharger"), h("span", {}, "Autre chose"));
   return b;
 }
 /* la même réponse ne redessine rien */
@@ -124,7 +124,7 @@ function suivi(x) {
   };
   e.maj = (d, quand) => {
     if (d.miens) { const l = d.miens.filter(s => ["attente", "cherche", "route"].includes(s.ou) || s.neuf); e.hidden = !l.length; e.arrives = l.filter(s => s.neuf && s.ou === "arrive").length; return poser(bloc("miennes", "Tes demandes", l.slice(0, 3).map(s => ["m" + s.id, s, mienne]), { signe: "demandes", total: l.length, outil: voir("Tout voir") })); }
-    e.montrer(recevoir(d, quand));
+    e.montrer(recevoir(d, quand, "part"));
   };
   return e;
 }
