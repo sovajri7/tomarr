@@ -4,13 +4,23 @@ import hashlib
 import json
 
 from fastapi import Response
+from fastapi.responses import JSONResponse
+
+from . import relais
 
 _pretes = {}
 
 
 def _corps(d):
-    b = json.dumps(d, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
+    b = json.dumps(relais.avec_aspects(d), ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode()
     return f'W/"{hashlib.sha1(b).hexdigest()[:20]}"', b
+
+
+class Reponse(JSONResponse):
+    """Celle de toutes les routes : les couvertures y disent leur forme."""
+
+    def render(self, content):
+        return super().render(relais.avec_aspects(content))
 
 
 def repondre(req, d, entetes=None):
