@@ -101,7 +101,7 @@ def _une_par_licence(l):
 
 def _en_series(l):
     """Les tomes d'une même série deviennent une seule fiche, à la place du premier."""
-    r, series, tomes, titres, habits = [], {}, collections.defaultdict(list), set(), {}
+    r, series, tomes, titres, habits, pareils = [], {}, collections.defaultdict(list), set(), {}, {}
     for o in l:
         if o["genre"] != "audio" and o["serie"] and o["numero"] is not None:
             tomes[(cle_serie(o["serie"]), o["genre"] == "livre")].append(o)
@@ -110,6 +110,8 @@ def _en_series(l):
     for o in l:
         if o["genre"] != "audio" and o["serie"] and o["numero"] is not None:
             k = (cle_serie(o["serie"]), o["genre"] == "livre")
+            if o.get("date") and norm(o["titre"]) != norm(o["serie"]):  # le même tome, le même jour, dans deux librairies : une seule fiche, même si l'une dit « Gaston » et l'autre « Gaston Lagaffe »
+                k = pareils.setdefault((norm(o["titre"]), o["numero"], o["date"]), k)
             if k not in series:
                 series[k] = {**o, "est_serie": True, "titre": o["serie"], "isbn13": None, "total": None, "id": "serie:" + o["id"], "numero": None}
                 r.append(series[k])
