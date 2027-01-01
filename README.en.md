@@ -25,10 +25,10 @@
 
 * **Search** by title, series, author, ISBN, EAN or link. Metadata: Apple Books, AniList, Audible, BnF, MangaDex, Open Library.
 * **Download** by torrent (qBittorrent with Prowlarr, Jackett or Torznab), OPDS catalogue, RSS feed or website.
-* **Release selection** by language, format, quality, size, seeds and keywords. Optional upgrade to a better release.
+* **Release selection** by language, format, quality, size, seeds, keywords and the points given to each source. Optional upgrade to a better release.
 * **Manual search**: releases available on every source, contents of each pack, choice of the volumes to download.
 * **Monitoring** of series and authors, release calendar.
-* **Suggestions** based on what each user reads, rates and likes.
+* **Suggestions** based on what each user reads, rates and likes, audiobooks included.
 * **File checks** before import: wrong volume, damaged page, duplicate. Side-by-side comparison when in doubt.
 * **Import** into [Grimmory](https://github.com/grimmory-tools/grimmory), with metadata and cover.
 * **Reading** in the browser, on desktop and mobile, offline included. Position synced between devices.
@@ -269,7 +269,9 @@ Between containers, use the IP address of the host or the service name, not `loc
 | Feed | RSS feed URL |
 | Site | Site URL. If the search is not detected, URL of a results page with the searched word replaced by `{recherche}` |
 
-MangaDex, WEBTOON and eleven free libraries are preconfigured. Each source can be paused, preferred or kept as a fallback.
+MangaDex, WEBTOON and eleven free libraries are preconfigured. Each source can be paused.
+
+Each source has a number of points, 0 by default. Between two suitable releases, the one from the source with the most points is downloaded, even with fewer seeds. A negative number places the source last. Title, language, preferred format and minimum seeds take precedence.
 
 ### Download profile
 
