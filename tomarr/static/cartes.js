@@ -1,4 +1,4 @@
-import { LANGUES, S, h, api, num, image, icone, tirages, aller, majuscule, annoncer, partout, teinteDe, lire, mesure, lettre, unites, pourquoi } from "./outils.js";
+import { LANGUES, S, h, api, num, image, icone, tirages, aller, majuscule, annoncer, partout, teinteDe, lire, mesure, lettre, unites, pourquoi, niveler } from "./outils.js";
 import { demander } from "./demander.js";
 import { gestes } from "./envies.js";
 
@@ -89,7 +89,7 @@ export function deChezToi(x) {
 }
 
 /* ---------- un mur de couvertures : rien ne dépasse, rien ne défile de côté ---------- */
-export const mur = (cartes = [], carres) => h("div", { class: "mur" + (carres ? " carres" : "") }, cartes);
+export const mur = (cartes = [], carres) => niveler(h("div", { class: "mur" + (carres ? " carres" : "") }, cartes));
 export { attente } from "./etal.js";
 
 /* ---------- la tranche de chaque tome : pleine quand tu l'as, vide quand il manque ---------- */
