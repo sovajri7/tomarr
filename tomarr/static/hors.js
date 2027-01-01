@@ -1,4 +1,4 @@
-import { S, h, api, annoncer, majuscule, icone, image, cadre, couleur, aller, afficher, pluriel, taille, tirages, num, moi, lire as ouvrirLivre, mesure, fenetre, oublierEcrans, delai, admin } from "./outils.js";
+import { S, h, api, annoncer, majuscule, icone, image, cadre, couleur, aller, afficher, pluriel, taille, tirages, num, moi, lire as ouvrirLivre, mesure, fenetre, oublierEcrans, delai, admin, niveler } from "./outils.js";
 
 /* ---------- lire sans réseau : ce qui est gardé sur cet appareil ---------- */
 const INDEX = "tomarr-hors", AILLEURS = "tomarr-ici-", BOUT = 2 << 20, cache = id => "tomarr-livre-" + id;
@@ -236,7 +236,7 @@ function vueHors() {
     /* une rangée par série dont on a plusieurs tomes ; le reste ensemble, ce que l'on lit en premier */
     const par = new Map(), quand = l_ => Math.max(...l_.map(x => x.ici?.quand || x.quand || 0)); for (const x of prets) if (enSerie(x)) { if (!par.has(x.serie)) par.set(x.serie, []); par.get(x.serie).push(x); }
     const seuls = prets.filter(x => !enSerie(x) || par.get(x.serie).length < 2).sort((a, b) => quand([b]) - quand([a])); for (const [k, v] of [...par]) if (v.length < 2) par.delete(k);
-    const bloc = (titre, l_, outil, seul) => h("section", { class: "bloc" }, h("div", { class: "bloc-tete" }, titre && h("h2", {}, titre), outil), h("div", { class: "mur serre" + (l_.every(x => x.genre === "audio") ? " carres" : "") }, l_.map(x => carte(x, seul))));
+    const bloc = (titre, l_, outil, seul) => h("section", { class: "bloc" }, h("div", { class: "bloc-tete" }, titre && h("h2", {}, titre), outil), niveler(h("div", { class: "mur serre" + (l_.every(x => x.genre === "audio") ? " carres" : "") }, l_.map(x => carte(x, seul)))));
     zone.replaceChildren(...[routes.length && bloc("En chemin", routes, h("span", { class: "dit" }, S.hors ? "La suite quand la connexion reviendra" : "Garde Tomarr ouvert jusqu'à la fin"), true),
       seuls.length && bloc(par.size || routes.length ? "Livres" : "", seuls, null, true),
       ...[...par].sort((a, b) => quand(b[1]) - quand(a[1])).map(([c, l_]) => bloc(c, l_.sort((a, b) => (a.numero ?? 0) - (b.numero ?? 0)), deuxTemps("Retirer la série", `Retirer les ${l_.length} ?`, () => retirer(l_.map(x => x.id))))),
