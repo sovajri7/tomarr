@@ -78,7 +78,7 @@ def sans_habit(cle):
 
 _T = r"(?:tomes?|volumes?|vols?|livre|t|v|n°|n|#)"
 _SEP = r"\s*(?:-|–|à|a|au|to|~|>|et|&)\s*"
-RE_PLAGE = re.compile(rf"(?<![a-z0-9]){_T}\s*0*(\d{{1,3}}){_SEP}(?:{_T}\s*)?0*(\d{{1,3}})(?![\d])", re.I)
+RE_PLAGE = re.compile(rf"(?<![a-z0-9])(?:{_T}|livres)\s*0*(\d{{1,3}}){_SEP}(?:{_T}\s*)?0*(\d{{1,3}})(?![\d])", re.I)
 RE_PLAGE_COLLEE = re.compile(r"(?<![a-z0-9])t0*(\d{1,3})\s+t0*(\d{1,3})(?!\d)", re.I)  # « [T1.T41] »
 RE_PLAGE_NUE = re.compile(r"(?<![\d.])0*(\d{1,3})\s*(?:-|–|à|to)\s*0*(\d{1,3})(?![\d.])", re.I)
 RE_TOME = re.compile(rf"(?<![a-z0-9]){_T}\s*0*(\d{{1,3}}(?:\.5)?)(?![\d])", re.I)
@@ -86,6 +86,9 @@ _C = r"(?:chapitres?|chapters?|chaps?|chp|ch|episodes?|eps?)"
 RE_CHAP_PLAGE = re.compile(rf"(?<![a-z0-9]){_C}\s*0*(\d{{1,4}}){_SEP}(?:{_C}\s*)?0*(\d{{1,4}})(?!\d)", re.I)
 RE_CHAP = re.compile(rf"(?<![a-z0-9]){_C}\s*0*(\d{{1,4}}(?:\.\d)?)(?!\d)", re.I)
 RE_ANNEE = re.compile(r"(?<!\d)(19[5-9]\d|20[0-4]\d)(?!\d)")
+# « Kagurabachi v01-07,066-120 (2024-2026) (Digital) », « Alya 001-051 (2024) (Digital) » : sans « v », trois chiffres devant l'année comptent des chapitres
+_NU = r"(?:\d{3}|1[0-8]\d\d)(?:\.\d)?"
+RE_NUS = re.compile(rf"(?<=[\w)\]!?.’'\"…])([ ,+&]+)({_NU}(?:\s?-\s?{_NU})?)(?=\s*(?:\((?:19|20)\d\d(?:-(?:19|20)\d\d)?\)\s*\((?!-)|\(Digital\b(?!-Comp)))", re.I)
 RE_FR = re.compile(r"(?<![a-z])(french|truefrench|vff|vfi|vf|fran[cç]ais|fra|fre|fr)(?![a-z])", re.I)
 RE_MULTI = re.compile(r"(?<![a-z])multi(?![a-z])", re.I)
 # « Anglais » ne compte qu'entre crochets ou en étiquette : « Le Patient anglais » est un livre français
@@ -93,7 +96,7 @@ RE_MULTI = re.compile(r"(?<![a-z])multi(?![a-z])", re.I)
 RE_EN = re.compile(r"(?<![a-z])(?:english|eng)(?![a-z])|[\[(](?:[^\[\]()]*[ /,+|-])?en[\])]|[-–|/]\s*en\s*$|(?-i:(?<![A-Za-z])EN)(?=\s*$|\s*[\[\](){}|/+]|[\s._-]+(?:epub|pdf|cb[zr7]|azw3?|mobi|mp3|m4[ab]|ebook|digital|scan)|-[A-Za-z0-9]+$)|[\[(][^\[\]()]*(?<![a-z])anglais(?![a-z])[^\])]*[\])]|(?<![a-z])(?:version|vo)[ ._-]anglaise?(?![a-z])|[.]anglais(?![a-z])", re.I)
 RE_AILLEURS_PARLEES = {k: re.compile(rf"(?<![a-z])(?:{m})(?![a-z])|[\[(](?:{c})[\])]", re.I) for k, m, c in (
     ("es", "spanish|espa[nñ]ol|castellano", "es|esp|spa"), ("de", "german|deutsch", "de|ger|deu"), ("it", "italian|italiano|ita", "it"), ("pt", "pt-?br|brazilian|portugu[eê]s|portuguese", "pt|por"))}
-RE_AUTRE = re.compile(r"(?<![a-z])(polish|rus|russian)(?![a-z])", re.I)
+RE_AUTRE = re.compile(r"(?<![a-z])(?:polish|rus|russian|chinese|chinois|japanese|japonais|jpn|korean|cor[ée]en|vietnamese|thai|indonesian|arabic|turkish|ukrainian|czech|hungarian)(?![a-z])|(?<![a-z])raws?(?![a-z])(?=.*[\u3040-\u30ff\u4e00-\u9fff])|^\s*[\[(]raws?[\])]|第\s*\d+(?:\s*[-~〜]\s*\d+)?\s*[巻話]", re.I)  # « 第01-25巻 » : des tomes en japonais
 PARLEES = {"fr": "français", "en": "anglais", "es": "espagnol", "de": "allemand", "it": "italien", "pt": "portugais"}  # les langues que l'on peut choisir pour ses livres
 CODES = {m: k for k, l in {"fr": "français french fr fre fra", "en": "anglais english en eng", "es": "espagnol spanish español es spa esp", "de": "allemand german deutsch de ger deu", "it": "italien italian italiano it ita",
                            "pt": "portugais portuguese português pt por pt-br"}.items() for m in l.split()}  # comme les écrivent les fiches
@@ -161,8 +164,33 @@ def apostrophes(s):
     return RE_ENTITE.sub(lambda m: (m[1] or "") + "'", s or "")
 
 
+_ROMAINS = {r: k for k, r in enumerate("I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX XX".split(), 1)}
+RE_ROMAIN = re.compile(r"(?<![^\W_])((?i:tomes?|livres?|volumes?|vols?|parties?|books?|parts?)[\s._]+)([IVX]{1,5})(?:(\s*(?:à|a|au|et|-|–|&)\s*)([IVX]{1,5}))?(?![^\W_])")
+
+
+def arabes(s):
+    """« Tome IV » vaut « Tome 4 », « livres I à III » vaut « livres 1 à 3 »."""
+    def un(m):
+        a, b = _ROMAINS.get(m[2]), _ROMAINS.get(m[4])
+        return m[0] if not a or m[4] and not b else f"{m[1]}{a}{m[3] or ''}{b or ''}"
+    return RE_ROMAIN.sub(un, s or "")
+
+
+RE_TOME_ECRIT = re.compile(r"^(.{2,}?)(?:[\s,:;.(\[–-]+(?:livre|tome|volume|vol\.?|partie|t\.?)\s*0*(\d{1,2})(?!\w)|(?:\s*[,:]\s+|\s+[–-]\s+)(\d{1,2}|(?-i:[IVX]{1,5}))\s*$)[\s,:;.)\]–-]*(.*)$", re.I)
+
+
+@functools.lru_cache(4000)
+def tome_ecrit(titre):
+    """(nom, numéro, suite) d'un livre dont le titre porte le tome : « 1Q84 - Livre 2 Juillet-Septembre », « Le deuxième sexe, II ». None sinon."""
+    if not (m := RE_TOME_ECRIT.match(arabes(titre))):
+        return None
+    n = int(m[2] or 0) or _ROMAINS.get(m[3]) or int(m[3] if (m[3] or "").isdigit() else 0)
+    nom = m[1].strip(" ,:;.(-–")
+    return (nom, n, m[4].strip()) if n and any(x not in VIDES for x in mots(nom)) else None
+
+
 def nettoyer(s):
-    s = re.sub(r"(?<=\d)\.(?=5\b)", "§", RE_TO.sub("T0", apostrophes(s)))
+    s = re.sub(r"(?<=\d)\.(?=5\b)", "§", RE_TO.sub("T0", arabes(apostrophes(s))))
     s = re.sub(r"[_.+\[\](){}|,;!?\"«»]+", " ", s).replace("§", ".")
     return re.sub(r"\s+", " ", s).strip()
 
@@ -210,8 +238,14 @@ RE_COMBIEN = re.compile(r"(?<![\w.°])(?<!\bno )(?<!\bn )0*(\d{1,3})\s*(?:tomes|
 RE_COMBIEN_ET = re.compile(r"(?<!\w)(\d{1,3})\s*(tomes|volumes|vols|albums)\s*[+&]\s*(?=\d)", re.I)  # « 7 Tomes + 3 nouvelles » n'est pas le tome 3
 
 
+def _chapitres_dits(nom):
+    """Le même nom, où les chapitres qui ne se disent pas sont annoncés. En français, trois chiffres peuvent être un tome : « One Piece 105 »."""
+    return nom if RE_FR.search(nom) else RE_NUS.sub(r"\1ch \2", nom)
+
+
 def lire_version(titre):
     """Ce que dit le nom d'une version : tomes, chapitres, langue, formats, année."""
+    titre = _chapitres_dits(titre or "")
     s = nettoyer(RE_COMBIEN_ET.sub(r"\1 \2 plus ", RE_DEBIT.sub(lambda m: f" {m[1] or ''} ", titre or "")))
     r = {"tomes": None, "chapitres": None, "integrale": bool(re.search(r"int[eé]gral|complet|collection", s, re.I)),
          "langue": None, "formats": [], "annee": None}
@@ -236,7 +270,7 @@ def lire_version(titre):
         r["langue"] = "multi"
     elif k := next((k for k, m in RE_AILLEURS_PARLEES.items() if m.search(s) or m.search(titre or "")), None):
         r["langue"] = k
-    elif RE_AUTRE.search(s):
+    elif RE_AUTRE.search(s) or RE_AUTRE.search(titre or ""):
         r["langue"] = "autre"
     elif RE_EN.search(s) or RE_EN.search(titre or ""):
         r["langue"] = "en"
@@ -303,10 +337,19 @@ def numero_fichier(nom, serie="", genre="manga"):
     return int(n[0]) if n else None
 
 
+def est_ce_livre(o, nom, assez=0.99):
+    """Dans un lot, ce fichier est-il le livre seul que l'on cherche ? « 1Q84 Livre 2.epub » l'est pour « 1Q84 - Livre 2 Juillet-Septembre »."""
+    nom = re.sub(r"\.[a-z0-9]{2,4}$", "", nom.split("/")[-1], flags=re.I)
+    if not (e := tome_ecrit(o["titre"])):
+        return couverture(o["titre"], nom) >= assez
+    n = numero_fichier(nom, e[0], "livre") if couverture(e[0], nom) >= assez else None
+    return n == e[1] if n is not None else bool(parlants(e[2])) and couverture(e[2], nom) >= assez
+
+
 def est_chapitre(nom):
     if RE_TOME_CHAPITRES.match(nom):
         return False
-    s = nettoyer(nom)
+    s = nettoyer(_chapitres_dits(nom))
     return bool(RE_CHAP.search(s)) and not RE_TOME.search(s)
 
 
@@ -334,7 +377,7 @@ def _autre_oeuvre(ref, titre, connus, auteurs):
         if k < len(r):
             continue
         avant = next((m for m in reversed(t[:i]) if m not in VIDES), None)
-        apres = next((m for m in t[j:] if m not in VIDES), None)
+        apres = next((m for m in t[j:] if m not in VIDES and m not in r), None)  # « … Shadow Side Story » : un mot du titre répété ne cache pas la suite
         # Après un numéro de tome, ce qui suit est le titre du tome, pas celui d'une autre œuvre.
         if not (avant and etranger(avant)) and not (apres and etranger(apres)) and not _lettre(t[j:], auteurs):
             seul_ok = True
@@ -371,6 +414,11 @@ def _son(m):
     return re.sub(r"y$", "i", m)
 
 
+def courant(nom):
+    """« Ootomo », comme l'écrit le catalogue, se cherche « Otomo »."""
+    return _son(norm(nom))
+
+
 @functools.lru_cache(20000)
 def _nombre_a_part(m):
     return re.sub(r"(?:s|x)$", "", m) if len(m) > 3 else m
@@ -382,8 +430,8 @@ def ecart(a, b):
         return 0
     if min(len(a), len(b)) < 4 or re.search(r"\d", a + b):
         return None
-    if min(len(a), len(b)) > 4 and _son(a) == _son(b):
-        return 0
+    if _son(a) == _son(b):
+        return 0 if min(len(a), len(b)) > 4 else 1  # « Domu » et « Doumu » : si l'auteur le confirme
     if _nombre_a_part(a) == _nombre_a_part(b):
         return 1
     return 1 if min(len(a), len(b)) > 5 and a[0] == b[0] and abs(len(a) - len(b)) < 3 and difflib.SequenceMatcher(None, a, b).ratio() >= 0.86 else None
@@ -544,14 +592,17 @@ def noms_surs(voulu):
     ref = voulu.get("serie") or voulu.get("titre") or ""
     if not voulu.get("serie"):
         return [ref, titre_court(ref), *(voulu.get("alias") or [])]
-    a, r = [n for n in voulu.get("alias") or [] if n], set(mots(ref))
+    a, r = [*{norm(n): n for n in reversed(voulu.get("alias") or []) if n}.values()][::-1], set(mots(ref))
     a = [*dict.fromkeys(f"{m[1]} {m[2]}" for n in [ref, *a] if (m := RE_A_COTE.match(n))), *a]
     seuls = [set(mots(n)) for n in a if not set(mots(n)) >= r]
-    return [ref, *(n for k, n in enumerate(a) if not (e := set(mots(n))) > r or k < 2 or any(e - r <= x for x in seuls))]
+    bouts = set(mots(ref)[1:])  # « BEAST » pour « Bungo Stray Dogs BEAST » : ce mot seul peut être le nom de n'importe quoi
+    return [ref, *(n for k, n in enumerate(a) if (not (e := set(mots(n))) > r or k < 2 or any(e - r <= x for x in seuls)) and not (len(e) == 1 and e <= bouts))]
 
 
-def _auteur_vu(auteurs, titre):
-    t = norm(titre).split()
+def _auteur_vu(auteurs, titre, nom=""):
+    """`nom` : celui de l'œuvre. « ONE » ne se reconnaît pas dans « One-Punch Man »."""
+    siens = norm(nom).split()
+    t = [m for m in norm(titre).split() if m not in siens]
     return any(m and any(x == m or len(m) > 3 and len(x) > 3 and _son(x) == _son(m) for x in t) for m in ((mots(a)[-1:] or [""])[0] for a in auteurs or []))
 
 
@@ -564,9 +615,20 @@ RE_PERSONNE = re.compile(r"^(?:anonymes?|anonymous|collectifs?|divers|various(?:
 
 @functools.lru_cache(20000)
 def _plume(a):
-    """Un nom, à la façon dont tous les catalogues finissent par l'écrire : « Ryouji » et « Ryoji », « Chu-Gong » et « Chugong »."""
+    """Un nom, à la façon dont tous les catalogues finissent par l'écrire : « Ryouji » et « Ryoji », « Chu-Gong » et « Chugong », « Sou Yayoi » et « Yayoisō », « Teku Rin » et « Rinteku »."""
     a = norm(a)
-    return frozenset() if RE_PERSONNE.match(a) else frozenset(re.sub(r"(.)\1", r"\1", re.sub(r"ou|oh(?![aeiou])", "o", m)) for m in (*a.split(), a.replace(" ", "")) if len(m) > 2)
+    if RE_PERSONNE.match(a):
+        return frozenset()
+    l = [re.sub(r"(.)\1", r"\1", re.sub(r"ou|oh(?![aeiou])", "o", m)) for m in (*a.split(), a.replace(" ", "")) if len(m) > 2]
+    return frozenset([*l, *(["=" + "".join(sorted(l[-1]))] if l and len(l[-1]) > 6 else [])])  # les mêmes lettres, quel que soit leur ordre
+
+
+RE_SANS_NOM = re.compile(r"\W*(?:anonymes?|anonymous|collectifs?|(?:auteurs?|artistes?) (?:divers|inconnus?|anonymes?|multiples?)|divers|inconnus?|unknown(?: author)?|various(?: authors)?)\W*", re.I)
+
+
+def signataires(auteurs):
+    """Les vraies personnes. « Anonyme » et « Collectif » ne signent rien : aucun site n'écrit « Gilgamesh Anonyme »."""
+    return [a for a in auteurs or [] if a and not RE_SANS_NOM.fullmatch(a)]
 
 
 def plumes(l):
@@ -662,6 +724,8 @@ def _a_verifier(voulu, titre, v, auteur_vu, brut=""):
     f = set(v["formats"])
     if voulu.get("genre") != "audio" and f and f <= set(EXT_AUDIO):
         return None
+    if not auteur_vu and plumes(voulu.get("auteurs")):
+        return None  # « La psychologie de l'argent » de Morgan Housel n'est pas celle de Georg Simmel : rien à demander
     if not auteur_vu:  # le même titre, mot pour mot, sous un autre nom : « La psychologie de l'argent » de Simmel, ou de Housel ?
         ou = _ou_est([ref, *([titre_court(ref)] if len(parlants(titre_court(ref))) > 2 else [])], brut or titre) if f and voulu.get("genre") == "livre" else None
         if not ou or len(ou[0]) == 1 or len(ou[0]) > 3 or any(re.search(r"\d", m) for m in ou[0]) or ou[1] and norm(ou[1][0]) in SUITES or not _nets(ou[1]) and not ou[0]:
@@ -761,18 +825,57 @@ def _jusqu_au_numero(l):
     return r
 
 
+# Un film, une série ou un jeu du même nom : « Ego.2022.MULTI.VFF.1080p », « Kid.Paddle.S01E03 », « [FitGirl Repack] »
+RE_LU = re.compile(r"(?<![a-z])(?:audio ?-?books?|audio-?livres?|livres? audio|audible|lu par|read by|narrated by|unabridged)(?![a-z])", re.I)
+RE_ECRAN = re.compile(r"(?<![a-z0-9])(?:(?:480|576|720|1080|1440|2160|4320)[pi]|[xh]\.?26[456]|hevc|xvid|divx|b[dr]-?rip|dvd-?rip|hd-?rip|web-?rip|web-?dl|hdlight|4klight|hdtv|remux|truehd|ddp?[257]\.[01]|vostfr|subfrench|s\d{2}e\d{2,3}|fitgirl|skidrow|nsp|xci)(?![a-z0-9])", re.I)
+
+
+def autre_chose(titre, formats, genre, rayon=None):
+    """Ce nom est-il celui d'autre chose qu'un livre de ce genre ? `rayon` : là où le site le range, « ecran » ou « audio »."""
+    f = set(formats or ())
+    lisible = f & {*EXT_LIVRE, *EXT_BD}
+    return rayon == "ecran" or genre != "audio" and (rayon == "audio" or bool(RE_LU.search(nettoyer(titre))) and not lisible) or bool(RE_ECRAN.search(titre)) and not lisible
+
+
 TEXTE_SEUL = 9_000_000  # octets par tome : des planches pèsent davantage, un roman presque jamais
 ILLUSTRE = 22_000_000  # un EPUB japonais entre les deux est un roman illustré : un manga numérique en pèse le triple
 RE_PLANCHES = re.compile(r"\b(?:mangas?|manhwas?|manhuas?|scans?|webtoons?)\b", re.I)
 
 
+# Le nommage de Nyaa : « v01-09 [Yen Press] [Stick] » est un roman, « v01-02 (2025) (Digital) (1r0n) » un manga. Relevé sur 284 noms : quinze mégaoctets par tome et jamais plus de quarante ; les rares mangas nommés ainsi en pèsent quatre-vingts.
+RE_EDITEUR = re.compile(r"\[(?:Yen (?:Press|On)|Seven Seas|Airship|Cross Infinite World|CIW|Vertical|Kodansha|VIZ|One Peace|Square Enix|Tentai|Hanashi|Sol Press|Dark Horse|Kobo|Kindle|BookWalker)\b[^\]]*\]", re.I)
+ROMAN_NOMME = 45_000_000
+RE_ROMAN_DIT = re.compile(r"[\[(](?:novels?|J-?Novel(?: Club)?)[\])]|(?<![a-z])(?:light|web)[ ._-]?novels?(?![a-z])|[\[(]LN(?: [^\[\]()]*)?[\])]", re.I)
+
+
 def est_roman(v, taille, genre="", titre=""):
     """Un livre électronique trop léger pour contenir des planches. « Overlord » existe en manga et en roman, sous le même nom, le même auteur et les mêmes numéros."""
     f = set(v["formats"])
-    if not taille or not f or not f <= {"epub", "azw3", "azw", "mobi", "fb2"}:
-        return False
+    if (m := RE_ROMAN_DIT.search(titre)) and not re.search(r"\bmangas?\b", titre[m.end():m.end() + 25], re.I):
+        return True
+    nomme = bool(genre in ("manga", "webtoon") and RE_EDITEUR.search(titre)) and not re.search(r"\(digital", titre, re.I)
+    if not taille or f and not f <= {"epub", "azw3", "azw", "mobi", "fb2"} or not f and (not v["tomes"] and not (nomme and not v["chapitres"]) or v["langue"] in ("fr", "multi", None) and not nomme or genre not in ("manga", "webtoon")):
+        return False  # « Overlord v01-16 [Yen Press] » ne dit pas son format : en anglais, quinze mégaoctets par tome sont un roman
     p = v["tomes"] or v["chapitres"]
-    return taille / (max(1, round(p[1] - p[0]) + 1) if p else 1) < (ILLUSTRE if genre in ("manga", "webtoon") and not RE_PLANCHES.search(titre) else TEXTE_SEUL)
+    if nomme and not p and not f:
+        return taille < ROMAN_NOMME  # « Scarlet [Yen Press] [Stick] »
+    return taille / (max(1, round(p[1] - p[0]) + 1) if p else 1) < (TEXTE_SEUL if genre not in ("manga", "webtoon") or RE_PLANCHES.search(titre) else ROMAN_NOMME if nomme else ILLUSTRE)
+
+
+RE_GROUPE = re.compile(r"^\s*(?:\[[^\[\]]{1,40}\]\s*)+(?=\S)")  # « [Unpaid Ferryman] Dai Dark v01-07 » : l'équipe d'abord
+RE_IMAGES = re.compile(r"(?<![a-z0-9])(?:jpe?g|digital-\d{3,4}|scans?|mangas?|webtoons?|manhwas?)(?![a-z0-9])", re.I)
+
+
+def _sous_titre_ecrit(voulu, brut):
+    """« Sapiens : Une brève histoire de l'humanité » : après les deux points vient le sous-titre du même livre."""
+    g, _, d = brut.partition(":")
+    siens = {m for a in voulu.get("auteurs") or [] for m in mots(a, True)}
+    return bool(mots(d)) and [m for m in mots(g) if m not in siens] == mots(voulu.get("titre") or "") and not any(couverture(f, brut) == 1 for f in voulu.get("freres") or [])
+
+
+def _entre_parentheses(ref, brut):
+    """« Un caillou sur la tête (Trolls de Troy) (T24) » : le nom de la série, seul entre parenthèses."""
+    return any(mots(re.sub(r"\W(?:t|tome|vol|v|n|no|n°)?\s*\d+\s*$", "", m)) == mots(ref) for m in re.findall(r"[\[(]([^\[\]()]+)[\])]", brut))
 
 
 def _meme_livre(voulu, titre, v):
@@ -784,16 +887,55 @@ def _meme_livre(voulu, titre, v):
     return suite[0] in DEBUTS or bool(v["annee"]) and v["annee"] == voulu.get("annee")
 
 
-def noter(titre, sources, taille, voulu, langue=None, gouts=None):
+RE_KANJI = re.compile("[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3]")
+RE_LATIN = re.compile(r"[\[(]([A-Za-z][^\[\]()]*?\s(?:vols?|v|tomes?|ch)\b\.?\s*\d[^\[\]()]*)[\])]", re.I)
+
+
+@functools.lru_cache(4000)
+def _mots_de_langue(nom):
+    return tuple(m for m in re.findall(r"[^\W\d_]+", nom) if len(m) > 2 and lire_version(f"x {m} x")["langue"])
+
+
+def _langues_du_titre(voulu):
+    return {m.lower() for n in [voulu.get("titre"), voulu.get("serie"), voulu.get("serie_livre"), *(voulu.get("alias") or [])] if n for m in _mots_de_langue(n)}
+
+
+def _manque_la_fin(ref, titre):
+    """« Sword Art Online v01-27 » quand on cherche « Sword Art Online Progressive » : il manque justement le mot qui fait la différence."""
+    r, t = mots(ref), set(norm(titre).split())
+    return len(r) > 1 and r[-1] not in t and all(m in t for m in r[:-1])
+
+
+RE_TOUT_DE_LUI = re.compile(r"\b(?:collections?|packs?|lots?|integrales?|oeuvres?|ebooks?|livres|bibliographie|complete?s?|anthologie)\b")
+
+
+def _eponyme(ref, auteurs):
+    """Une œuvre qui porte le nom de son auteur, « Hayao Miyazaki » : ce nom est écrit sur tous ses autres livres."""
+    m = set(mots(ref))
+    return bool(m) and any(m <= set(mots(a)) for a in auteurs or [])
+
+
+def noter(titre, sources, taille, voulu, langue=None, gouts=None, rayon=None):
     """Note une version par rapport à l'œuvre voulue. `voulu` : genre, titre, serie, numero, auteurs.
 
-    `langue` : celle qu'annonce le site quand le titre n'en dit rien.
+    `langue` : celle qu'annonce le site quand le titre n'en dit rien. `rayon` : là où le site la range, quand ce n'est pas avec les livres.
     `gouts` : la règle de ce genre (regles.pour) : ses formats, ses mots, le poids voulu. `rang` sert à trier, `ecarte` dit pourquoi Tomarr n'y touchera pas."""
-    titre = numero_du_nom(RE_TO.sub("T0", titre), [voulu.get("serie") or "", *(voulu.get("alias") or [])])
+    ecrit = None if voulu.get("serie") else tome_ecrit(voulu.get("titre"))
+    if ecrit:  # « Les Misérables, tome II » se reconnaît à son nom, et son numéro se compare à part
+        voulu = {**voulu, "titre": " - ".join(filter(None, (ecrit[0], ecrit[2]))), **({"serie_livre": ecrit[0], "tome_livre": ecrit[1]} if voulu.get("tome_livre") is None else {})}
+    titre = numero_du_nom(RE_TO.sub("T0", arabes(titre)), [voulu.get("serie") or "", *(voulu.get("alias") or [])])
     v, entier = lire_version(titre), titre
+    if v["langue"] and (dits := _langues_du_titre(voulu)):  # « Alya Sometimes Hides Her Feelings in Russian » n'est pas en russe
+        v["langue"] = lire_version(re.sub("|".join(rf"(?<![^\W_]){re.escape(m)}(?![^\W_])" for m in dits), " ", titre, flags=re.I))["langue"]
     v["langue"] = v["langue"] or langue
-    auteur_vu = _auteur_vu(voulu.get("auteurs"), titre)
-    brut, titre = titre, aligner(re.sub(r"(?<=[\])\w])-[A-Za-z0-9]{2,15}$", "", titre.strip()), noms_surs(voulu), auteur_vu, bool(voulu.get("serie")))  # « -NOTAG » : le nom de l'équipe
+    auteur_vu = _auteur_vu(voulu.get("auteurs"), titre, voulu.get("serie") or voulu.get("titre") or "")
+    brut = titre
+    if RE_KANJI.search(titre) and (m := RE_LATIN.search(titre)):
+        titre = m[1]  # « 東京 BABYLON 第01-07巻 [Tokyo Babylon vol 01-07] » : le nom entier est entre crochets
+    nom = voulu.get("serie") or voulu.get("titre") or ""
+    if (m := RE_GROUPE.match(titre)) and couverture(nom, titre[m.end():]) >= couverture(nom, titre):
+        titre = titre[m.end():]
+    titre = aligner(re.sub(r"(?<=[\])\w])-[A-Za-z0-9]{2,15}$", "", titre.strip()), noms_surs(voulu), auteur_vu, bool(voulu.get("serie")))  # « -NOTAG » : le nom de l'équipe
     if voulu.get("serie") and not v["tomes"] and not v["chapitres"] and genre_de(voulu) != "webtoon" and re.search(r"\d", nettoyer(voulu["serie"])) is None and re.search(rf"\b{re.escape(cle_serie(voulu['serie']))}\s+0*[1-9]\d?\s+\D", norm(titre) + " ") and (n := _numero_colle(voulu["serie"], titre)):
         v["tomes"] = [n, n]  # « Nebular Recueil 05 - Panique dans la galaxie »
     if voulu.get("serie") and v["tomes"] and v["tomes"][0] != v["tomes"][1] and not RE_PLAGE.search(nettoyer(brut)) and not RE_PLAGE_COLLEE.search(nettoyer(brut)) and (n := _numero_colle(voulu["serie"], titre)) is not None:
@@ -802,11 +944,14 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
         v["chapitres"], v["tomes"] = v["tomes"], None  # « 000-216 », « Tome 46 à 70 » : aucun webtoon n'a tant de volumes, ce sont des chapitres
     genre = voulu.get("genre") or "livre"
     serie, num = voulu.get("serie") or "", voulu.get("numero")
-    if serie and not v["tomes"] and not v["chapitres"] and RE_LOT.search(nettoyer(entier)):
+    lot = RE_LOT.search(nettoyer(entier)) if (serie or ecrit and not RE_LOT.search(voulu["titre"])) and not v["tomes"] and not v["chapitres"] else None
+    if lot:
         v["integrale"] = True
     ref = serie or voulu.get("titre") or ""
     principal = titre_court(ref) if not serie else ref
     taux = max(couverture(ref, titre), couverture(principal, titre) * (0.98 if len(mots(principal)) > 1 else 0.8))
+    if serie and taux < 1 and _manque_la_fin(ref, titre) and not any(couverture(n, titre) == 1 for n in noms_surs(voulu)[1:] if len(mots(n)) > 1 or len(n) > 4):
+        taux = min(taux, 0.6)
     if serie and voulu.get("titre") and not taux >= 0.75:
         taux = max(taux, couverture(voulu["titre"], titre) * 0.95)
     note = 45 * taux
@@ -816,27 +961,42 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
     for a in [*(voulu.get("auteurs") or []), *(voulu.get("alias") or [] if genre == "webtoon" else [])]:
         connus |= set(mots(a, True))
     if voulu.get("serie_livre"):
-        connus |= set(mots(voulu["serie_livre"], True))
+        connus |= set(mots(voulu["serie_livre"], True)) | (set(norm(lot[0]).split()) if lot else set())
     if not serie:
         connus |= HABILLAGE  # « édition de poche », « illustrée » : pour un livre seul, c'est le même livre
     en_trop = [m for m in norm(titre).split() if m not in connus and not re.fullmatch(r"(?:[a-z]?|chp?|chap|tomes?|vol|eps?)\d+[a-z]?", m)]
     note -= min(4, len(en_trop)) * 4
     st = voulu.get("sous_titre") or ""
     st_vu = bool(parlants(st)) and couverture(st, titre) == 1
-    plage0 = v["tomes"]
+    plage0, a_lui = v["tomes"], voulu.get("tome_livre")
+    hors = autre_chose(brut, v["formats"], genre, rayon)
+    # son titre à lui, que la série n'a pas : « Un palais de colère et de brume » se reconnaît quel que soit le numéro qu'on lui donne
+    nomme = bool(auteur_vu and not serie and a_lui is not None and couverture(ref, titre) == 1 and set(parlants(ref)) - set(mots(voulu.get("serie_livre") or "")))
     if RE_FANZINE.match(brut) or genre in DESSINES and RE_REVUE.search(norm(titre)) and not RE_REVUE.search(norm(f"{ref} {voulu.get('titre') or ''}")):
         ok = False  # « (C83) [TEX-MEX] R of Black Lagoon » : un fanzine vendu au Comiket, pas la série
-    elif taux >= 0.75 and _autre_oeuvre(principal if not serie and couverture(ref, titre) < 1 else ref, titre, connus | set(mots(st, True)), voulu.get("auteurs") or []):
-        if serie or not auteur_vu or not _meme_livre(voulu, titre, v):
+    elif _eponyme(ref, voulu.get("auteurs")) and not st_vu and (any(not m.isdigit() for m in en_trop) or v["integrale"] or RE_TOUT_DE_LUI.search(norm(titre)) and not RE_TOUT_DE_LUI.search(norm(ref))):
+        ok, note = False, note - 30  # « Nausicaä T01 Hayao Miyazaki » n'est pas « Hayao Miyazaki » : un autre mot que son nom, et c'est un autre livre
+    elif genre not in ("manga", "webtoon") and re.search(r"\banime comics?\b", norm(brut)) and "anime comic" not in norm(f"{ref} {voulu.get('titre') or ''}"):
+        ok, note = False, note - 30  # les images du film en bande dessinée, quand on cherche l'album
+    elif taux >= 0.75 and not ("+" in brut and serie and any(couverture(ref, b) == 1 and not _autre_oeuvre(ref, b, connus, voulu.get("auteurs") or []) for b in brut.split("+"))) and _autre_oeuvre(principal if not serie and couverture(ref, titre) < 1 else ref, titre, connus | set(mots(st, True)), voulu.get("auteurs") or []):
+        if not auteur_vu or not (_entre_parentheses(ref, brut) if serie else _meme_livre(voulu, titre, v) or _sous_titre_ecrit(voulu, brut)):
             ok, note = False, note - 30
-    elif not serie and plage0 and plage0[0] == plage0[1] and plage0[0] > 1 and plage0[0] != voulu.get("tome_livre"):
+    elif not serie and plage0 and plage0[0] == plage0[1] and (plage0[0] > 1 or a_lui is not None) and plage0[0] != a_lui and not nomme:
         ok, note = False, note - 30  # « La femme de ménage T3 » quand on cherche le premier livre
+    elif ecrit and ecrit[1] > 1 and not plage0 and not v["integrale"] and not (parlants(ecrit[2]) and couverture(ecrit[2], titre) == 1):
+        ok, note = False, note - 30  # « 1Q84 - Haruki Murakami » quand on cherche le livre 2 : c'est presque toujours le premier
+    elif genre == "audio" and not serie and plage0 and plage0[0] != plage0[1]:
+        ok, note = False, note - 30  # toute une série lue, quand on n'en voulait qu'un livre
+    elif serie and taux == 1 and len(mots(ref)) > 1 and not _d_affilee(noms_surs(voulu), titre) and not _d_affilee(noms_surs(voulu), RE_TOME.sub(" ", titre)):
+        ok, note = False, note - 30  # « Call the Name of the Night », « The Demon Lord Took a Slave Elf » : les mêmes mots, pas le même titre
+    elif serie and plage0 and plage0 != [0, 0] and re.search(rf"\b{re.escape(norm(ref))} 0 ", norm(titre) + " "):
+        ok, note = False, note - 30  # « Shaman King - 0 (01-02) » : une autre série, qui s'appelle « 0 »
     elif serie and len(mots(serie)) == 1 and len(en_trop) > 2 and not auteur_vu and not plage0 and not st_vu:
         ok = False
     elif serie and genre in DESSINES and en_trop and not auteur_vu and v["formats"] and not set(v["formats"]) & {"cbz", "cbr", "cb7", "pdf", "zip", "rar"} and (not plage0 or (m := RE_SIGNE.search(brut)) and not set(mots(m[1], True)) & connus):
         ok, note = False, note - 30  # « Instinct (L'Intégrale) - Mary Matthews (epub) », « Dr. Stone (T1 à T5) - Alicia Nichols [epub] » : des romans du même nom
-    roman = genre in DESSINES and est_roman(v, taille, genre, titre)
-    if roman:
+    roman = genre in DESSINES and est_roman(v, taille, genre, brut)
+    if roman or hors:
         ok, note = False, note - 30
     if ok and not serie and not auteur_vu:
         if voulu.get("tome_livre") is not None:  # le titre d'un tome, cherché seul : « Pistolets et revolvers » peut être le livre de n'importe qui
@@ -883,8 +1043,8 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
     else:
         if f and f <= set(EXT_AUDIO):
             ok, note = False, note - 40
-        if genre == "livre" and f and f <= {"cbz", "cbr", "cb7"}:
-            ok, note = False, note - 25
+        if genre == "livre" and (f and f <= {"cbz", "cbr", "cb7"} or not f & set(EXT_LIVRE) and RE_IMAGES.search(entier) and not RE_IMAGES.search(nom)):
+            ok, note = False, note - 25  # des planches, quand on cherche un texte
     ordre, ecarte = ((gouts or {}).get("formats") or FORMATS)[groupe(genre)], None
     if f:
         r = rang_format(f, ordre)
@@ -908,7 +1068,7 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None):
     if g.get("lots") and serie:
         rang += (12 if tome == "pack" else -6) if g["lots"] == "entiers" else (-15 if tome == "pack" else 6)
     v["unite"] = "tome" if v["tomes"] else ("chapitre" if genre == "webtoon" else "extrait") if v["chapitres"] else None
-    doute = None if ok or roman or v["langue"] not in (None, "multi", "fr", "en", mienne) else {"sorte": "edition", "dit": EDITIONS[coupe]} if coupe else _a_verifier(voulu, titre, v, auteur_vu, brut)
+    doute = None if ok or roman or hors or f and bool(f & set(EXT_AUDIO)) != (genre == "audio") or v["langue"] not in (None, "multi", "fr", "en", mienne) else {"sorte": "edition", "dit": EDITIONS[coupe]} if coupe else _a_verifier(voulu, titre, v, auteur_vu, brut)
     return {**v, "doute": doute, "note": max(0, min(100, round(note))), "rang": round(rang, 1), "correspond": ok, "tome": tome, "ecarte": ecarte, "aimes": aimes, "evites": evites}
 
 
