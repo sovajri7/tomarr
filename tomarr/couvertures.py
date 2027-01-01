@@ -68,11 +68,42 @@ def _bande(i, cote, maxi):
     return 0
 
 
+def _filet(i, cote):
+    """(épaisseur, teinte) du reste de recadrage collé à ce bord : quelques points tout blancs ou tout noirs, puis l'image sur toute la longueur. Épaisseur -1 : c'est le fond ou le cadre de la couverture, plus large ou repris plus loin."""
+    l, h = i.size
+    maxi = max(2, round((l if cote in "gd" else h) * .012))
+
+    def ton(k):
+        s = ImageStat.Stat(_ligne(i, cote, k))
+        m, e = s.mean, max(s.stddev)
+        return "noir" if max(m) < 62 and e < 34 else "blanc" if min(m) > 228 and e < 24 else ""
+
+    def part(k):
+        r, v, b = ImageChops.difference(_ligne(i, cote, 0), _ligne(i, cote, k)).split()
+        return ImageStat.Stat(ImageChops.lighter(ImageChops.lighter(r, v), b).point(lambda x: 255 * (x > 40))).mean[0] / 255
+    if not (t := ton(0)):
+        return 0, ""
+    k = 1
+    while k <= maxi and ton(k) == t:
+        k += 1
+    return (k if k <= maxi and part(k + 1) > .66 and min(part(k + 4), part(k + 9), part(k + 16)) > .55 else -1), t
+
+
+def _sans_filets(i):
+    (l, h), f = i.size, [_filet(i, c) for c in "gdhb"]
+    fond = {t for e, t in f if e < 0}  # une couverture blanche ou noire garde ses bords de cette teinte, sauf un trait d'un point ou deux
+    g, d, a, b = (e + 1 if 0 < e < 3 or e > 0 and t not in fond else 0 for e, t in f)
+    return i.crop((g, a, l - d, h - b)) if g or d or a or b else i
+
+
 def sans_bandes(i):
+    """La couverture sans ce qui traîne sur ses bords : les bandes face à face, puis le filet d'un seul côté."""
+    return _sans_filets(_sans_paires(i)) if i.size[0] >= 200 and i.size[1] >= 250 else i
+
+
+def _sans_paires(i):
     """Deux fines bandes unies face à face, blanches ou noires : le reste d'une image recadrée de travers. Sur quatre côtés, c'est la marge du scan si elle est partout la même et si l'image commence juste derrière."""
     l, h = i.size
-    if l < 200 or h < 250:
-        return i
     g, d, a, b = (_bande(i, c, MARGE if c in "gd" else MARGE * l / h) for c in "gdhb")
     if g and d and a and b:
         if max(g, d, a, b) - min(g, d, a, b) > max(3, l * .007) or not all(_plein(i, c, k) for c, k in zip("gdhb", (g, d, a, b))):
