@@ -140,12 +140,12 @@ function etaler(p, ident, l1, raison, bout) {
   return l;
 }
 function choisis(x) {
-  const o = onglets("choisis", () => { avant = ""; relire(); }, GENRES.slice(1).filter(y => y[0] !== "audio" && lue(y[0]))), { e, p } = section(x, { outils: [o] }); let tour = 0, avant = "";
+  const o = onglets("choisis", () => { avant = ""; relire(); }, GENRES.slice(1).filter(y => lue(y[0]))), { e, p } = section(x, { outils: [o] }); let tour = 0, avant = "";
   e.querySelector(".fleches").before(autreChose(p, async vues => { await api("accueil/autre", "POST", { section: "choisis", vues, genre: o.g }); oublierRayon(/pourtoi|mix-toi/); await relire(); }));
   async function relire() {
     const n = ++tour, ident = "pourtoi" + (o.g && "-" + o.g); o.maj([]); let r; try { r = await lu("rayon/" + ident); } catch { if (n === tour && !avant) p.replaceChildren(h("p", { class: "vide" }, "Les conseils arrivent, repasse dans un instant.")); return; } if (n !== tour) return;
     const c = r.oeuvres.map(y => y.id).join(); if (c === avant && c) return; avant = c;
-    fixe(() => { const l = etaler(p, ident, r, true); p.replaceChildren(...(l.length ? l : [h("div", { class: "vide" }, h("p", {}, "Dis ce que tu as aimé, et les conseils viendront."), h("button", { type: "button", class: "bouton doux", onclick: direSesGouts }, icone("coeur"), "Choisir"))])); });
+    fixe(() => { p.classList.toggle("carres", o.g === "audio"); const l = etaler(p, ident, r, true); p.replaceChildren(...(l.length ? l : [h("div", { class: "vide" }, h("p", {}, "Dis ce que tu as aimé, et les conseils viendront."), h("button", { type: "button", class: "bouton doux", onclick: direSesGouts }, icone("coeur"), "Choisir"))])); });
   }
   e.hidden = false; o.maj([]); p.replaceChildren(...attente(10)); enApprochant(e, relire); e.relire = () => e.la && relire(); return e;
 }
