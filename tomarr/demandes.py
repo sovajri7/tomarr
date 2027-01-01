@@ -639,7 +639,7 @@ async def _en_audio(d, c):
     refusee, (l, _) = _refusees(d), await _versions(o)
     bons = [v for v in l if not refusee(v) and set(v["formats"]) & set(EXT_AUDIO) and texte_auteur(o["auteurs"], v["titre"]) and acceptable(v, {**regles.pour("audio"), "langue": regles.langue_de(d["oeuvre"])}, ())]
     if bons:
-        return {**_dite(max(bons, key=lambda v: v.get("rang", v["note"]))), "audio": True}
+        return {**_dite(max(bons, key=devant)), "audio": True}
     # le même titre avec un sous-titre en plus ou en moins : « La Communication NonViolente : apaiser petits et grands conflits ». Un titre seulement voisin, dans un autre format, c'est deux fois trop loin.
     entier = lambda t: min(1, max(couverture(o["titre"], t), couverture(t, o["titre"]))) == 1
     bons = [v for v in l if v.get("doute") and v["doute"]["dit"] != "autre auteur" and entier(_autre(o, v)["livre"]["titre"]) and not refusee(v) and set(v["formats"]) & set(EXT_AUDIO) and acceptable({**v, "correspond": True, "note": max(v["note"], 60)}, {**regles.pour("audio"), "langue": regles.langue_de(d["oeuvre"])}, ())]
@@ -656,11 +656,16 @@ def fragile(v):
     return v["sources"] is not None and v["sources"] < SAIN
 
 
+def devant(v):
+    """Ce qui passe devant : la source qui a le plus de points, puis la meilleure version."""
+    return v.get("points", 0), v.get("rang", v["note"])
+
+
 def classer(l, reste, connu, ouvert, unique=None, lots=""):
-    """La version qui apporte le plus de tomes d'un coup. Un gros lot à deux seeds passe après les tomes séparés qui en ont vingt, et complète ce qu'ils n'ont pas."""
+    """La source qui a le plus de points, puis la version qui apporte le plus de tomes d'un coup. Un gros lot à deux seeds passe après les tomes séparés qui en ont vingt, et complète ce qu'ils n'ont pas."""
     def valeur(v):
         n, s = len(couvre(v, reste, connu, ouvert, unique)), v["sources"] if v["sources"] is not None else 3
-        return ouvert or lots == "entiers" or not fragile(v), n * (1 if s >= SAIN else 0.85 if s >= 2 else 0.6) * (0.9 if par_chapitres(v) and not ouvert else 1) + v.get("rang", v["note"]) / 150
+        return v.get("points", 0), ouvert or lots == "entiers" or not fragile(v), n * (1 if s >= SAIN else 0.85 if s >= 2 else 0.6) * (0.9 if par_chapitres(v) and not ouvert else 1) + v.get("rang", v["note"]) / 150
     return sorted((v for v in l if couvre(v, reste, connu, ouvert, unique)), key=valeur, reverse=True)
 
 
@@ -700,8 +705,9 @@ async def essayer(o, numero=None):
             secours = bool(non) and bool(seconde) and pourquoi_pas(v, {**c, "langue": seconde, "repli": True}, (), n) is None
             s = v["sources"] if v["sources"] is not None else 3
             apres = 1000 if o["est_serie"] and numero is None and c["lots"] != "entiers" and fragile(v) else 0  # comme pour de vrai : ce qui est bien partagé d'abord
-            poids = (0 if not o["est_serie"] or numero is not None else (0.5 if c["lots"] == "seuls" and n > 1 else n) * (1 if s >= 5 else 0.85 if s >= 2 else 0.6)) + v["rang"] / 150
-            l.append({k: v.get(k) for k in ("titre", "taille", "sources", "indexeur", "logo", "langue", "format", "formats", "direct", "aimes", "evites")} | {"tomes": n, "non": non, "secours": secours, "poids": round(poids - apres, 3)})
+            poids = (0 if not o["est_serie"] or numero is not None else n * (1 if s >= 5 else 0.85 if s >= 2 else 0.6)) + v["rang"] / 150
+            avant = o["est_serie"] and numero is None and c["lots"] == "seuls" and len(_etendue(v)) == 1  # « tome par tome » : les lots attendent, même ceux de la meilleure source
+            l.append({k: v.get(k) for k in ("titre", "taille", "sources", "indexeur", "logo", "langue", "format", "formats", "direct", "aimes", "evites", "points")} | {"tomes": n, "non": non, "secours": secours, "poids": round(poids - apres + 1e5 * v["points"] + 1e9 * avant, 3)})
         yield {"type": "indexeur", "nom": e["nom"], "erreur": e.get("erreur"), "versions": l}
 
 
@@ -967,7 +973,7 @@ async def _traiter(i, posees=None):
         cible = set(cible)
         while (cible or ouvert) and len(pris) < 400 and len(propose) + prises[0] < MAX_PRISES:
             choix = next((v for v in classer([v for v in l if acceptable(v, c, vus, len(couvre(v, cible, connu, ouvert, unique)))], cible, connu, ouvert, unique, c["lots"])), None) if o["est_serie"] and o["genre"] != "audio" \
-                else next(iter(sorted((v for v in l if acceptable(v, c, vus) and note(v, c) >= 60), key=lambda v: -v.get("rang", v["note"]))), None)
+                else max((v for v in l if acceptable(v, c, vus) and note(v, c) >= 60), key=devant, default=None)
             if not choix:
                 return cible
             vus.add(signature(choix))
@@ -994,7 +1000,7 @@ async def _traiter(i, posees=None):
 
     async def regarder(l, cible, c, agir):
         """Des versions au nom de la série qui ne disent pas ce qu'elles contiennent : la liste de leurs fichiers le dit, et on n'y prend que les tomes voulus."""
-        for v in sorted((v for v in l if v["correspond"] and v["tome"] == "inconnu" and not v["tomes"] and not v["chapitres"] and not v.get("direct") and acceptable(v, c, vus)), key=lambda v: -v.get("rang", v["note"]))[:3]:
+        for v in sorted((v for v in l if v["correspond"] and v["tome"] == "inconnu" and not v["tomes"] and not v["chapitres"] and not v.get("direct") and acceptable(v, c, vus)), key=devant, reverse=True)[:3]:
             if not cible or prises[0] >= MAX_PRISES:
                 break
             vus.add(signature(v))
@@ -1175,7 +1181,7 @@ async def ameliorer(i):
     cl = {**c, "langue": regles.langue_de(o)}
 
     async def essayer(l, unique=None):
-        for v in sorted((v for v in l if not refusee(v)), key=lambda v: -v.get("rang", v["note"])):
+        for v in sorted((v for v in l if not refusee(v)), key=devant, reverse=True):
             if not reste or len(pris) + len(propose) >= MAX_PRISES:
                 return
             eus = couvre(v, reste, 0, False, unique) if o["est_serie"] else {None}
