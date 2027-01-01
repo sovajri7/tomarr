@@ -26,6 +26,8 @@ export function piste(classe = "") {
   return { p, e };
 }
 export const attente = (n = 14) => Array.from({ length: n }, () => h("span", { class: "fantome", "aria-hidden": "true" }));
+/* une page qui arrive : des couvertures en attente, à la place où elles seront */
+export const enAttendant = (n = 18) => niveler(h("div", { class: "mur", role: "status", "aria-label": "Lecture…" }, attente(n)));
 /* la suite arrive avant qu'on touche le bord. `suivantes(n)` rend les cartes du paquet n, ou rien quand il n'y en a plus ; `bout` reste toujours en dernier */
 export function sansFin(p, suivantes, bout) {
   let n = 0, occupe = false, fini = false, rates = 0; p.suite?.(); const vides_ = attente(5), oter = () => vides_.forEach(x => x.remove());
