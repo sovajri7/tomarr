@@ -596,9 +596,9 @@ def _parmi(champ, l):
     return l[0] if len(l) == 1 else f"({' or '.join(l)})"
 
 
-async def bnf(titre, auteur=None, maxi=450, duree=7 * JOUR):
+async def bnf(titre, auteur=None, maxi=450, duree=7 * JOUR, champ="title"):
     """`titre`, `auteur` : un nom, ou plusieurs dont un seul suffit. Elle met plusieurs secondes à répondre, quelle que soit la question : mieux vaut tout demander d'un coup."""
-    cql = _parmi("title", [" ".join(mots(t)) for t in ([titre] if isinstance(titre, str) else titre)]) + ' and bib.doctype any "a"'
+    cql = _parmi(champ, [" ".join(mots(t)) for t in ([titre] if isinstance(titre, str) else titre)]) + ' and bib.doctype any "a"'
     if auteur:
         cql += " and " + _parmi("author", [norm(a) for a in ([auteur] if isinstance(auteur, str) else auteur)])
     cle = "bnf 4 " + cql
@@ -1293,7 +1293,7 @@ async def chercher(q, genre="tout"):
     for t in en:  # une recherche abandonnée en route finit quand même, et sert à la suivante
         _fonds.add(t)
         t.add_done_callback(_fini)
-    rep, pannes, attente = {}, [], set(en)
+    rep, pannes, attente, secours = {}, [], set(en), False
     while attente:
         finis, attente = await asyncio.wait(attente, return_when=asyncio.FIRST_COMPLETED)
         if attente:  # deux réponses presque simultanées ne font qu'un affichage
@@ -1309,10 +1309,17 @@ async def chercher(q, genre="tout"):
                     _fonds.add(s)
                     s.add_done_callback(_fini)
             else:
-                rep[en[t]] = t.result()
+                rep[en[t]] = rep.get(en[t], []) + t.result()
         if attente and {en[t] for t in finis} == {"fonds"} and not rep.get("fonds"):
             continue  # rien de plus à montrer
         r = _assembler(qs, num, genre, rep, not attente)
+        if not attente and not secours and (c := _dernier_recours(r, qs, genre, en.values())):
+            secours, s = True, asyncio.create_task(c[1])
+            en[s] = c[0]
+            attente.add(s)
+            _fonds.add(s)
+            s.add_done_callback(_fini)
+            r = _assembler(qs, num, genre, rep, False)
         if attente and genre == "tout" and "apple" not in rep and "apple" not in pannes and not set(r) - {"audio"}:
             continue  # les livres audio seuls ne disent rien de ce qu'on cherche : on attend le catalogue des livres
         yield {"rayons": r, "numero": num, "pannes": pannes, "reste": len(attente)}
@@ -1325,6 +1332,20 @@ def _releves(nom, q, genre, deja):
     if nom == "apple":
         return [("livres", releve.livres(q))] + ([("bnf", bnf(q, None, 50))] if "bnf" not in deja and regles.maison() == "fr" else [])
     return []
+
+
+def _dernier_recours(rayons, q, genre, deja):
+    """Aucun livre ne porte tous les mots demandés : le catalogue le plus complet, trop lent pour être interrogé à chaque fois, connaît aussi les petits éditeurs et les livres épuisés."""
+    if genre not in ("tout", "livre", "bd", "comic") or len(q) < 4 or any(couverture(q, " ".join([o["titre"], o["serie"] or "", *o["auteurs"], *o["alias"]])) >= 1 for g, l in rayons.items() if g != "audio" for o in l):
+        return None
+    if regles.maison() == "fr":
+        return "bnf", asyncio.wait_for(_bnf_large(q), 12)
+    return ("livres", asyncio.wait_for(releve.livres(q), 12)) if "livres" not in deja else None
+
+
+async def _bnf_large(q):
+    """Par le titre, sinon par tous les mots de la notice : « obsolescence homme anders » mêle le titre et l'auteur."""
+    return await bnf(q, None, 50) or (await bnf(q, None, 50, champ="anywhere") if len(mots(q)) > 1 else [])
 
 
 async def _en_ligne(q):
