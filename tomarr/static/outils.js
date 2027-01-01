@@ -198,6 +198,7 @@ export function apprendre(o) {
   if (o && typeof o === "object") { if (o.aspect > 0 && o.image) savoir(o.image, o.aspect); for (const k in o) if (o[k] && typeof o[k] === "object") apprendre(o[k]); } return o;
 }
 /* Une couverture garde sa forme, partout, et entière. Dans une rangée, toutes ont la même hauteur et le même écart : c'est la largeur de chacune qui suit sa forme, comme sur une étagère.
+   Un livre audio, lui, reste un carré de la largeur d'un livre ordinaire, posé sur la même ligne : il n'est jamais agrandi à la hauteur des autres.
    Une rangée qui défile (`seule`) n'a qu'une hauteur, celle de la feuille de style. Un mur pose ses livres ligne par ligne, autant qu'il en faut pour tomber juste au bord : l'écart s'ajuste d'abord, la hauteur ensuite, et de très peu.
    Tant qu'une image n'est pas là, sa forme est supposée. Quand elle arrive, sa ligne se resserre d'un rien avec les mêmes livres : aucun ne change de ligne sous les yeux */
 const SUPPOSEES = { audio: 1, bd: 1.34, webtoon: 1.33, manga: 1.48, comic: 1.53 }, groupes = new Set(), borne = (a, x, b) => Math.max(a, Math.min(b, x)), milieu = l => l.sort((a, b) => a - b)[l.length >> 1]; let prevu = 0;
@@ -216,35 +217,44 @@ function ligne(p, i, H, g, L, n, tenu) {
   return i + r.k === p.length && (r.k < 2 || r.l > H * 1.04) ? { ...r, l: Math.min(H, r.l), e: g, pleine: false } : r;  // la dernière n'est pas pleine : elle garde la hauteur et l'écart des autres
 }
 export function niveler(e, seule) {
-  const prevues = new WeakMap(), mises = new WeakMap(), connue = c => +c.style.getPropertyValue("--r"); let forme = 0, tete = null, rangs = new Map();
+  const prevues = new WeakMap(), mises = new WeakMap(), connue = c => +c.style.getPropertyValue("--r") || c.querySelector(".dos>*")?.forme || 0; let forme = 0, tete = null, melange = false, carree = false, rangs = new Map();
   /* la forme de chaque carte : la vraie, sinon celle que les autres ont ici, sinon l'usage */
   const formesDe = l => {
     const ici = e.closest("[data-g]")?.dataset.g || "", audio = e.matches(".carres"), m = {}, g = l.map(c => audio || c.matches(".carre") ? "audio" : c.dataset.g || ici);
     l.forEach((c, i) => { const r = connue(c); if (r) { (m[g[i]] ||= []).push(r); (m.tous ||= []).push(r); } }); for (const k in m) m[k] = m[k].length > 2 ? milieu(m[k]) : 0;
-    return l.map((c, i) => { const f = borne(.7, connue(c) || prevues.get(c) || m[g[i]] || !c.dataset.g && m.tous || SUPPOSEES[g[i]] || 1.5, 1.9); prevues.set(c, f); return f; });
+    const f = l.map((c, i) => { const f = borne(.7, connue(c) || prevues.get(c) || m[g[i]] || !c.dataset.g && m.tous || SUPPOSEES[g[i]] || 1.5, 1.9); prevues.set(c, f); return f; });
+    /* `type` : la forme d'un livre ordinaire dans cette rangée. 0 s'il n'y a que de l'audio, qui prend alors toute sa place */
+    const sons = g.map(x => x === "audio"), livres = f.filter((_, i) => !sons[i]); return { f, sons, type: livres.length && livres.length < f.length ? borne(1.3, milieu(livres.slice(0, 40)), 1.6) : 0 };
   };
+  const caseDe = (f, son, type) => son ? Math.max(f, type) : f;  // la place d'un livre audio est celle d'un livre
   const lire_ = () => {
     const mettre = (c, t, f) => mises.get(c) === t ? null : () => { mises.set(c, t); f(c.style); };
     /* de petites couvertures : tous les titres de la rangée se resserrent, ou aucun. En « Petites », ou sur un téléphone étroit : le titre prend la largeur et le bouton passe sur la couverture */
     const serrer = l => { e.classList.toggle("menue", l < 128); e.classList.toggle("infime", document.documentElement.dataset.taille === "petite" || l < (innerWidth > 820 ? 96 : 108)); };
     if (seule) {
-      const l = [...e.children].filter(c => c.matches(".livre")), faire = formesDe(l).map((f, i) => mettre(l[i], f.toFixed(3), s => s.setProperty("--f", f.toFixed(3)))), haut = l[0]?.querySelector(".dos")?.offsetHeight;
+      const l = [...e.children].filter(c => c.matches(".livre")), rienQueAudio = l.length > 0 && l.every(c => c.matches(".carre"));
+      if (rienQueAudio ? !e.matches(".carres") : carree) { carree = rienQueAudio; e.classList.toggle("carres", carree); }  // rien que de l'audio : une étagère de carrés, même si personne ne l'a dit
+      const { f, sons, type } = formesDe(l), q = f.map((x, i) => caseDe(x, sons[i], type).toFixed(3)), faire = q.map((x, i) => mettre(l[i], x, s => s.setProperty("--f", x))), haut = l[0]?.querySelector(".dos")?.offsetHeight;
       return () => { if (haut) serrer(haut / (e.matches(".carres") ? 1 : 1.5)); faire.forEach(f => f?.()); };
     }
     if (!e.isConnected || !e.offsetWidth) return;
     const l = [...e.children].filter(c => c.offsetWidth), cartes = l.filter(c => c.matches(".livre,.tome,.gout,.fantome")); if (!cartes.length) return;
-    const f = formesDe(cartes), p = new Map(cartes.map((c, i) => [c, f[i]])); if (tete !== cartes[0]) { tete = cartes[0]; forme = borne(1, milieu(f.slice(0, 40)), 1.6); }
+    const { f, sons, type } = formesDe(cartes), vraie = new Map(cartes.map((c, i) => [c, f[i]])), audio = new Set(cartes.filter((_, i) => type && sons[i])); if (tete !== cartes[0] || !!type !== melange) { tete = cartes[0]; melange = !!type; forme = type || borne(1, milieu(f.slice(0, 40)), 1.6); }
+    const p = new Map(cartes.map((c, i) => [c, caseDe(f[i], audio.has(c), forme)]));
     const st = getComputedStyle(e), v = (k, d = 0) => parseFloat(st.getPropertyValue(k)) || d, g = v("--ecart", 20), L = v("width") - v("padding-left") - v("padding-right") - .1, n = parLigne(L, v("--base", 136), g, v("--gr", 1)), cle = `${n} ${Math.round(L)}`;
     const lc = (L - (n - 1) * g) / n, H = Math.round(lc * forme), faire = [], suite = new Map(), pc = x => (x / L * 99.99).toFixed(4) + "%", lots = [[]]; for (const c of l) p.has(c) ? lots.at(-1).push(c) : lots.push([]);  // un titre au milieu du mur coupe la ligne
     const tenue = (lot, i) => { const t = rangs.get(lot[i]); return t?.cle === cle && (t.pleine || i + t.c.length === lot.length) && t.c.every((c, j) => c === lot[i + j]) && lot[i].getBoundingClientRect().top < innerHeight ? t.c.length : 0; };
     for (const lot of lots) for (let i = 0, q = lot.map(c => p.get(c)); i < lot.length;) {
       const { k, l: haut, e: ecart, pleine } = ligne(q, i, H, g, L, n, tenue(lot, i)); suite.set(lot[i], { c: lot.slice(i, i + k), cle, pleine });
-      for (let j = 0; j < k; j++) { const r = q[i + j], w = pc(haut / r), m = j ? pc(ecart) : "0", hh = haut.toFixed(2) + "px"; faire.push(mettre(lot[i + j], w + m + hh, s => { s.width = w; s.marginLeft = m; s.setProperty("--l", hh); s.setProperty("--f", r.toFixed(3)); })); } i += k;
+      const rang = lot.slice(i, i + k), h = rang.every(c => audio.has(c)) ? haut * Math.max(...rang.map((c, j) => vraie.get(c) / q[i + j])) : haut, hh = h.toFixed(2) + "px";  // une ligne d'audio seulement n'est pas plus haute que ses carrés
+      rang.forEach((c, j) => { const r = q[i + j], w = pc(haut / r), m = j ? pc(ecart) : "0", x = (r * h / haut).toFixed(3); faire.push(mettre(c, w + m + hh + x, s => { s.width = w; s.marginLeft = m; s.setProperty("--l", hh); s.setProperty("--f", x); })); }); i += k;
     }
     rangs = suite; return () => { serrer(lc); e.style.setProperty("--wc", lc.toFixed(2) + "px"); faire.forEach(f => f?.()); };
   };
   e.ranger = () => lire_()?.(); e.asseoir = (c, r) => { if (Math.abs((prevues.get(c) || 0) - borne(.7, r, 1.9)) > .004) egaliser(lire_); };
-  new MutationObserver(() => egaliser(lire_)).observe(e, { childList: true }); new ResizeObserver(() => egaliser(lire_)).observe(e); egaliser(lire_); return e;
+  /* des cartes toutes neuves dans un mur : elles se rangent avant que l'écran se dessine, on ne les voit jamais en vrac. Le reste attend le prochain dessin, tous les murs ensemble */
+  const bouge = () => !seule && [...e.children].some(c => !c.style.width && c.offsetWidth && c.matches(".livre,.tome,.gout,.fantome")) ? e.ranger() : egaliser(lire_);
+  new MutationObserver(bouge).observe(e, { childList: true }); new ResizeObserver(bouge).observe(e); egaliser(lire_); return e;
 }
 /* tout de suite, avant de remettre la page où elle était */
 export const ranger = (ou = document) => ou.querySelectorAll(".mur,.tomes").forEach(e => e.ranger?.());
@@ -273,17 +283,17 @@ export function image(src, texte, tot, t = "petite", qui = "") {
   };
   const la = l.find(u => vues.has(u));
   if (la) {  // déjà montrée depuis l'ouverture de Tomarr : le navigateur l'a sous la main
-    const i = h("img", { alt: "", decoding: "async", src: la }); queueMicrotask(() => asseoir(i, vues.get(la)));
+    const i = h("img", { alt: "", decoding: "async", src: la }); i.forme = vues.get(la); queueMicrotask(() => asseoir(i, i.forme));  // `forme` : connue tout de suite, avant même que la carte soit montée. Au retour sur une page, la hauteur des rangées est ainsi la même qu'au départ
     i.addEventListener("error", () => { vues.delete(la); i.replaceWith(attente); chercher(); }, { once: true }); return i;
   }
-  const connue = [src].flat().map(u => formes.get(u)).find(Boolean); if (connue && attente.matches(".sans-image")) queueMicrotask(() => asseoir(attente, connue));
+  const connue = [src].flat().map(u => formes.get(u)).find(Boolean); if (connue && attente.matches(".sans-image")) { attente.forme = connue; queueMicrotask(() => asseoir(attente, connue)); }
   tot ? chercher() : enVue(attente, () => chercher()); return attente;
 }
 const vues = new Map();
 /* la grande se fait attendre ? la petite, déjà à l'écran un instant plus tôt, tient sa place */
 function dejaVue(src, t) {
   const u = t !== "petite" && [src].flat().filter(Boolean).map(u => vignette(u, "petite")).find(u => vues.has(u)); if (!u) return null;
-  const i = h("img", { alt: "", decoding: "async", src: u }); queueMicrotask(() => asseoir(i, vues.get(u))); return i;
+  const i = h("img", { alt: "", decoding: "async", src: u }); i.forme = vues.get(u); queueMicrotask(() => asseoir(i, i.forme)); return i;
 }
 /* une image toute neuve prend la place de ce qui l'attendait, même si la page n'est pas encore montée */
 function poser(attente, i, reste = 40) {
