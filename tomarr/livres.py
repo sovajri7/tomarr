@@ -1,6 +1,8 @@
 """Les routes de la bibliothèque : la feuilleter, lire, écouter, noter, ranger sur une étagère, corriger une fiche."""
 import asyncio
+import calendar
 import collections
+import contextlib
 import gzip
 import hashlib
 import json
@@ -12,7 +14,7 @@ import anyio
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 
-from . import avoir, base, bibliotheque, calendrier, classement, communaute, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, ronde, souhaits, sources
+from . import avoir, base, bibliotheque, calendrier, classement, communaute, comptes, demandes, envies, grimmory, homonymie, lecture, lectures, parcourir, rayons, relais, ronde, souhaits, sources
 from .comptes import connecte
 from .reponses import repondre
 from .texte import GENRES, cle_serie, code_langue, dos
@@ -52,8 +54,8 @@ def bibliotheque_entiere(req: Request):
     if not (x := memo.get(laisses)):
         c = parcourir.collection()
         livres = [[f["id"], f["titre"], f["serie"] if f["numero"] is not None else "", f["numero"], ", ".join(f["auteurs"][:2]), parcourir.categorie(f), f.get("couv") or 0, f["format"], int(bool(bibliotheque.lire(f))), envies.CODES[f["sorte"]],
-                   classement.ranger(f.get("genres")), *f["avis"], int(parcourir.range_le(f)), int(f["paru"][:4] or 0) if (f.get("paru") or "")[:4].isdigit() else 0, f["langue"], f.get("pages") or 0, f.get("isbn") or ""] for f in bibliotheque.index().get("fiches") or []]
-        b = json.dumps({"rayons": classement.plan(), "livres": livres, "series": c["series"], "pret": c["pret"]}, ensure_ascii=False, separators=(",", ":")).encode()
+                   classement.ranger(f.get("genres")), *f["avis"], int(parcourir.range_le(f)), int(f["paru"][:4] or 0) if (f.get("paru") or "")[:4].isdigit() else 0, f["langue"], f.get("pages") or 0, f.get("isbn") or "", relais.aspect(parcourir.image(f)) or 0] for f in bibliotheque.index().get("fiches") or []]
+        b = json.dumps({"rayons": classement.plan(), "livres": livres, "series": relais.avec_aspects(c["series"]), "pret": c["pret"]}, ensure_ascii=False, separators=(",", ":")).encode()
         x = memo[laisses] = (f'W/"{hashlib.sha1(b).hexdigest()[:20]}"', b, gzip.compress(b, 6))
     h = {"ETag": x[0], "Cache-Control": "private, no-cache", "Vary": "Accept-Encoding"}
     if req.headers.get("if-none-match") == x[0]:
@@ -94,7 +96,7 @@ def fiche(i: int):
     g = lecture.genre(f)
     e = lectures.etats(u)
     etat = e["livres"].get(str(i)) or ["", 0, None, 0, 0]
-    o = _origine(f) if u["niveau"] >= comptes.MODERER else None
+    o = _voulue(f) if u["niveau"] >= comptes.MODERER else None
     return {"id": i, "titre": f["titre"], "serie": f["nom_serie"] if f["numero"] is not None else "", "cle": f["serie"], "numero": f["numero"], "auteurs": f["auteurs"], "genre": parcourir.categorie(f), "dessin": envies.CODES[f["sorte"]], "avis": f["avis"][0],
             "image": parcourir.image(f), "resume": dos(m.get("description")), "editeur": m.get("publisher") or "", "date": m.get("publishedDate") or "", "pages": m.get("pageCount"), "isbn": m.get("isbn13") or "",
             "langue": m.get("language") or f["langue"], "genres": m.get("categories") or [], "voix": m.get("narrator") or "", "format": (f.get("chemin") or "").rsplit(".", 1)[-1].lower()[:5], "poids": f.get("ko"), "lit": g, "statut": etat[0], "part": etat[1], "note": etat[2],
@@ -109,6 +111,15 @@ def _origine(f):
         if tome is not None and o["est_serie"] and f["serie"] in {cle_serie(n) for n in avoir.noms_de(o)} and not homonymie.autres(o, {"auteurs": f.get("auteurs"), "lieu": f.get("lieu")}, [f["serie"]]) or tome is None and cle_serie(o["titre"]) in (cle_serie(f["titre"]), f["nom"]):
             return {**dict(l), "oeuvre": o}
     return None
+
+
+def _voulue(f):
+    """La même chose, et à défaut la demande qui attendait ce livre : les arrivées d'avant la version 38 s'oubliaient quand on vidait leur liste."""
+    if t := _origine(f):
+        return t
+    d = ronde.suivie(f) if f["serie"] else next((d for d in demandes.partagees() if not d["oeuvre"]["est_serie"] and avoir.famille(d["oeuvre"]["genre"]) == f["sorte"] and (bibliotheque.exemplaires(d["oeuvre"], attendre=False).get(None) or {}).get("id") == f["id"]), None)
+    venu = bool(d and f.get("ajout") and calendar.timegm(time.strptime(f["ajout"][:19], "%Y-%m-%dT%H:%M:%S")) >= d["cree"] - 60)  # celui que tu avais avant de demander la suite n'est pas arrivé par là
+    return {"id": None, "nom": None, "hash": "", "demande": d["id"], "signature": "", "oeuvre": d["oeuvre"]} if venu else None
 
 
 # ---------- lire ----------
@@ -349,12 +360,19 @@ def supprimer(i: int):
     return {"ok": True}
 
 
+def _ecarter(f):
+    """Ce livre est un faux : son contenu est retenu avant qu'il s'en aille."""
+    with contextlib.suppress(lecture.Erreur):
+        ronde.ecarter(lecture.chemin(f), f["serie"] if f["numero"] is not None else "", f["numero"], f["titre"])
+
+
 @routes.post("/api/livre/{i}/mauvais")
 def mauvais(i: int):
     """Ce n'est pas le bon livre : il s'en va, cette version ne reviendra plus, et Tomarr en cherche une autre. Réservé à l'admin."""
     f = _ouvrir(lecture.fiche, i)
-    if not (t := _origine(f)):
+    if not (t := _voulue(f)):
         raise HTTPException(409, "Ce livre n'est pas arrivé par Tomarr : supprime-le, puis demande-le.")
+    _ecarter(f)
     supprimer(i)
     base.executer("DELETE FROM depots WHERE nom=?", t["nom"])  # il n'est plus acquis
     return {"cherche": demandes.reprendre(t["oeuvre"], f["numero"], t["demande"], t["signature"], comptes.en_mon_nom())}
@@ -372,7 +390,7 @@ def garder(i: int):
 def remplacer(i: int):
     """Un faux s'en va et le vrai est cherché. Un livre abîmé, lui, reste lisible jusqu'à l'arrivée d'un exemplaire sain. Réservé à l'admin."""
     f = _ouvrir(lecture.fiche, i)
-    t, suivie = _origine(f) or {}, ronde.suivie(f)
+    t, suivie = _voulue(f) or {}, ronde.suivie(f)
     o, abime = t.get("oeuvre") or suivie and suivie["oeuvre"] or envies.de_la_bibliotheque(i), ronde.etat(i) in ("pages", "ferme")
     n, demande = f["numero"] if f["serie"] else None, t.get("demande") or suivie and suivie["id"]
     if abime:
@@ -380,6 +398,7 @@ def remplacer(i: int):
         demandes.assainir(o, n, demande, t.get("signature") or "", comptes.en_mon_nom())
         ronde.garder(i)
         return {"cherche": True, "reste": True}
+    _ecarter(f)
     supprimer(i)
     if t:
         base.executer("DELETE FROM depots WHERE nom=?", t["nom"])
@@ -389,7 +408,7 @@ def remplacer(i: int):
 @routes.post("/api/serie/mauvaise")
 def mauvaise_serie(suite: BackgroundTasks, livres: list[int] = Body(embed=True)):
     """Toute une série rangée à la place d'une autre : ce que Tomarr a apporté s'en va, ses versions ne reviendront plus, et la vraie est cherchée. Réservé à l'admin."""
-    l = [(i, f, t) for i in dict.fromkeys(livres[:3000]) if (f := next((x for x in bibliotheque.index().get("fiches") or [] if x["id"] == i), None)) and f["numero"] is not None and (t := _origine(f))]
+    l = [(i, f, t) for i in dict.fromkeys(livres[:3000]) if (f := next((x for x in bibliotheque.index().get("fiches") or [] if x["id"] == i), None)) and f["numero"] is not None and (t := _voulue(f))]
     if not l:
         raise HTTPException(409, "Cette série n'est pas arrivée par Tomarr : supprime-la, puis demande-la.")
 
@@ -399,6 +418,7 @@ def mauvaise_serie(suite: BackgroundTasks, livres: list[int] = Body(embed=True))
         try:
             with grimmory.Client() as c:
                 for i, f, t in l:
+                    _ecarter(f)
                     c.supprimer(i)
                     bibliotheque.retirer(i)
                     base.executer("DELETE FROM lectures WHERE livre=?", i)
