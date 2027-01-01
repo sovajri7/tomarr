@@ -1,4 +1,4 @@
-import { S, NOMS, h, api, annoncer, majuscule, icone, image, vignette, charger, asseoir, fenetre, cadre, couleur, teindre, teinteDe, retour, aller, lire, num, mesure, pluriel, dateFr, taille, modere, admin, moi, chezGrimmory } from "./outils.js";
+import { S, NOMS, h, api, annoncer, majuscule, icone, image, vignette, charger, asseoir, fenetre, cadre, couleur, teindre, teinteDe, retour, aller, lire, num, mesure, pluriel, dateFr, taille, modere, admin, moi, chezGrimmory, niveler } from "./outils.js";
 import { lireBiblio, lireLectures, biblio, etatDe, poserEtat, etageres, mesEtageres, poserEtageres, oublierBiblio, aDemander, allerSerie, chezMoi, oeuvreDe } from "./biblio.js";
 import { formulaire, champ } from "./compte.js";
 import { avanceDe } from "./cartes.js";
@@ -128,7 +128,7 @@ async function vueLivre(e) {
     const carte = ([n, y]) => { const e = y && etatDe(y.id), ici = y?.id === id, nom = `${majuscule(mot)} ${num(n)}`;
       return h("button", { type: "button", class: "tome" + (y ? " eu" : !reste.includes(n) ? " voulu" : ""), "aria-pressed": String(ici), "aria-label": nom + (ici ? ", celui-ci" : !y ? (reste.includes(n) ? ", à demander" : ", demandé") : e.statut === "lu" ? ", lu" : ""), title: y ? nom : reste.includes(n) ? `Demander le ${mot} ${num(n)}` : `${nom}, demandé`, onclick: () => ici ? scrollTo({ top: 0, behavior: "smooth" }) : y ? aller({ vue: "livre", id: y.id }, true) : demander(s.oeuvre, { numero: n, apres: relire }) },
         h("span", { class: "dos" }, y ? image(y.image, num(n)) : h("span", { class: "trou" }, icone(reste.includes(n) ? "plus" : "coche")), y && (e.statut === "lu" ? h("i", { class: "lu" }, icone("coche")) : e.part > 0 && avanceDe(e.part))), h("b", {}, num(n))); };
-    bas.replaceChildren(h("div", { class: "bloc-tete" }, h("h2", {}, pluriel(s.livres.length, mot)), dire && h("span", { class: "dit" }, dire), h("button", { type: "button", class: "lien", onclick: () => allerSerie(s) }, "Voir la série")), h("div", { class: "tomes" + (manque.length ? " partiel" : "") + (s.genre === "audio" ? " carres" : "") }, l.slice(debut, fin).map(carte)), ...(court ? [montrerTout(`Montrer les ${pluriel(l.length, mot)}`, () => { tousVus = true; peindreTomes(); })] : []));
+    bas.replaceChildren(h("div", { class: "bloc-tete" }, h("h2", {}, pluriel(s.livres.length, mot)), dire && h("span", { class: "dit" }, dire), h("button", { type: "button", class: "lien", onclick: () => allerSerie(s) }, "Voir la série")), niveler(h("div", { class: "tomes" + (manque.length ? " partiel" : "") + (s.genre === "audio" ? " carres" : "") }, l.slice(debut, fin).map(carte))), ...(court ? [montrerTout(`Montrer les ${pluriel(l.length, mot)}`, () => { tousVus = true; peindreTomes(); })] : []));
   }
 }
 function corriger(d, fini) {
