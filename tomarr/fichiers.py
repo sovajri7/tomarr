@@ -19,7 +19,7 @@ import httpx
 from lxml import etree
 
 from . import allege, base, bornes, controle, reseau
-from .texte import (au_titre, DESSINES, RE_TOME, RE_TOME_CHAPITRES, nettoyer, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, couverture, en_trop, est_chapitre, norm, numero_fichier, titre_du_fichier, titres_propres, tome_nomme)
+from .texte import (au_titre, DESSINES, RE_TOME, RE_TOME_CHAPITRES, nettoyer, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, couverture, en_trop, est_ce_livre, est_chapitre, norm, numero_fichier, titre_du_fichier, titres_propres, tome_ecrit, tome_nomme)
 
 journal = logging.getLogger("tomarr")
 ARCHIVES = ("zip", "rar", "7z", "cbz", "cbr", "cb7")
@@ -688,6 +688,7 @@ def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depos
     `deja` : ce qu'un essai précédent a déposé, à ne pas refaire. `depose` est prévenu à chaque fichier déposé.
     `juge` reçoit ce qui cloche dans un fichier : s'il répond vrai, le fichier n'est pas rangé.
     `exigeant` : 0 pour une version que tu as choisie, 1 pour une que Tomarr a choisie, 2 quand son nom ne prouve rien. Là, il faut qu'un de ses volumes se fasse reconnaître, sinon ils attendent ta réponse."""
+    from . import ronde
     deja = {d["source"]: d for d in deja}
     chemins = [Path(p) for p in chemins]
     with tempfile.TemporaryDirectory(dir=dossier_temp()) as t:
@@ -710,18 +711,24 @@ def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depos
                 n, chap = numero, chap and o["genre"] == "webtoon"
             if not o.get("est_serie") and seul:
                 n = o.get("numero")
-            if not seul and n is None or not seul and not o.get("serie") and couverture(o["titre"], src[0].stem) < 0.8:
+            if not o.get("est_serie") and not seul and (ecrit := tome_ecrit(o["titre"])) and est_ce_livre(o, src[0].stem):
+                n = ecrit[1]  # « 1Q84 Livre 2.epub », dans un lot des trois
+            elif not seul and n is None or not seul and not o.get("serie") and not est_ce_livre(o, src[0].stem, 0.8):
                 # Lot de livres différents : on ne colle pas les infos de l'un sur l'autre.
                 m = {"titre_fiche": re.sub(r"\s+", " ", re.sub(r"[_.]+", " ", src[0].stem)).strip(), "nom": nom_sur(src[0].stem), "auteurs": [], "langue": "fr", "neutre": True}
             else:
                 m = infos_pour(o, tomes, n, chap, src[0].name)
-            tort, doute = juge and not m.get("neutre") and controle.refus(src, e, o, tomes, m, chap), ""
+            tort, doute, dit = juge and not m.get("neutre") and controle.refus(src, e, o, tomes, m, chap), "", None
             if juge and not tort and not m.get("neutre") and o["genre"] in DESSINES:
                 dit, pourquoi = controle.preuve(src, e, o, tomes, m, chap)
                 tort = pourquoi if dit == "non" else None
                 doute = "" if not exigeant else pourquoi if dit == "doute" else "" if sur or dit == "oui" else "rien dans ce fichier ne prouve que c'est la bonne série"
             if juge and not tort and not doute and not chap and not m.get("neutre"):
                 doute = controle.autre_tome(src[0], e, o, tomes, m)
+            if juge and not tort and not m.get("neutre") and ronde.refuse(src, e, o, m):
+                tort = "c'est le fichier que tu as déjà refusé"
+            if juge and not tort and dit != "oui" and not m.get("neutre") and (x := ronde.jumeau(src, e, o, m, chap)):
+                tort, doute = (x[0], doute) if x[1] else (None, doute or x[0])
             if tort:
                 if juge(tort):
                     soucis.append(f"{src[0].name} n'a pas été rangé : {tort}")
