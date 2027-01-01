@@ -12,7 +12,7 @@ import httpx
 from defusedxml import ElementTree
 
 from . import adultes, base, comics, connus, homonymie, regles, releve, reseau
-from .texte import DESSINES, RE_AILLEURS, RE_ANNEE, RE_CHAP, RE_FACTICE, cle_serie, couverture, dos as propre, memes_plumes, mots, nombre, norm, ordonner, sans_cris, sans_reclame
+from .texte import DESSINES, RE_AILLEURS, RE_ANNEE, RE_CHAP, RE_FACTICE, cle_serie, couverture, dos as propre, memes_plumes, mots, nombre, norm, ordonner, parlants, sans_cris, sans_reclame
 
 JOUR = 86400
 _client = None
@@ -155,8 +155,22 @@ def isbn10(i):
 
 
 def image_isbn(i):
+    """La couverture de cette édition. Un numéro en 979 n'a pas de forme courte : Amazon ne le connaît pas sous cette adresse, le catalogue des librairies si."""
     dix = isbn10(i)
-    return f"https://m.media-amazon.com/images/P/{dix}.08._SCLZZZZZZZ_.jpg" if dix else None
+    return f"https://m.media-amazon.com/images/P/{dix}.08._SCLZZZZZZZ_.jpg" if dix else _epagine(i) if i and re.fullmatch(r"979\d{10}", i) else None
+
+
+def _epagine(i):
+    return f"https://images.epagine.fr/{i[-3:]}/{i}_1_75.jpg"
+
+
+def autres_images(u):
+    """Où la même édition a aussi sa couverture, quand cette adresse n'a rien : le numéro du livre est écrit dedans."""
+    if m := re.search(r"\.media-amazon\.com/images/P/(\d{9}[\dX])\.", u):
+        return [_epagine(i)] if (i := isbn13(m[1])) else []
+    if m := re.search(r"\.epagine\.fr/\d{3}/(978\d{10})_", u):
+        return [f"https://m.media-amazon.com/images/P/{isbn10(m[1])}.08._SCLZZZZZZZ_.jpg"]
+    return []
 
 
 def images_isbn(i):
@@ -203,7 +217,7 @@ def image_sure(u):
 
 def nom_appris(o):
     """La même œuvre, sous le nom qu'elle porte en France quand Tomarr l'a appris en ouvrant sa fiche."""
-    if o["source"] == "AniList" and (nom := base.cache_lire("nom " + o["id"])) and nom != o["serie"]:
+    if o["source"] == "AniList" and (nom := base.cache_lire("nom fr " + o["id"])) and nom != o["serie"]:
         return {**o, "alias": [o["serie"], *o["alias"]], "serie": nom, "titre": nom}
     return o
 
@@ -466,13 +480,18 @@ def _latin(n):
     return re.search(r"[A-Za-z]", n) and all(c <= "\u024f" for c in n if c.isalpha())
 
 
+def _signent(m):
+    """Ceux qui signent une œuvre du catalogue, le scénario d'abord."""
+    return [e for e in sorted(m["staff"]["edges"], key=lambda e: "story" not in (e["role"] or "").lower())
+            if re.search(r"story|art|creator|original", e["role"] or "", re.I) and not re.search(r"assist|touch.?up|letter|trans?lat|edi|background|superv", e["role"], re.I)]  # « Touch-up Art » : la personne qui remet les bulles en français
+
+
 def _anilist(m):
     pays = m.get("countryOfOrigin")
     noms = [n for n in (m["title"].get("english"), m["title"].get("romaji")) if n]
     francais = next((s for s in m.get("synonyms") or [] if RE_NOM_FR.search(s) and not RE_NOM_AUTRE.search(s) and not RE_LETTRE_AUTRE.search(s) and s.isprintable() and len(s) < 70), None)
     noms = list(dict.fromkeys(([francais] if francais else []) + noms))
-    staff = [e for e in sorted(m["staff"]["edges"], key=lambda e: "story" not in (e["role"] or "").lower())
-             if re.search(r"story|art|creator|original", e["role"] or "", re.I) and not re.search(r"assist|touch.?up|letter|trans?lat|edi|background|superv", e["role"], re.I)]  # « Touch-up Art » : la personne qui remet les bulles en français
+    staff = _signent(m)
     auteurs = [e["node"]["name"]["full"] for e in staff]
     return oeuvre(id=f"anilist:{m['id']}", source="AniList", genre="manga" if pays == "JP" else "webtoon", serie=noms[0],
                   titre=noms[0], auteurs=list(dict.fromkeys(auteurs))[:3], annee=(m.get("startDate") or {}).get("year"),
@@ -585,6 +604,8 @@ async def bnf(titre, auteur=None, maxi=450, duree=7 * JOUR):
     cle = "bnf 4 " + cql
     if (v := base.cache_lire(cle)) is not None:
         return v
+    if not duree:
+        return base.cache_lire(cle, True) or []  # ce qu'elle disait la dernière fois, sans la déranger
     return await _ensemble(cle, lambda: _bnf(cql, cle, maxi, duree))
 
 
@@ -608,11 +629,101 @@ async def _bnf(cql, cle, maxi, duree):
     return l
 
 
-def _choisir_tomes(fiches, noms, dessin=None, auteurs=None):
+RE_EDITION_NOMMEE = re.compile(r"(?:\b(?!(?:nouv\w*|grande?|petite?|premi\S+|deuxi\S+|seconde?|la|une?|cette|notre|\d\w*)\b)\w[\w'’.-]*\s+)[ée]d(?:\.|itions?\b)|\b[ée]d(?:\.|itions?)\]?\s+(?:star|perfect|deluxe|de luxe|pilier|prestige|ultimate|double)\b", re.I)
+RE_SPECIALE = re.compile(r"luxe|collector|coffret|sp[ée]ciale|limit[ée]e|colossale|grimoire|double|perfect|deluxe|colou?r|int[ée]grale|(?:black|dark|hokage) [ée]d|[ée]d\S* (?:black|dark|hokage)|anime|\bfilm|roman|quiz|recueil|tomes? \d+\W+\d", re.I)
+RE_TIRAGE = re.compile(r"(?:\b\w[\w'’.-]*\s+)?(?:\b[ée]d(?:itions?\b|\.)|\bcoll\b|\btrad\b).*", re.I)  # « 2e éd. », « coll. Shônen », « trad. du japonais » : rien du nom
+
+
+def _autre_nom(f):
+    """« Shaman king 0 », rangé comme le premier tome de « Shaman king » : le titre est celui d'une autre série."""
+    m = re.fullmatch(rf"{re.escape(norm(f['serie'] or ''))} (\d{{1,2}})", norm(f["titre"] or ""))
+    return bool(m) and int(m[1]) != f["numero"]
+
+
+def _rapport(f, miens, habituelle=None):
+    """L'épaisseur de ce tome au catalogue, pour celle du volume que l'on a. `habituelle` : celle qui sert quand on n'a pas ce numéro. None : l'une des deux manque."""
+    a = (miens or {}).get("pages", {}).get(f["numero"]) or habituelle
+    return f["pages"] / a if a and (f["pages"] or 0) > 20 else None
+
+
+def _a_part(f):
+    """Un tirage qui dit son nom : édition de luxe, coffret, anime comics, roman tiré du film."""
+    return bool(RE_EDITION_NOMMEE.search(f["mention"] or "") or RE_SPECIALE.search(f["mention"] or ""))
+
+
+def _meme_epaisseur(r):
+    return bool(r) and .8 < r < 1.25
+
+
+def _ecart_median(tomes, miens):
+    """L'épaisseur des tomes choisis rapportée à celle des volumes que l'on a. None : rien à comparer."""
+    e = sorted(r for f in tomes.values() if (r := _rapport(f, miens)))
+    return e[len(e) // 2] if e else None
+
+
+def _loin(r, miens):
+    """Cette épaisseur-là n'est pas la nôtre. Deux fois trop épais ne prouve rien tant qu'on n'a pas vérifié que nos images montrent une page chacune."""
+    return r is not None and (r <= .7 or r >= 1.4 and miens["sur"])
+
+
+def _autre_edition(tomes, miens):
+    """Ces tomes-là n'ont pas l'épaisseur des nôtres."""
+    return _loin(_ecart_median(tomes, miens), miens)
+
+
+def _venues_d_ailleurs(l, miens):
+    """Les notices d'une autre édition, reconnue à l'épaisseur de ses volumes : sous le même nom que « The Adventure of Dai » en quinze tomes épais, « Dragon Quest » en compte trente-sept minces."""
+    r = set()
+    for cle in (lambda f: cle_serie(f["serie"]), lambda f: norm(f["editeur"])):
+        par = collections.defaultdict(list)
+        for f in l:
+            if x := _rapport(f, miens):
+                par[cle(f)].append(x)
+        loin = {k for k, e in par.items() if len(e) > 2 and _loin(sorted(e)[len(e) // 2], miens)}
+        r |= {id(f) for f in l if cle(f) in loin}
+    return r
+
+
+def _la_mienne(l, tomes, miens):
+    """Les notices de l'édition que l'on possède, reconnue à l'épaisseur de ses volumes : « Shaman King » compte 32 tomes de 190 pages, ou 17 de 380. None : celle qu'on avait choisie est la bonne, ou rien ne permet de le dire."""
+    pages, rapport, bon, milieu = miens["pages"], lambda f: _rapport(f, miens), _meme_epaisseur, _ecart_median(tomes, miens)
+    if milieu is None:
+        return None
+    justes = {f["numero"] for f in l if bon(rapport(f))}
+    assez = len(justes) >= max(2, .6 * sum(rapport(f) is not None for f in tomes.values()))
+    if not _autre_edition(tomes, miens):  # la bonne édition : seuls des numéros pris dans une autre, plus épaisse ou plus mince, sont à revoir
+        ailleurs, habituelle, courante = _venues_d_ailleurs(l, miens) if assez else (), sorted(pages.values())[len(pages) // 2], max((f["numero"] for f in l if not _a_part(f)), default=0)
+        # « Naruto, édition Hokage » en volumes doubles n'est pas notre tome 20, même quand la BnF a perdu le vrai ; le tout dernier, lui, n'existe parfois qu'en tirage limité
+        luxe = lambda f: f["numero"] < courante and _a_part(f) and (r := _rapport(f, miens, habituelle)) is not None and not bon(r)
+        reste = [f for f in l if id(f) not in ailleurs and not luxe(f) and (f["numero"] not in justes or (r := rapport(f)) is None or .6 < r < 1.6)]
+        fin = max((f["numero"] for f in reste), default=0)
+        return [{**f, "coupee": max(tomes) > fin} for f in reste] if len(reste) < len(l) else None
+    if not assez:
+        return None  # aucune édition de cette épaisseur
+    nom = lambda f: (norm(f["editeur"]), norm(f["mention"]))
+    sienne, autre = collections.Counter(nom(f) for f in l if bon(rapport(f))).most_common(1)[0][0], collections.Counter(nom(f) for f in tomes.values()).most_common(1)[0][0]
+    habituelle, attendus = sorted(pages.values())[len(pages) // 2], round(max(tomes) * milieu, 1)  # 32 tomes de 190 pages tiennent en seize de 380
+
+    def garde(f):
+        if r := rapport(f):
+            return bon(r)
+        return .7 < f["pages"] / habituelle < 1.6 if (f["pages"] or 0) > 20 else nom(f) == sienne != autre
+    return [{**f, "mienne": attendus} for f in l if garde(f)]
+
+
+def _choisir_tomes(fiches, noms, dessin=None, auteurs=None, miens=None):
+    """{numéro: notice}, une par tome. `miens` : l'épaisseur des volumes que l'on a déjà, pour suivre la même édition."""
     cles, siens = {cle_serie(n) for n in noms if n}, [m for a in auteurs or [] if (m := {x for x in mots(a, True) if len(x) > 2})]
     l = [f for f in fiches if f["numero"] and f["serie"] and cle_serie(f["serie"]) in cles and f["langue"] in (None, "fre")
          and "multimédia" not in f["support"].lower()
          and not (dessin and f.get("bd") is False and f["titre"]) and not (dessin is False and f.get("bd"))]  # un roman dérivé a toujours son titre ; sans titre, c'est un manga mal classé
+    if dessin and len(surs := sorted(f["pages"] for f in l if f.get("bd") and (f["pages"] or 0) > 60)) > 2:  # « Les carnets de l'apothicaire » : le roman porte le nom et les numéros du manga, en deux fois plus épais
+        l = [f for f in l if f.get("bd") or not f["pages"] or f["pages"] < 1.7 * surs[len(surs) // 2] or _meme_epaisseur(_rapport(f, miens))]
+    t = _par_edition(l, noms, dessin, siens)
+    return _par_edition(_la_mienne(l, t, miens) or l, noms, dessin, siens, miens) if miens and miens["pages"] else t
+
+
+def _par_edition(l, noms, dessin, siens, miens=None):
     edit = collections.Counter(norm(f["editeur"]) for f in l if f["isbn13"])
     # la même série existe souvent en volumes doubles, en coffrets ou en couleur, avec d'autres titres sous les mêmes numéros :
     # l'édition courante est celle dont l'épaisseur est habituelle et dont le titre revient d'un tirage à l'autre
@@ -621,7 +732,16 @@ def _choisir_tomes(fiches, noms, dessin=None, auteurs=None):
     titres = collections.Counter((f["numero"], norm(f["editeur"]), norm(f["titre"])) for f in l if f["titre"])
     # « Junior high school » ou « before the fall », rangés sous le nom et les numéros de la série mère : ce sont d'autres séries
     connus = {m for n in noms if n for m in norm(n).split()}
-    derive = lambda f: any(len(m) > 2 and m not in connus for m in norm(re.sub(r"(?:\b(?:nouv\w*\.?|grande?|petite?|premi[èe]re|deuxi[èe]me|seconde|\d\w*+)\s+)?(?:\b[ée]d(?:itions?\b|\.)|\bcoll\b|\btrad\b).*", "", f["mention"] or "", flags=re.I)).split())
+    en_plus = lambda f: frozenset(m for m in norm(RE_TIRAGE.sub("", f["mention"] or "")).split() if len(m) > 2 and m not in connus)
+    # mais les vingt-trois « Demon slayer » sont tous sous-titrés « Kimetsu no yaiba », et seuls six albums tirés du film ne le sont pas : la série, c'est la longue
+    lignes = collections.defaultdict(set)
+    for f in l:
+        if cle_serie(f["serie"]) == cle_serie(noms[0]) and not _a_part(f) and not _autre_nom(f):  # sous le nom demandé : « Dragon Quest, la quête de Dai » n'est qu'un cousin de « The Adventure of Dai »
+            lignes[en_plus(f)].add(f["numero"])
+    sous, nums = max(lignes.items(), key=lambda x: len(x[1]), default=(frozenset(), ()))
+    if (nus := lignes.get(frozenset())) and len(nums) > 2 * len(nus):  # sans aucun volume à ce seul nom, rien ne dit laquelle de deux lignes est la grande : les auteurs décident
+        connus |= sous
+    derive = lambda f: _autre_nom(f) or bool(en_plus(f))
     # l'édition courante réserve ses ISBN d'avance : ceux de deux tomes voisins se suivent, pas celui d'un coffret
     rang = lambda f: int(f["isbn13"][:12]) if re.fullmatch(r"\d{13}", f["isbn13"] or "") else None
     pris = collections.defaultdict(list)
@@ -632,29 +752,54 @@ def _choisir_tomes(fiches, noms, dessin=None, auteurs=None):
     signe = lambda f: sum(any(m & set(mots(a, True)) for a in f.get("auteurs") or []) for m in siens)
     mentions = collections.Counter(norm(f["mention"]) for f in l)
     suit = lambda f: bool(r := rang(f)) and any(abs(r - v) <= 3 for d in (-1, 1) for v in pris.get(f["numero"] + d, ()))
+    # « A letter from Keisuke Baji » porte à la BnF le nom et les numéros de « Tokyo Revengers », en un tiers moins épais : ce n'est pas le volume que l'on a
+    habituelle = sorted(miens["pages"].values())[len(miens["pages"]) // 2] if miens else None
+    etranger = lambda f: bool(miens) and _loin(_rapport(f, miens, habituelle), miens)
     tomes = {}
     for f in l:
-        poids = (bool(f["isbn13"]), not derive(f), not re.search(r"luxe|collector|coffret|sp[ée]ciale|limit[ée]e|colossale|grimoire|double|perfect|deluxe|colou?r|int[ée]grale|(?:black|dark|hokage) [ée]d|[ée]d\S* (?:black|dark|hokage)|anime|\bfilm|roman|quiz|recueil|tomes? \d+\W+\d", f["mention"], re.I),
+        poids = (bool(f["isbn13"]), not derive(f), not _a_part(f), not etranger(f),
+                 not dessin or f.get("bd") is True,  # une notice qui dit « bande dessinée » passe avant celle qui n'en dit rien
                  signe(f), "loisirs" not in norm(f["editeur"]), edit[norm(f["editeur"])], not f["pages"] or not milieu or 0.55 < f["pages"] / milieu < 1.5,
                  dessin is None or f.get("bd") in (None, dessin),  # « Solo Leveling » existe aussi en roman, sous le même nom et les mêmes numéros
                  titres[f["numero"], norm(f["editeur"]), norm(f["titre"])], bool(f["pages"]), suit(f), mentions[norm(f["mention"])] if siens else 0, f["annee"] or 0)
         if f["numero"] not in tomes or poids > tomes[f["numero"]][0]:
             tomes[f["numero"]] = (poids, f)
-    return {n: f for n, (_, f) in tomes.items()}
+    # « Les carnets de l'apothicaire : enquêtes à la cour » continue après le dernier tome des « Carnets » : ses numéros à elle ne manquent pas aux nôtres
+    plus, moins = (collections.Counter(norm(f["editeur"]) for f in l if derive(f) == d) for d in (True, False))
+    a_cote = lambda f: derive(f) or plus[e := norm(f["editeur"])] > 3 * moins[e] > 0
+    nets = [n for n, (_, f) in tomes.items() if not a_cote(f)]
+    return {n: f for n, (_, f) in tomes.items() if len(nets) < .6 * len(tomes) or n <= max(nets) or not a_cote(f)}
 
 
 def noms_famille(auteurs):
     """« Eiichiro Oda » : la BnF classe par nom, mais l'ordre varie selon les sources. On essaie les deux."""
-    r = []
-    for a in auteurs or []:
-        m = [x for x in norm(a).split() if len(x) > 2]
-        r += [x for x in (m[-1:] + m[:1]) if x not in r]
-    return r
+    l = [[x for x in norm(a).split() if len(x) > 2] for a in auteurs or []]
+    return list(dict.fromkeys([m[-1] for m in l if m] + [m[0] for m in l if m]))
 
 
 def _du_meme(f, auteurs, dessin):
     """Trouvé sans l'auteur, un tome peut venir d'un homonyme : « Player », le webtoon, et « The Player », la romance."""
     return bool(dessin and f.get("bd")) or bool(f.get("auteurs")) and _memes_auteurs(f, {"auteurs": auteurs or []})
+
+
+ORIGINES = {"manga": {"jpn"}, "webtoon": {"kor", "chi"}}
+
+
+def _pseudonyme(l, o):
+    """« Vampeerz » est signé Shou Higashiyama sur AniList, et Akiri chez son éditeur français. Le même nom, le même pays, une édition qui ne précède pas l'original : c'est la même œuvre.
+    Sauf quand on sait que ce nom sert deux fois, comme « Wind Breaker », ou que ce n'est qu'un de ses autres noms : « Next to You » d'Atsuko Nanba n'est pas « Tonari ni »."""
+    nom = cle_serie((o or {}).get("serie") or "")
+    if not nom or o["genre"] not in ORIGINES or homonymie.partage(nom):
+        return False
+    d_ou = {f["origine"] for f in l if f.get("origine")} if any("origine" in f for f in l) else {"jpn" if f.get("genre") == "manga" and o["genre"] == "manga" else "kor" if f.get("genre") in ("manga", "webtoon") else "" for f in l}
+    return bool(d_ou) and d_ou <= ORIGINES[o["genre"]] and all(cle_serie(f.get("serie") or "") == nom and (f.get("annee") or 9999) >= (o.get("annee") or 0) for f in l)
+
+
+def _d_un_autre(l, auteurs, qui=None):
+    """Tous signés, et jamais par les nôtres : une autre œuvre du même nom. « Babylon » est un manga de Mado Nozaki, et une BD de Laurent Galandon.
+    Un long nom ne se partage pas : « The Player Who Can't Level Up » de Gabinji, que son éditeur français écrit GaVinGe, est bien le même."""
+    signes = [f for f in l if f.get("auteurs") and len(set(parlants(f.get("serie") or ""))) < 3]
+    return bool(auteurs and signes) and not any(_memes_auteurs(f, {"auteurs": auteurs}) for f in signes) and not _pseudonyme(signes, qui)
 
 
 def questions(noms, maxi=5):
@@ -668,31 +813,127 @@ def questions(noms, maxi=5):
     return r[:maxi]
 
 
-async def tomes_serie(noms, auteurs, duree=7 * JOUR, total=None, dessin=None):
-    """Tous les tomes français d'une série, avec ISBN, titre et résumé. `total` : ce qu'une série terminée devrait compter."""
-    noms, fam = [n for n in dict.fromkeys(noms) if n and mots(n)], noms_famille(auteurs)[:2]
+RE_COUPEE = re.compile(r"\b(?:integrales?|perfect|deluxe|luxe|collector|double|ultimate|prestige|kanzenban|omnibus|edition|coffret|black label)\b")  # « Rick & Morty : L'Intégrale » ne se numérote pas comme « Rick & Morty »
+RE_ANNEXE = re.compile(r"\s(?:side[ -]story|another[ -]story|gaiden)\s*(?=[:–-]\s*\w)", re.I)  # « Goblin Slayer Side Story: Year One » est vendu sous le nom « Goblin Slayer: Year One »
+
+
+def _parts(noms):
+    """[(morceau, nom entier)] d'un long nom : « Frieren: Beyond Journey's End » est vendu en France sous le nom « Frieren », « Zom 100: Bucket List of the Dead » sous le nom « 100 bucket list of the dead »."""
+    return list(dict.fromkeys((p.strip(), n) for n in noms if ":" in n and not RE_COUPEE.search(norm(n)) for p in n.split(":") if len(norm(p)) > 3 and mots(p)))[:4]
+
+
+def _du_nom(l, part, nom):
+    """Les notices dont la série ne dit rien de plus que ce nom-là, et rien de moins que ce morceau."""
+    court, long = set(mots(part)), set(mots(nom))
+    return [{**f, "serie": part} for f in l if f["serie"] and court <= set(mots(f["serie"])) <= long]
+
+
+def _a_une_autre(court, o, l, lue=0):
+    """« Death Note: a-Kira » n'est pas « Death Note » : ce nom court est celui d'une autre œuvre de la même main, ou d'une autre plus lue qui commence pareil. « Frieren: Beyond Journey's End », elle, est bien seule à s'appeler « Frieren ».
+    `l` : ce que le catalogue répond à ce nom. `lue` : par combien de gens la nôtre est lue."""
+    k, debut_, pareilles = cle_serie(court), norm(court).split(), [0]
+    miens = {cle_serie(n) for n in [o.get("serie") or o["titre"], *(o.get("alias") or [])] if n} - {k}
+    for m in l:
+        noms, mains = [n for n in (m["title"].get("romaji"), m["title"].get("english")) if n], [e["node"]["name"]["full"] for e in _signent(m)]
+        cles = {cle_serie(n) for n in noms}
+        if f"anilist:{m['id']}" == o["id"] or cles & miens:  # elle, ou le roman dont elle est tirée
+            lue = max(lue, m.get("popularity") or 0)
+        elif o["auteurs"] and mains and memes_plumes(o["auteurs"], mains):
+            if k in cles:
+                return True
+            if any(norm(n).split()[:len(debut_)] == debut_ for n in noms):
+                pareilles.append(m.get("popularity") or 0)
+    return max(pareilles) * 1.5 > lue
+
+
+async def _noms_a_elle(courts, o, pannes=None):
+    """Parmi ces noms raccourcis, ceux qui désignent bien cette œuvre. Le catalogue se tait : aucun, on y reviendra."""
+    courts = list(dict.fromkeys(courts))[:6]
+    if not courts or not o or o["genre"] not in ("manga", "webtoon"):  # les autres viennent de catalogues français, sous leur nom d'ici
+        return courts
+    m = re.fullmatch(r"anilist:(\d+)", o.get("id") or "")
+    quoi = "{id popularity title{romaji english} staff(sort:RELEVANCE,perPage:8){edges{role node{id name{full}}}}}"
+    q = "query(" + ",".join(f"$q{i}:String" for i in range(len(courts))) + "){" + (f"moi:Media(id:{m[1]}){{popularity}}" if m else "") + "".join(
+        f"a{i}:Page(perPage:12){{media(search:$q{i},type:MANGA){quoi}}} b{i}:Page(perPage:12){{media(search:$q{i},type:MANGA,sort:POPULARITY_DESC){quoi}}}" for i in range(len(courts))) + "}"  # les plus ressemblantes, et les plus lues
+    try:
+        j = (await _json("https://graphql.anilist.co", 90 * JOUR, "POST", json={"query": q, "variables": {f"q{i}": c for i, c in enumerate(courts)}}))["data"]
+        return [c for i, c in enumerate(courts) if not _a_une_autre(c, o, j[f"a{i}"]["media"] + j[f"b{i}"]["media"], (j.get("moi") or {}).get("popularity") or 0)]
+    except (httpx.HTTPError, KeyError, ValueError, TypeError):
+        if pannes is not None:
+            pannes.add("AniList")
+        return []
+
+
+def _bout(nom, o):
+    """La BnF range « Kaguya-sama: Love is War » sous « Love is war », « Neon Genesis Evangelion » sous « Evangelion » : la fin d'un titre connu ne prend pas la place du nom."""
+    c, s = cle_serie(nom), cle_serie(o["serie"]) + " "
+    return o["source"] == "AniList" and any(f" {k} ".find(f" {c} ") > 0 for k in map(cle_serie, [o["serie"], *(o.get("alias") or [])]) if f"{k} ".startswith(s))
+
+
+async def rendre_nom(o):
+    """Une fiche qui avait pris le nom court d'une autre retrouve le sien : « Sword Art Online: Alicization Lycoris » cherchait les tomes du roman « Sword Art Online ». None si elle le porte déjà."""
+    court, alias, pannes = cle_serie(o.get("serie") or ""), o.get("alias") or [], set()
+    if o["source"] != "AniList" or not court or court in {cle_serie(a) for a in alias}:
+        return None
+    long, m = next((a for a in alias if court in {cle_serie(p) for p, _ in _parts([a])}), None), re.fullmatch(r"anilist:(\d+)", o.get("id") or "")
+    if not long or not m or await _noms_a_elle([o["serie"]], {**o, "serie": long}, pannes) or pannes:
+        return None
+    try:  # sa couverture et son résumé étaient aussi ceux de l'autre
+        vraie = _anilist((await _json("https://graphql.anilist.co", methode="POST", json={"query": f"query($i:Int){{Media(id:$i,type:MANGA){{{_CHAMPS}}}}}", "variables": {"i": int(m[1])}}))["data"]["Media"])
+    except (httpx.HTTPError, KeyError, ValueError, TypeError):
+        return None
+    return {**o, **{k: vraie[k] for k in ("serie", "alias", "total", "auteurs", *(("titre", "image", "banniere", "resume") if o["est_serie"] else ()))}}
+
+
+def _au_plus(x, total):
+    """Une série de trois tomes n'a pas de onzième. Un numéro perdu s'écarte (« Mobile Suit Gundam 0079 »), et s'ils sont nombreux à dépasser, c'est une autre série."""
+    y = {n: f for n, f in x.items() if not total or n <= total + 1}
+    return y if len(y) >= .75 * len(x) else {}
+
+
+async def tomes_serie(noms, auteurs, duree=7 * JOUR, total=None, dessin=None, miens=None, pannes=None, qui=None):
+    """Tous les tomes français d'une série, avec ISBN, titre et résumé. `total` : ce qu'une série terminée devrait compter. `miens` : l'épaisseur des volumes que l'on a. `pannes` : reçoit le nom du catalogue s'il n'a pas répondu."""
+    noms, fam = [n for n in dict.fromkeys([*noms, *(RE_ANNEXE.sub("", n) for n in noms if n)]) if n and mots(n)], noms_famille((auteurs or [])[:3])[:4]
 
     async def lire(titres, de=()):
         try:
             return [situee(f, noms) for f in await bnf(titres, de, duree=duree)] if titres else []
         except (httpx.HTTPError, ElementTree.ParseError):
+            if pannes is not None:
+                pannes.add("BnF")
             return []
-    t = _choisir_tomes(await lire(questions(noms), fam), noms, dessin, auteurs) if fam else {}
+    t = _choisir_tomes(await lire(questions(noms), fam), noms, dessin, auteurs, miens) if fam else {}
     if not t:  # le nom de l'auteur s'écrit parfois autrement : on le vérifie nous-mêmes, un nom de série après l'autre
         longs = [n for n in questions(noms) if len(mots(n)) > 1 or len(norm(n)) > 5]
         l = await lire(longs)
         if len(l) >= 450 and len(longs) > 1:  # trop de réponses pour tenir dans une seule
             l = [f for n in longs for f in await lire([n])]
         for lot in (*([f for f in l if cle_serie(f["serie"] or "") == cle_serie(n)] for n in longs), l):
-            x = _choisir_tomes(lot, noms, dessin, auteurs)
+            x = _choisir_tomes(lot, noms, dessin, auteurs, miens)
+            if _d_un_autre(x.values(), auteurs, qui):
+                continue
             chez = {norm(f["editeur"]) for f in x.values() if _du_meme(f, auteurs, dessin)}
             if t := {k: f for k, f in x.items() if norm(f["editeur"]) in chez}:
                 break
-    if total and len(t) < total * 0.6 and fam:  # « Demon Slayer: Kimetsu no Yaiba » est vendu en France sous le nom « Demon Slayer »
-        ici = {cle_serie(n) for n in noms}
-        courts = list(dict.fromkeys(c for n in noms if ":" in n and mots(c := n.split(":")[0].strip()) and cle_serie(c) not in ici))[:2]
+    # « Dragon Quest: The Adventure of Dai » compte quinze tomes épais ; sous le nom « Dragon Quest », trente-sept minces, qui ne sont pas les nôtres
+    convient = lambda x: not t or not miens or not _autre_edition(x, miens) or _autre_edition(t, miens)
+    ici = {cle_serie(n) for n in noms}
+    courts = list(dict.fromkeys(c for n in noms if ":" in n and mots(c := n.split(":")[0].strip()) and cle_serie(c) not in ici))[:2] if total and len(t) < total * 0.6 and fam else []  # « Demon Slayer: Kimetsu no Yaiba » est vendu en France sous le nom « Demon Slayer »
+    parts = _parts(noms) if fam and total != 1 and len(t) < .6 * max(1, len((miens or {}).get("pages") or ())) else []  # « Dômu: Rêves d'enfants » tient en un volume : les trois cahiers de 1991 ne sont pas ses tomes
+    siens = set(await _noms_a_elle([c for c in (*courts, *(p for p, _ in parts)) if cle_serie(c) not in ici], qui, pannes)) if courts or parts else ()
+    if courts := [c for c in courts if c in siens]:
         l = await lire(courts, fam)
-        t = max((x for c in courts if len(t) < len(x := _choisir_tomes(l, [c], dessin, auteurs)) <= total + 1), key=len, default=t)
+        t = max((x for c in courts if len(t) < len(x := _au_plus(_choisir_tomes(l, [c], dessin, auteurs, miens), total)) and convient(x)), key=len, default=t)
+    if (parts := [(p, n) for p, n in parts if p in siens or cle_serie(p) in ici]) and len(t) < .6 * max(1, len((miens or {}).get("pages") or ())):
+        l = await lire(list(dict.fromkeys(p for p, _ in parts)), fam)
+        t = max([t, *(x for p, n in parts if convient(x := _au_plus(_choisir_tomes(_du_nom(l, p, n), [p], dessin, auteurs, miens), total)))], key=len)
+    if t and miens and fam and _autre_edition(t, miens):  # « Neon Genesis Evangelion », vendu d'abord sous le nom « Evangelion » en volumes deux fois plus minces
+        l, attendus = await lire(questions(noms), fam), round(max(t) * _ecart_median(t, miens), 1)
+        longs = [set(mots(n)) for n in noms]
+        for s in {cle_serie(f["serie"]): f["serie"] for f in l if f["serie"] and cle_serie(f["serie"]) not in {cle_serie(n) for n in noms} and any(set(mots(f["serie"])) < m for m in longs)}.values():
+            x = _choisir_tomes(l, [s], dessin, auteurs, miens)
+            if len(x) > 1 and _ecart_median(x, miens) and not _autre_edition(x, miens):
+                return {n: {**f, "mienne": attendus} for n, f in x.items()}
     return t
 
 
@@ -806,37 +1047,54 @@ async def fiche(o, frais=False, patience=None):
                 o["resume"] = f["resume"] or o["resume"]
         return o, []
 
+    if rendue := await rendre_nom(o):
+        o = {**rendue, "rendue": True}
     noms = [o["serie"]] + (o["alias"] or [])
     anglais = o["langue"] == "en"
-    long = asyncio.create_task(tomes_serie([] if anglais else noms, o["auteurs"], JOUR if frais else 7 * JOUR, o["total"], o["genre"] in DESSINES))
+    from . import bibliotheque
+    miens = bibliotheque.epaisseurs(o) if o["genre"] in DESSINES and not anglais else None
+    pannes = set()  # un catalogue muet : ce qu'on en tire est à revoir bientôt
+    long = asyncio.create_task(tomes_serie([] if anglais else noms, o["auteurs"], JOUR if frais else 7 * JOUR, o["total"], o["genre"] in DESSINES, miens, pannes, o))
     _fonds.add(long)
     long.add_done_callback(_fonds.discard)
     debut = time.time()
     ap = (await asyncio.gather(apple(o["serie"], limite=200), return_exceptions=True))[0]
-    ap = [] if isinstance(ap, Exception) else ap
+    ap = pannes.add("Apple") or [] if isinstance(ap, Exception) else ap
     cles = {cle_serie(n) for n in noms}
 
     def ranger(l, langues=("fr",)):  # un roman du même nom ne donne ni sa couverture ni son résumé à une série dessinée
-        return _par_numero([a for a in l if a["genre"] != "livre" and o["genre"] in DESSINES or _memes_auteurs(a, o)], cles, langues)
+        l = [a for a in l if a["serie"] and cle_serie(a["serie"]) in cles and a["langue"] in langues and (a["genre"] != "livre" and o["genre"] in DESSINES or _memes_auteurs(a, o))]
+        if o["genre"] in DESSINES and any(a["genre"] != "livre" for a in l):
+            l = [a for a in l if a["genre"] != "livre"]  # « Overlord » est aussi un roman, du même auteur
+        return {} if _d_un_autre(l, o["auteurs"], o) else _par_numero(sorted(l, key=lambda a: not _memes_auteurs(a, o)), cles, langues)  # « Hunter x Hunter » 1 et 2 existent aussi sous la plume d'un critique
     parnum = ranger(ap, ("en",) if anglais else (regles.maison(),))
     assez = parnum and len(parnum) >= (o["total"] or 0) * 0.6
     fini, _ = await asyncio.wait({long}, timeout=max(0, patience * (1 if assez else 1.4) - time.time() + debut) if patience else None)
     o["partiel"] = not fini
-    bn = long.result() if fini and not long.exception() else {}
+    bn = long.result() if fini and not long.exception() else {} if fini else await tomes_serie([] if anglais else noms, o["auteurs"], 0, o["total"], o["genre"] in DESSINES, miens, qui=o)
     nom_fr = next((f["serie"] for f in bn.values() if f["serie"]), None)
     if nom_fr and cle_serie(nom_fr) != cle_serie(o["serie"]):
         cles.add(cle_serie(nom_fr))
         nom_fr = next((c for n in noms for c in (n, n.split(":")[0].strip()) if cle_serie(c) == cle_serie(nom_fr)), nom_fr)  # la BnF écrit « Demon slayer »
         if len(parnum) < len(bn):
             ap = (await asyncio.gather(apple(nom_fr, limite=200), return_exceptions=True))[0]
-            parnum = {**({} if isinstance(ap, Exception) else ranger(ap, (regles.maison(),))), **parnum}
-        if o["est_serie"] and o["source"] == "AniList":
+            parnum = {**({} if isinstance(ap, Exception) and not pannes.add("Apple") else ranger(ap, (regles.maison(),))), **parnum}
+        if o["est_serie"] and o["source"] == "AniList" and not _bout(nom_fr, o):
             if connus.connait(o):  # le nom vaut pour tout le monde : il ne s'apprend que d'une œuvre venue des catalogues
-                base.cache_ecrire("nom " + o["id"], nom_fr, 90 * JOUR)
+                base.cache_ecrire("nom fr " + o["id"], nom_fr, 90 * JOUR)
     if not parnum and not bn and not isinstance(ap, Exception):
         parnum = ranger(ap, ("en",))  # jamais sortie en France : au moins les numéros
+        if o["partiel"]:  # la BnF cherche encore : rien ne dit que les couvertures anglaises soient les bonnes
+            parnum = {n: {**a, "image": None, "resume": "", "titre": "", "isbn13": None} for n, a in parnum.items()}
     from . import palmares
     rayon = palmares.tomes(noms) if o["genre"] in DESSINES and not anglais else {}
+    o["panne"], o["mienne"] = bool(pannes), next((f["mienne"] for f in bn.values() if f.get("mienne")), None)
+    if o["mienne"]:  # une édition double : les marchands de numérique et les sites japonais numérotent l'autre
+        siens, court = {f["isbn13"] for f in bn.values() if f["isbn13"]}, max(bn) < o["mienne"] - 1  # court : la BnF n'a pas encore reçu les derniers tomes de cette édition
+        parnum, rayon = ({n: a for n, a in d.items() if a.get("isbn13") in siens or court and n not in bn and max(d) <= o["mienne"] + 1} for d in (parnum, rayon))
+    o["coupee"] = any(f.get("coupee") for f in bn.values())
+    if o["mienne"] or o["coupee"]:
+        o["total"] = None  # le total connu est celui de l'autre édition
     tomes = []
     for n in sorted(set(bn) | set(parnum) | set(rayon)):
         b, a = bn.get(n) or {}, parnum.get(n) or rayon.get(n) or {}
@@ -850,6 +1108,8 @@ async def fiche(o, frais=False, patience=None):
                       "image": a.get("image") or image_isbn(b.get("isbn13"))})
     if o["etat"] == "Terminée" and (o["total"] or 0) > 1 and sum(t["numero"] <= o["total"] for t in tomes) >= o["total"] * 0.6:
         tomes = [t for t in tomes if t["numero"] <= o["total"]]  # « Akira » en couleur compte 14 tomes, « Akira » en compte 6
+    if o["mienne"] or o["coupee"]:  # « Hellsing » en cinq volumes doubles, dont la BnF n'a reçu que trois
+        tomes += [tome(int(n)) for n in miens["pages"] if n == int(n) and n not in {t["numero"] for t in tomes}]
     tomes = sorted([*tomes, *map(tome, trous(t["numero"] for t in tomes))], key=lambda t: t["numero"])
     jour = time.strftime("%Y-%m-%d")
     dernier = max((t["numero"] for t in tomes if t["date"] and t["date"] <= jour), default=0)
@@ -862,7 +1122,9 @@ async def fiche(o, frais=False, patience=None):
         premier = next((t["resume"] for t in tomes if t["resume"]), "")
         if premier and o["source"] == "AniList":
             o["resume"] = premier
-        if nom_fr and cle_serie(nom_fr) != cle_serie(o["serie"]):
+        if nom_fr and _bout(nom_fr, o):
+            o["alias"] += [nom_fr] * (f" {cle_serie(nom_fr)} " in f" {cle_serie(o['serie'])} " and cle_serie(nom_fr) not in map(cle_serie, [o["serie"], *o["alias"]]))  # « Evangelion T08 » reste reconnu
+        elif nom_fr and cle_serie(nom_fr) != cle_serie(o["serie"]):
             o["alias"] = [o["serie"]] + o["alias"]
             o["serie"] = o["titre"] = nom_fr
     else:
