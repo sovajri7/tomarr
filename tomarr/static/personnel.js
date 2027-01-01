@@ -1,4 +1,4 @@
-import { S, GENRES, MENU, auMenu, FONDS, PARLEES, parlee, h, api, annoncer, majuscule, icone, admin, allure, teinte, masquer, refaireMenu, oublierEcrans } from "./outils.js";
+import { S, GENRES, MENU, auMenu, FONDS, PARLEES, parlee, h, api, annoncer, majuscule, icone, admin, allure, teinte, masquer, refaireMenu, oublierEcrans, niveler } from "./outils.js";
 import { champ, formulaire, segments, bascule, groupe, rang, enDeux } from "./compte.js";
 import { rangement, aRanger, bouton } from "./organiser.js";
 import { oublierRayons } from "./decouvrir.js";
@@ -20,7 +20,7 @@ const cases = (nom, l, cache, f) => { const e = h("div", { class: "sortes", role
 /* ---------- apparence ---------- */
 const TEINTES = [["sombre", "Sombre"], ["noir", "Noir"], ["clair", "Clair"], ["auto", "Comme l'appareil"]], NOMS_FONDS = { rouge: "Rouge", orange: "Orange", or: "Or", vert: "Vert", turquoise: "Turquoise", bleu: "Bleu", violet: "Violet", rose: "Rose" };
 export function pageAllure(zone, u) {
-  const e = u.ecran, vitrine = h("div", { class: "mur vitrine", inert: true });
+  const e = u.ecran, vitrine = niveler(h("div", { class: "mur vitrine", inert: true }));
   const teintes = h("div", { class: "teintes", role: "radiogroup", "aria-label": "Teinte" }, TEINTES.map(([v, n]) => h("label", {}, h("input", { type: "radio", name: "teinte", checked: v === u.theme, onchange: () => { u.theme = v; teinte(v); api("moi", "PATCH", { theme: v }).catch(dit); } }), h("span", { class: "mini " + v, "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i")), h("b", {}, n))));
   const couleurs = h("div", { class: "couleurs", role: "radiogroup", "aria-label": "Couleur" }, [["", "Aucune"], ...Object.entries(NOMS_FONDS)].map(([v, n]) => h("label", { title: n }, h("input", { type: "radio", name: "fond", "aria-label": n, checked: v === e.fond, onchange: () => { e.fond = v; poser({ fond: v }); } }), h("span", { style: v ? `background:oklch(.6 .15 ${FONDS[v]})` : "" }, !v && icone("croix")))));
   zone.append(enDeux([h("h2", { class: "sous" }, "Fond"), teintes, h("div", { class: "bloc-reglages" }, rang("Couleur", couleurs))],
