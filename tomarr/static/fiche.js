@@ -156,7 +156,9 @@ async function chercherVersions(bloc, contexte, j, force = false) {
   let faits = 0, montrer = false, fini = false, entier = false, encore = false, affiner = false;
   const f = { tri: localStorage.getItem("tomarr-tri") || "choix", contenu: "", langue: "", format: "", site: "", mini: "" };
   for (const c of Object.keys(f)) if (c !== "tri") f[c] = "";
-  const TRIS = { choix: ["Meilleur choix", (a, b) => b.correspond - a.correspond || b.note - a.note], sources: ["Plus de seeds", (a, b) => (b.direct ? 1e6 : b.sources ?? -1) - (a.direct ? 1e6 : a.sources ?? -1)], tomes: ["Plus de tomes", (a, b) => b.nombre - a.nombre || b.note - a.note],
+  /* les points d'une source ne font pas passer devant ce qui n'arrivera pas, ni ce qui est dans une autre langue : cela vaut au mieux la moins bien notée */
+  let moins = 0; const points = v => v.sources !== 0 && ["multi", S.etat.livres || "fr"].includes(v.langue) ? v.points || 0 : moins;
+  const TRIS = { choix: ["Meilleur choix", (a, b) => b.correspond - a.correspond || points(b) - points(a) || b.note - a.note], sources: ["Plus de seeds", (a, b) => (b.direct ? 1e6 : b.sources ?? -1) - (a.direct ? 1e6 : a.sources ?? -1)], tomes: ["Plus de tomes", (a, b) => b.nombre - a.nombre || b.note - a.note],
     recent: ["Plus récent", (a, b) => (b.date || 0) - (a.date || 0)], petit: ["Plus léger", (a, b) => (a.taille || 1e15) - (b.taille || 1e15)], gros: ["Plus gros", (a, b) => (b.taille || 0) - (a.taille || 0)] };
   if (!TRIS[f.tri] || !serie && f.tri === "tomes") f.tri = "choix";
   const barre = h("div", { class: "filtres", role: "group", "aria-label": "Trier et filtrer", hidden: true });
@@ -182,6 +184,7 @@ async function chercherVersions(bloc, contexte, j, force = false) {
   }
   const peindre = () => fixe(dessiner);  // la liste grandit sans pousser ce que l'on regarde plus bas
   function dessiner() {
+    moins = Math.min(0, ...l.map(v => v.points || 0));
     const trier = x => [...x].sort((a, b) => TRIS[f.tri][1](a, b) || b.note - a.note), bons = l.filter(v => v.correspond), proches = bons.some(v => v.sources !== 0) ? [] : l.filter(v => !v.correspond && v.doute), autres = l.filter(v => !v.correspond && !proches.includes(v)), vus = montrer ? l : [...bons, ...proches];
     peindreBarre(vus);
     const passe = vus.filter(v => Object.entries(garde).every(([c, g]) => !f[c] || g(v)));
