@@ -159,15 +159,19 @@ def _rang(e, genre):
 
 
 def moins_bon(p, l, genre):
-    """Ce fichier répète-t-il, mot pour mot, un livre déjà rangé dans un format que tu préfères ? Au moindre doute, non."""
+    """Ce fichier répète-t-il un livre déjà rangé sans rien apporter : ni un format que tu préfères, ni des pages en plus, ni des pages plus nettes ? Au moindre doute, non."""
     with _deux:
         for x in l:
             try:
                 q = lecture.chemin(x)
-                if q.is_file() and _rang(fichiers.ext(q.name), genre) < _rang(fichiers.ext(p.name), genre):
-                    d, a, b = pareils(p, q), regarder(p), regarder(q)
-                    if d and d["meme"] and (d["quoi"] == "texte" and b["mots"] >= 0.9 * a["mots"] or d["quoi"] == "pages" and b["pages"] >= 0.9 * a["pages"]):
-                        return True
+                if not q.is_file() or (k := _rang(fichiers.ext(q.name), genre) - _rang(fichiers.ext(p.name), genre)) > 0:
+                    continue
+                d, a, b = pareils(p, q), regarder(p), regarder(q)
+                if not d or not d["meme"] or k == 0 and d["part"] < 0.97:  # dans le même format, il faut que tout se retrouve
+                    continue
+                quoi = {"texte": "mots", "pages": "pages"}.get(d["quoi"])
+                if quoi and b[quoi] >= (0.9 if k else 0.99) * a[quoi] and (k or quoi == "mots" or b.get("large", 0) >= 0.95 * a.get("large", 1e9)):
+                    return True
             except (lecture.Erreur, OSError):
                 continue
     return False
@@ -343,21 +347,38 @@ async def livre(i: int):
     return {"gauche": _du_catalogue(o, tomes, n), "droite": sien, "pareil": None, "conseil": ""}
 
 
-_prets, _avance = set(), threading.Lock()
+_prets, _avance = {}, threading.Lock()  # nom -> (l'état de son fichier, ce que la comparaison a dit)
+
+
+def _etat(nom):
+    try:
+        return _cle(base.BOOKDROP / nom)
+    except OSError:
+        return None
+
+
+def prets():
+    """Combien de comparaisons sont faites : une de plus, et la page a un conseil à montrer."""
+    return sum(1 for x in _prets.values() if x[1])
+
+
+def _resume(r):
+    """Ce qu'une carte doit savoir des deux livres pour conseiller, sans ouvrir la fenêtre."""
+    return {**{c: {k: (r[c] or {}).get(k) for k in ("id", "format", "pages", "mots", "large")} for c in ("gauche", "droite")}, "pareil": r["pareil"], "conseil": r["conseil"]}
 
 
 def _avancer(noms):
     """Quelqu'un regarde les demandes : ce qui attend sa réponse s'ouvre d'avance, un livre à la fois, et la fenêtre s'affiche aussitôt."""
-    noms = [n for n in noms if n not in _prets][:12]
+    noms = [n for n in noms if n not in _prets or _prets[n][0] != _etat(n)][:12]
     if not noms or not _avance.acquire(blocking=False):
         return
 
     def faire():
         try:
             for n in noms:
-                _prets.add(n)
+                _prets[n] = (e := _etat(n)), None
                 with contextlib.suppress(Exception):  # il a eu sa réponse entre-temps, ou il est illisible : la fenêtre le dira
-                    depot(n)
+                    _prets[n] = e, _resume(depot(n))
         finally:
             _avance.release()
     threading.Thread(target=faire, daemon=True).start()
@@ -370,5 +391,6 @@ def tien(depots, d):
     tout = _inventaire() if l else []
     for x in l:
         if f := next(iter(freres({"nature": "tome", **x}, d, None, tout)), None):
-            x["tien"] = {"id": f["id"], "format": f["format"]}
+            etat, vu = _prets.get(x["nom"], (None, None))
+            x["tien"] = {"id": f["id"], "format": f["format"], **({"vu": vu} if vu and vu["gauche"]["id"] == f["id"] and etat == _etat(x["nom"]) else {})}
     return depots
