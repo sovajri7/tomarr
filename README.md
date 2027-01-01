@@ -384,6 +384,8 @@ Un lecteur voit ses propres demandes. Un modérateur ou un admin voit toutes les
 
 Les mangas s'ouvrent de droite à gauche. Le sens se change dans les réglages de la page de lecture.
 
+Les livres audio s'ouvrent dans un lecteur avec chapitres, vitesse et minuteur. L'écoute continue pendant la navigation dans l'application.
+
 ### Application mobile
 
 Nécessite une adresse en `https` ([Proxy inverse](#proxy-inverse)).
