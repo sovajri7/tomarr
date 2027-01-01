@@ -1,2 +1,2 @@
 """Tomarr cherche, télécharge, range et ouvre tout ce qui se lit."""
-VERSION = 37
+VERSION = 38
