@@ -67,6 +67,8 @@ def _laquelle(o, l):
 
 def autres(a, b, noms=(), avec=None):
     """Vrai quand ces deux œuvres du même nom n'en sont pas une seule. Dans le doute, c'est la même. `avec` : {auteur: ceux qui signent avec lui}."""
+    if all(str(x.get("id") or "").startswith("anilist:") for x in (a, b)):  # « SAO » est le petit nom de dix séries, que ce catalogue distingue
+        return a["id"] != b["id"]
     if a.get("id") and a["id"] == b.get("id") or not a.get("auteurs") or not b.get("auteurs"):
         return False
     la = base.lire("partages", {})
