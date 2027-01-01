@@ -34,7 +34,7 @@ export async function api(chemin, methode = "GET", corps, signal) {
   if (r.status === 401) { S.demarrer(); throw new Error("Reconnecte-toi."); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(typeof j.detail === "string" ? j.detail : "Le serveur a répondu une erreur " + r.status + "."), { code: r.status });
-  return j;
+  return apprendre(j);
 }
 /* Grimmory lui-même, pour qui s'occupe de la maison : une autre fenêtre, on ne quitte pas Tomarr */
 export const chezGrimmory = chemin => S.etat?.lecture && chemin ? `${S.etat.lecture}/${chemin}` : null;
@@ -55,7 +55,7 @@ export async function* fil(chemin, { corps, signal } = {}) {
     for (;;) {
       const { value, done } = await lecteur.read();
       const lignes = (reste + (value || "")).split("\n"); reste = done ? "" : lignes.pop();
-      const l = lignes.filter(Boolean).map(x => JSON.parse(x));
+      const l = lignes.filter(Boolean).map(x => apprendre(JSON.parse(x)));
       if (l.length) yield l;  // un paquet peut s'arrêter au milieu d'une ligne : on attend la suite
       if (done) break;
     }
@@ -190,15 +190,34 @@ export function vignette(u, t) {
   if (/^https:/.test(u)) u = "/api/image?u=" + encodeURIComponent(u);
   return u.startsWith("/api/image?") && g ? `${u}&g=${g}` : u;
 }
-/* une couverture seule garde sa forme. Dans une rangée, une grille ou une liste, elles ont toutes le même cadre : 1,53 pour un livre, 1,36 entre BD, 1 entre livres audio */
-const CADRES = ".dos,.vignette,.preferes>button,:is(.pile,.bac-livres,.ses-livres)>span", BD = ["bd", "webtoon"];
-export const cadreDe = i => i.closest(".carres,.carree,.platine-quoi") ? 1 : i.closest(".trapu") || BD.includes(document.body.dataset.g) && i.closest(".livre,.tome") ? 1.36 : 1.53;
+/* ce que le serveur sait de la forme de chaque couverture : elle prend sa place avant même d'arriver, et rien ne bouge ensuite */
+const formes = new Map();
+export const savoir = (u, r) => { formes.set(u, r); if (formes.size > 12000) formes.delete(formes.keys().next().value); };
+export function apprendre(o) {
+  if (Array.isArray(o)) { for (const x of o) if (x && typeof x === "object") apprendre(x); else if (x !== null) break; return o; }
+  if (o && typeof o === "object") { if (o.aspect > 0 && o.image) savoir(o.image, o.aspect); for (const k in o) if (o[k] && typeof o[k] === "object") apprendre(o[k]); } return o;
+}
+/* Une couverture garde sa forme, partout. C'est chaque rangée qui prend la hauteur de sa plus haute couverture : rien ne dépasse, et l'écart reste le même d'une rangée à l'autre.
+   Une forme encore inconnue compte pour une haute de son genre ; si l'image arrive sous les yeux, elle se fait à la place prévue. `seule` : une rangée qui défile, sa hauteur ne change plus */
+const HAUTS = { audio: 1, bd: 1.42, webtoon: 1.5, manga: 1.5, comic: 1.54 }, HAUT = 1.72, groupes = new Set(); let prevu = 0;
+const egaliser = g => { groupes.add(g); prevu ||= requestAnimationFrame(() => { prevu = 0; const l = [...groupes]; groupes.clear(); l.map(x => x()).forEach(poser => poser?.()); }); };
+export function niveler(e, seule) {
+  const prevues = new WeakMap(), tard = new Map(); let tete = null;
+  const lire_ = () => {
+    if (!e.isConnected || e.matches(".carres,.peu")) return; const l = [...e.children].filter(c => c.matches(".livre,.tome,.gout") && c.offsetWidth); if (!l.length) return;
+    for (const [c, r] of tard) if (prevues.has(c) && c.getBoundingClientRect().top > innerHeight) { prevues.set(c, r); tete = null; } tard.clear();
+    for (const c of l) if (!prevues.has(c)) prevues.set(c, +c.style.getPropertyValue("--r") || HAUTS[c.dataset.g || document.body.dataset.g] || 1.6);
+    const haut = l => Math.min(HAUT, Math.max(...l.map(c => prevues.get(c)))).toFixed(3);
+    if (seule) { if (tete === l[0]) return; tete = l[0]; const f = haut(l); return () => e.style.setProperty("--f", f); }
+    const lignes = new Map(); for (const c of l) { const y = c.offsetTop; lignes.has(y) ? lignes.get(y).push(c) : lignes.set(y, [c]); }
+    return () => { for (const x of lignes.values()) { const f = haut(x); for (const c of x) if (c.style.getPropertyValue("--f") !== f) c.style.setProperty("--f", f); } };
+  };
+  e.asseoir = (c, r) => { if (prevues.has(c) && Math.abs(prevues.get(c) - r) > .004) tard.set(c, r); egaliser(lire_); };
+  new MutationObserver(() => egaliser(lire_)).observe(e, { childList: true }); new ResizeObserver(() => egaliser(lire_)).observe(e); return e;
+}
 export function asseoir(i, r = i.naturalHeight / i.naturalWidth) {
-  if (!(r > 0)) return; i.style.setProperty("--r", r.toFixed(3));
-  const p = i.parentNode; if (!p?.matches?.(CADRES)) return;
-  /* le style l'étire de 5 % au plus et lui prend un liseré. S'il fallait en couper davantage, elle reste entière, posée sur son propre prolongement */
-  const q = cadreDe(i) / r, libre = Math.min(q, 1 / q) * 1.05 < .9;
-  p.classList.toggle("prolonge", libre); if (libre) p.style.setProperty("--img", `url("${i.src}")`);
+  if (!(r > 0)) return; const f = Math.max(.5, Math.min(2.4, r)).toFixed(3);
+  const c = i.closest(".livre,.tome,.gout"); i.style.setProperty("--r", f); if (c) { c.style.setProperty("--r", f); c.parentNode?.asseoir?.(c, +f); } i.parentNode?.former?.(+f);
 }
 /* un livre sans couverture reçoit une reliure de toile, avec son titre et son auteur */
 export function sansImage(texte, qui) {
@@ -224,6 +243,7 @@ export function image(src, texte, tot, t = "petite", qui = "") {
     const i = h("img", { alt: "", decoding: "async", src: la }); queueMicrotask(() => asseoir(i, vues.get(la)));
     i.addEventListener("error", () => { vues.delete(la); i.replaceWith(attente); chercher(); }, { once: true }); return i;
   }
+  const connue = [src].flat().map(u => formes.get(u)).find(Boolean); if (connue && attente.matches(".sans-image")) queueMicrotask(() => asseoir(attente, connue));
   tot ? chercher() : enVue(attente, () => chercher()); return attente;
 }
 const vues = new Map();
