@@ -5,7 +5,7 @@ import { oublierRayons } from "./decouvrir.js";
 import { oublierBiblio, lireCollection } from "./biblio.js";
 import { oublierCalendrier } from "./calendrier.js";
 import { suivre } from "./telechargements.js";
-import { deChezToi, ecarter } from "./cartes.js";
+import { deChezToi, ecarter, attente } from "./cartes.js";
 
 /* ---------- ce que chacun règle pour soi : l'allure de Tomarr, son accueil, ses goûts, sa façon de lire. Tout se voit aussitôt et s'enregistre derrière ---------- */
 const dit = x => annoncer(majuscule(x.message), true);
@@ -20,7 +20,7 @@ const cases = (nom, l, cache, f) => { const e = h("div", { class: "sortes", role
 /* ---------- apparence ---------- */
 const TEINTES = [["sombre", "Sombre"], ["noir", "Noir"], ["clair", "Clair"], ["auto", "Comme l'appareil"]], NOMS_FONDS = { rouge: "Rouge", orange: "Orange", or: "Or", vert: "Vert", turquoise: "Turquoise", bleu: "Bleu", violet: "Violet", rose: "Rose" };
 export function pageAllure(zone, u) {
-  const e = u.ecran, vitrine = niveler(h("div", { class: "mur vitrine", inert: true }));
+  const e = u.ecran, vitrine = niveler(h("div", { class: "mur vitrine", inert: true }, attente(8))), rangee = new ResizeObserver(([x]) => { const e = x.target; if (e.offsetHeight) vitrine.style.height = e.offsetHeight + parseFloat(getComputedStyle(e).marginBottom) + "px"; }); rangee.observe(vitrine.firstChild);  // une seule ligne, entière
   const teintes = h("div", { class: "teintes", role: "radiogroup", "aria-label": "Teinte" }, TEINTES.map(([v, n]) => h("label", {}, h("input", { type: "radio", name: "teinte", checked: v === u.theme, onchange: () => { u.theme = v; teinte(v); api("moi", "PATCH", { theme: v }).catch(dit); } }), h("span", { class: "mini " + v, "aria-hidden": "true" }, h("i"), h("i"), h("i"), h("i")), h("b", {}, n))));
   const couleurs = h("div", { class: "couleurs", role: "radiogroup", "aria-label": "Couleur" }, [["", "Aucune"], ...Object.entries(NOMS_FONDS)].map(([v, n]) => h("label", { title: n }, h("input", { type: "radio", name: "fond", "aria-label": n, checked: v === e.fond, onchange: () => { e.fond = v; poser({ fond: v }); } }), h("span", { style: v ? `background:oklch(.6 .15 ${FONDS[v]})` : "" }, !v && icone("croix")))));
   zone.append(enDeux([h("h2", { class: "sous" }, "Fond"), teintes, h("div", { class: "bloc-reglages" }, rang("Couleur", couleurs))],
@@ -29,7 +29,7 @@ export function pageAllure(zone, u) {
   /* de vrais livres d'ici, pour voir ce que l'on choisit */
   lireCollection().then(b => {
     const l = [...b.series.filter(s => s.livres.length).map(s => ({ ...s.livres[0], serie: s.nom, n: s.recent })), ...b.seuls.map(x => ({ ...x, n: x.id }))].filter(x => x.image && x.genre !== "audio").sort((a, c) => c.n - a.n).slice(0, 16);
-    if (!l.length) return vitrine.parentNode.remove(); vitrine.replaceChildren(...l.map(x => deChezToi({ ...x, tomes: 1, lire: x.id })));
+    if (!l.length) return vitrine.parentNode.remove(); rangee.disconnect(); vitrine.replaceChildren(...l.map(x => deChezToi({ ...x, tomes: 1, lire: x.id }))); rangee.observe(vitrine.firstChild);
   }).catch(() => vitrine.parentNode.remove());
 }
 
