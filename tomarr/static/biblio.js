@@ -1,4 +1,4 @@
-import { S, GENRES, NOMS, PARLEES, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, admin, cherchePour, mesure, lettre, isbnDe, lue, vignette, charger, asseoir } from "./outils.js";
+import { S, GENRES, NOMS, PARLEES, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, admin, cherchePour, mesure, lettre, isbnDe, lue, vignette, charger, asseoir, savoir } from "./outils.js";
 import { tranches, mur, ecarter, avanceDe, deTrop, lecture, livre, lireVite as lireLa } from "./cartes.js";
 import { allees, choixGenre, piste, derouler, couler, attente, memesRangs } from "./etal.js";
 import { lireEnvies, oublierEnvies, envies, envieDe, gestes, duo, suivreEnvies } from "./envies.js";
@@ -24,7 +24,8 @@ const unite = s => s.livres.length && s.livres.every(x => mesure(x.titre) === "C
 /* où est une envie dans la bibliothèque : {s} sa série, {v} son livre. Une série dont on n'a qu'un tome s'affiche comme un livre seul */
 export const placeDe = (x, b) => { const s = x.serie && b.tomes.get(x.serie); return { s, v: s ? null : x.livre ? b.par.get(x.livre) : x.serie && b.seuls.find(y => y.numero !== null && cleSerie(y.dessin, y.cle) === x.serie) }; };
 function preparer(r) {
-  const livres = r.livres.map(([id, titre, cle, numero, auteur, genre, couv, format, lisible, dessin, rayons, note, votes, ajout, an, langue, pages, isbn]) => ({ id, isbn, titre, cle, numero, auteur, genre, format, lisible: !!lisible, dessin, image: `/api/couverture/${id}?v=${couv}`, rayons: new Set(rayons), note, votes, rang: rangDe(note, votes), ajout, an, paru: an, pages, langues: new Set([langue || "fr"]), formats: new Set([format]) }));
+  const livres = r.livres.map(([id, titre, cle, numero, auteur, genre, couv, format, lisible, dessin, rayons, note, votes, ajout, an, langue, pages, isbn, aspect]) => ({ aspect, id, isbn, titre, cle, numero, auteur, genre, format, lisible: !!lisible, dessin, image: `/api/couverture/${id}?v=${couv}`, rayons: new Set(rayons), note, votes, rang: rangDe(note, votes), ajout, an, paru: an, pages, langues: new Set([langue || "fr"]), formats: new Set([format]) }));
+  for (const x of livres) if (x.aspect) savoir(x.image, x.aspect);
   const par = new Map(livres.map(x => [x.id, x])), series = r.series, tomes = new Map();
   for (const s of series) { s.k = cleSerie(s.dessin, s.cle); s.livres = []; tomes.set(s.k, s); }
   for (const x of livres) if (x.numero !== null) { x.s = tomes.get(cleSerie(x.dessin, x.cle)); x.s?.livres.push(x); }
