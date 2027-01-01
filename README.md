@@ -25,10 +25,10 @@
 
 * **Recherche** par titre, série, auteur, ISBN, EAN ou lien. Fiches : Apple Books, AniList, Audible, BnF, MangaDex, Open Library.
 * **Téléchargement** par torrent (qBittorrent avec Prowlarr, Jackett ou Torznab), catalogue OPDS, flux RSS ou site web.
-* **Choix de la version** selon la langue, le format, la qualité, la taille, les seeds et des mots-clés. Remplacement possible par une meilleure version.
+* **Choix de la version** selon la langue, le format, la qualité, la taille, les seeds, des mots-clés et les points donnés à chaque source. Remplacement possible par une meilleure version.
 * **Recherche manuelle** : versions disponibles sur toutes les sources, contenu de chaque lot, choix des tomes à télécharger.
 * **Suivi** des séries et des auteurs, calendrier des sorties.
-* **Suggestions** d'après les lectures, les notes et les coups de cœur de chacun.
+* **Suggestions** d'après les lectures, les notes et les coups de cœur de chacun, livres audio compris.
 * **Contrôle** des fichiers avant rangement : mauvais tome, page abîmée, doublon. En cas de doute, comparaison côte à côte.
 * **Rangement** dans [Grimmory](https://github.com/grimmory-tools/grimmory), avec fiche et couverture.
 * **Lecture** dans le navigateur, sur ordinateur et téléphone, y compris hors connexion. Position synchronisée entre les appareils.
@@ -269,7 +269,9 @@ Entre conteneurs, utiliser l'adresse IP de la machine ou le nom du service, pas 
 | Flux | URL du flux RSS |
 | Site | URL du site. Si la recherche n'est pas détectée, URL d'une page de résultats où le mot cherché est remplacé par `{recherche}` |
 
-MangaDex, WEBTOON et onze bibliothèques libres sont préconfigurés. Chaque source peut être mise en pause, préférée ou gardée en secours.
+MangaDex, WEBTOON et onze bibliothèques libres sont préconfigurés. Chaque source peut être mise en pause.
+
+Chaque source reçoit un nombre de points, 0 par défaut. Entre deux versions qui conviennent, celle de la source qui a le plus de points est téléchargée, même avec moins de seeds. Un nombre négatif place la source en dernier. Le titre, la langue, le format préféré et le minimum de seeds restent prioritaires.
 
 ### Profil de téléchargement
 
