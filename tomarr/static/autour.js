@@ -1,4 +1,4 @@
-import { h, api, icone, aller, visage, sansAccent } from "./outils.js";
+import { h, api, icone, aller, visage, sansAccent, parLigne, echelle } from "./outils.js";
 import { famille } from "./demander.js";
 import { livre } from "./cartes.js";
 import { piste } from "./etal.js";
@@ -37,8 +37,8 @@ export function alentours(place, o, vers) {
 }
 
 /* ---------- une longue série : quelques rangées autour de celui que l'on regarde, le reste sur demande ---------- */
-export function autourDe(place, n, k, tous, { dernier = -1, carte = 92, lignes = 2, avant = true } = {}) {
-  const cols = Math.max(3, Math.floor(((place.clientWidth || place.parentNode.clientWidth) + 12) / carte)), max = cols * lignes;
+export function autourDe(place, n, k, tous, { dernier = -1, serre = false, lignes = 2, avant = true } = {}) {
+  const petit = innerWidth <= 820, [base, ecart] = serre ? petit ? [92, 12] : [112, 16] : petit ? [66, 10] : [80, 12], cols = parLigne(place.clientWidth || place.parentNode.clientWidth, base, ecart, serre ? echelle() : 1), max = cols * lignes;
   if (tous || n <= max + cols) return { debut: 0, fin: n, court: false };
   let debut = Math.min(n - max, Math.max(0, Math.floor(Math.max(0, k) / cols) * cols - (avant && k > cols ? cols : 0)));
   if (dernier >= 0 && (k < 0 || k >= dernier && k < dernier + max)) debut = Math.min(n - max, dernier);  // ce qui est sous le doigt ne bouge pas
