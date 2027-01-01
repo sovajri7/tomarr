@@ -543,6 +543,16 @@ def rang_format(formats, ordre):
     return min((ordre.index(f) for f in (JUMEAUX.get(x, x) for x in formats) if f in ordre), default=None)
 
 
+def _forme(x):
+    x = JUMEAUX.get(x, x)
+    return "son" if x in EXT_AUDIO else FORMES.get(x, x)
+
+
+def prefere(formats, ordre):
+    """Ce fichier est-il de la sorte préférée ? Un CBR se lit comme un CBZ, un MP3 comme un M4B, et ce que le nom ne dit pas ne lui est pas reproché."""
+    return not formats or not ordre or _forme(ordre[0]) in map(_forme, formats)
+
+
 def contient(titre, mots_voulus):
     """Lesquels de ces mots, séparés par des virgules, sont dans le titre."""
     t = f" {norm(titre)} "
