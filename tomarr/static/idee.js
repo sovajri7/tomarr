@@ -13,7 +13,8 @@ const phrase = r => r.replace(/^(?:Parce que tu (?:as |veux )?\p{L}+|Un de tes g
 export const nomIdee = x => ({ genre: x.genre, serie: x.serie, titre: x.titre });  // ce que retient un « non »
 export function carteIdee(x, apresNon) {
   const nom = x.serie || x.titre, audio = x.genre === "audio", cible = cibleDe(x), e = h("article", { class: "conseil", "data-g": x.genre });
-  const vu = h("button", { type: "button", class: "conseil-quoi", onclick: () => versFiche(x), "aria-label": `Voir la fiche de ${nom}` }, h("span", { class: "vignette" + (audio ? " carree" : "") }, image(x.image, nom, false, "petite", x.auteur)),
+  const face = h("span", { class: "vignette" + (audio ? " carree" : "") }, image(x.image, nom, false, "petite", x.auteur)); face.former = r => e.style.setProperty("--r", r.toFixed(3));
+  const vu = h("button", { type: "button", class: "conseil-quoi", onclick: () => versFiche(x), "aria-label": `Voir la fiche de ${nom}` }, face,
     h("span", { class: "conseil-dit" }, h("b", {}, nom), h("span", {}, x.tomes > 1 ? unites(x.tomes, x.titre) + (x.auteur ? `, ${x.auteur}` : "") : x.auteur), x.raison && h("em", {}, phrase(x.raison)), x.resume && h("small", { translate: "no" }, x.resume)));
   e.x = x;
   e.maj = () => refaire(e, vu, h("div", { class: "conseil-gestes" }, h("button", { type: "button", class: "bouton", "aria-label": `${audio ? "Écouter" : "Lire"} ${nom}`, onclick: () => lire(x.lire, x.genre) }, icone(audio ? "ecouter" : "lecture"), audio ? "Écouter" : "Lire"), ronds(cible, () => e.maj()),
