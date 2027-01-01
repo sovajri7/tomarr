@@ -1,4 +1,4 @@
-import { LOC } from "./langue.js";
+import { LOC, tr } from "./langue.js";
 export const racine = document.getElementById("racine");
 export const GENRES = [["tout", "Tout"], ["livre", "Livres"], ["bd", "BD"], ["comic", "Comics"], ["manga", "Mangas"], ["webtoon", "Webtoons"], ["audio", "Livres audio"]];
 export const NOMS = { livre: "Livre", bd: "BD", comic: "Comic", manga: "Manga", webtoon: "Webtoon", audio: "Livre audio" };
@@ -96,7 +96,7 @@ const TRACES = {
   telephone: "M8.5 2.8h7A1.7 1.7 0 0117.2 4.5v15a1.7 1.7 0 01-1.7 1.7h-7a1.7 1.7 0 01-1.7-1.7v-15A1.7 1.7 0 018.5 2.8zM11 18.2h2",
   liseuse: "M7.5 3.5h9A1.5 1.5 0 0118 5v14a1.5 1.5 0 01-1.5 1.5h-9A1.5 1.5 0 016 19V5a1.5 1.5 0 011.5-1.5zM9 8h6M9 11h6M9 14h3.5",
 
-  lecture: "M8 5.5v13l10.5-6.5z", pauser: "M8.5 5.5v13M15.5 5.5v13", recule: "M11 6L5 12l6 6M19 6l-6 6 6 6", avance: "M13 6l6 6-6 6M5 6l6 6-6 6",
+  lecture: "M8 5.5v13l10.5-6.5z", pauser: "M8.5 5.5v13M15.5 5.5v13", recule30: "M3.500 12.500a8.600 8.600 0 108.600-8.600 9 9 0 00-6.300 2.600L3.500 8.700M3.500 4v4.700h4.700", avance30: "M20.500 12.500a8.600 8.600 0 11-8.600-8.600 9 9 0 016.300 2.600l2.300 2.200M20.500 4v4.700h-4.700", recule: "M11 6L5 12l6 6M19 6l-6 6 6 6", avance: "M13 6l6 6-6 6M5 6l6 6-6 6",
   ecouter: "M4.5 15a7.5 7.5 0 0115 0M4.5 15v3.5h3V14h-3zM19.5 15v3.5h-3V14h3z", texte: "M4 18L8.5 6h1L14 18M5.8 14h6.4M15 18l2.8-7h.9L21.5 18M16.1 15.5h4.4",
   pleinecran: "M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15", partager: "M12 15V4M8 7.5L12 4l4 3.5M6 11v8.5h12V11", personne: "M12 11.5a3.8 3.8 0 100-7.6 3.8 3.8 0 000 7.6zM4.5 20a7.5 7.5 0 0115 0", personnes: "M9 11.5a3.3 3.3 0 100-6.6 3.3 3.3 0 000 6.6zM2.8 19a6.3 6.3 0 0112.4 0M15.5 5.2a3.3 3.3 0 010 6.1M17.5 13.6a6.3 6.3 0 013.7 5.4",
   etagere: "M4 19.5h16M6 19.5v-13h3.5v13M9.5 8.5H13v11M14.2 9.3l3.2-.9 2.9 10.7", signet: "M7 4h10v16l-5-4-5 4z", listes: "M4.5 6.5h.01M9 6.5h10.5M4.5 12h.01M9 12h10.5M4.5 17.5h.01M9 17.5h10.5", cadenas: "M6.5 11h11v8.5h-11zM9 11V8.2a3 3 0 016 0V11M12 14.5v1.6", corriger: "M5 19l1-4L16.5 4.5l3 3L9 18z", telecharger: "M12 4v11M7.5 11L12 15.5 16.5 11M5 19.5h14", corbeille: "M5 7h14M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10.5 11v5M13.5 11v5",
@@ -175,6 +175,8 @@ export function icone(nom) {
   const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), t = document.createElementNS("http://www.w3.org/2000/svg", "path");
   s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); t.setAttribute("d", TRACES[nom]); s.append(t); return s;
 }
+/* un résumé comme il se lit : sans les signes de mise en forme des catalogues, ni ligne vide */
+export const lisse = t => (t || "").replace(/(^|[\s('"«])([_*]{1,3})(?=\S)([^_*\n]+?)\2(?=$|[\s.,;:!?)'"»…-])/g, "$1$3").replace(/[ \t]*\n\s*/g, "\n").trim();
 export function fenetre(titre, attrs = {}) {
   const d = h("dialog", { "aria-label": titre, onclose: () => d.remove(), onclick: e => { if (e.target === d) d.close(); }, ...attrs });
   document.body.append(d); return d;
@@ -368,20 +370,40 @@ export function poserTete() {
   pinceau ||= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
   pinceau.fillStyle = c; pinceau.fillRect(0, 0, 1, 1); document.querySelector("meta[name=theme-color]").content = `rgb(${[...pinceau.getImageData(0, 0, 1, 1).data].slice(0, 3).join(",")})`;
 }
-export function couleur(genre) {
+/* les couleurs d'une couverture, pour un seul morceau de l'écran */
+export const colorer = (e, c) => { if (c) for (const k of ["t", "k", "l"]) e.style.setProperty("--" + k, c[k].toFixed(3)); e.classList.toggle("clair", c?.l > .68); };
+export function couleur(genre, src) {
   S.couleur = genre && genre !== "tout" ? genre : ""; document.body.dataset.g = S.couleur;
-  const f = FAMILLES[S.couleur]; teindre(f && { t: f[0], k: 1, l: f[1] });
+  const f = FAMILLES[S.couleur]; teindre(sues.get(vignette([src].flat()[0], "petite")) || f && { t: f[0], k: 1, l: f[1] });
 }
-/* la couleur d'une couverture : la teinte qui y tient le plus de place, et sa vivacité */
-const lues = new Map();
+/* la couleur d'une couverture : la teinte qui y tient le plus de place, et sa vivacité. Une fois connue elle est retenue, et la page s'ouvre avec elle */
+const lues = new Map(), SUES = "tomarr-couleurs", sues = new Map((() => { try { return JSON.parse(localStorage.getItem(SUES)) || []; } catch { return []; } })()); let aNoter = 0;
+function retenirTeinte(u, c) {
+  sues.delete(u); sues.set(u, c); while (sues.size > 300) sues.delete(sues.keys().next().value);
+  clearTimeout(aNoter); aNoter = setTimeout(() => { try { localStorage.setItem(SUES, JSON.stringify([...sues])); } catch { /* navigation privée, ou plus de place */ } }, 900); return c;
+}
 export function teinteDe(src) {
-  const u = vignette(src, "mini"); if (!u) return Promise.resolve(null);
+  const u = vignette(src, "mini"), c = sues.get(vignette(src, "petite")); if (!u) return Promise.resolve(null); if (c) return Promise.resolve(c);
   if (!lues.has(u)) {
     if (lues.size > 200) lues.delete(lues.keys().next().value);
-    lues.set(u, charger(u).then(peser).catch(() => { lues.delete(u); return null; }));
+    lues.set(u, charger(u).then(i => retenirTeinte(vignette(src, "petite"), peser(i))).catch(() => { lues.delete(u); return null; }));
   }
   return lues.get(u);
 }
+/* la couverture que l'on touche est déjà là : sa couleur se lit avant que la page change */
+addEventListener("click", e => {
+  const i = e.target.closest?.("button,a")?.querySelector(".dos img,.vignette img,img.jaquette"), u = i?.complete && i.naturalWidth && i.getAttribute("src")?.replace(/&g=\d$/, "");
+  if (u && /^\/api\/(image|couverture)/.test(u) && !sues.has(u)) try { retenirTeinte(u, peser(i)); } catch { /* la page la lira elle-même */ }
+}, true);
+/* un titre prend la place qu'il y a : sa largeur pour un corps de 1, sur une ligne (--un) et coupé en deux au mieux (--deux). Le reste est dans la feuille de style */
+let regle = null;
+export function titrer(h1) {
+  regle ||= h("h1", { class: "regle", "aria-hidden": "true" }); regle.textContent = h1.textContent; document.body.append(regle);
+  const mots = regle.textContent.split(" "), n = regle.firstChild, r = document.createRange(), large = (a, b) => { r.setStart(n, a); r.setEnd(n, b); return r.getBoundingClientRect().width / 100; };
+  if (n) { const un = large(0, n.length); let deux = un, k = 0; for (const m of mots.slice(0, -1)) { k += m.length + 1; deux = Math.min(deux, Math.max(large(0, k - 1), large(k, n.length))); } h1.style.setProperty("--un", un.toFixed(3)); h1.style.setProperty("--deux", deux.toFixed(3)); }
+  regle.remove(); return h1;
+}
+document.fonts?.ready.then(() => document.querySelectorAll(".propos h1").forEach(titrer));
 function peser(i) {
   const L = 20, H = 30, c = Object.assign(document.createElement("canvas"), { width: L, height: H }).getContext("2d", { willReadFrequently: true });
   c.drawImage(i, 0, 0, L, H);
@@ -412,7 +434,10 @@ export function auMenu() {
 const REGLAGES = { id: "reglages", nom: "Réglages", signe: "reglages" };
 /* dans quelle partie du menu vit chaque page, et où l'on y cherche */
 const PARTIES = { accueil: "accueil", decouvrir: "decouvrir", categorie: "decouvrir", auteur: "decouvrir", recherche: "decouvrir", fiche: "decouvrir", collection: "collection", chez: "collection", serie: "collection", livre: "collection", hors: "hors", liste: "liste", laliste: "communaute", profil: "profil", calendrier: "calendrier", demandes: "demandes", "a-la-main": "demandes", communaute: "communaute", reglages: "reglages", "premiers-pas": "reglages" };
-const INVITES = { decouvrir: "À ajouter : titre, auteur, ISBN, EAN", collection: "Dans la bibliothèque : titre, auteur, ISBN", liste: "Dans la bibliothèque : titre, auteur, ISBN", "": "Titre, auteur, ISBN ou EAN" };
+/* ce que dit la barre de recherche, du plus long au plus court : elle montre le premier qui tient, jamais un texte coupé */
+const CHEZ = ["Dans la bibliothèque : titre, auteur, ISBN", "Dans la bibliothèque", "Bibliothèque"], INVITES = { decouvrir: ["À ajouter : titre, auteur, ISBN, EAN", "À ajouter : titre, auteur", "Titre ou auteur"], collection: CHEZ, liste: CHEZ, "": ["Titre, auteur, ISBN ou EAN", "Titre, auteur ou ISBN", "Titre ou auteur"] };
+const toise = document.createElement("canvas").getContext("2d"); let place = 0;
+const inviter = c => { c.placeholder = place ? c.dits.find(t => toise.measureText(tr(t)).width <= place) || c.dits.at(-1) : c.dits[0]; };
 /* un ISBN ou l'EAN d'un livre, avec ou sans tirets, avec ou sans les petits chiffres à droite du code-barres : toujours rendu à treize chiffres, ou rien */
 export function isbnDe(q) {
   if (!/^[\s\w:.-]*$/.test(q) || !/^(?:\s*(?:isbn|ean)[\s:-]*(?:1[03](?=[\s:-])[\s:-]*)?)?[\dxX\s.-]+$/i.test(q)) return "";
@@ -445,7 +470,8 @@ export const pastille = (nom, classe = "", sienne) => {
 };
 export function monter() {
   if (coquille?.main.isConnected) return coquille;
-  const champ = h("input", { type: "search", id: "q", autocomplete: "off", spellcheck: "false", enterkeyhint: "search" });
+  const champ = h("input", { type: "search", id: "q", autocomplete: "off", spellcheck: "false", enterkeyhint: "search" }); champ.dits = INVITES[""];
+  new ResizeObserver(([x]) => { const s = getComputedStyle(champ); toise.font = `${s.fontWeight} ${s.fontSize} ${s.fontFamily}`; place = x.contentRect.width - 2; inviter(champ); }).observe(champ); document.fonts?.ready.then(() => inviter(champ));
   const effacer = h("button", { type: "button", class: "effacer", "aria-label": "Effacer la recherche", hidden: true, onclick: () => { champ.value = ""; champ.dispatchEvent(new Event("input")); champ.focus(); } }, icone("croix"));
   const quete = h("form", { class: "quete", role: "search", onsubmit: e => { e.preventDefault(); S.chercher(champ.value, true); if (matchMedia("(hover:none)").matches) champ.blur(); } }, icone("loupe"), champ, h("kbd", { "aria-hidden": "true" }, "/"), effacer);
   champ.addEventListener("input", () => { effacer.hidden = !champ.value; S.chercher(champ.value); });
@@ -474,7 +500,7 @@ export function situer(vue) {
   const { nav, champ, effacer } = coquille, ici = PARTIES[vue] || "";
   for (const b of nav.querySelectorAll("button")) b.dataset.vue === ici || b.dataset.plus?.split(" ").includes(ici) ? b.setAttribute("aria-current", "page") : b.removeAttribute("aria-current");
   nav.classList.toggle("en-reglages", ici === "reglages"); for (const [q, x] of [[".vers-hors", "hors"], [".chez-moi", "profil"]]) document.querySelector(q)?.toggleAttribute("aria-current", ici === x);
-  champ.placeholder = INVITES[ici] || INVITES[""]; champ.setAttribute("aria-label", champ.placeholder);
+  champ.dits = INVITES[ici] || INVITES[""]; inviter(champ); champ.setAttribute("aria-label", champ.dits[0]);
   if (!["recherche", "chez"].includes(vue) && document.activeElement !== champ) { champ.value = ""; effacer.hidden = true; }
 }
 export function cadre(vue, ...contenu) {
