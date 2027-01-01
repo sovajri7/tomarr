@@ -356,13 +356,21 @@ async def apple(q, media="ebook", limite=50):
 
 
 # ---------- Audible ----------
+RE_ICI = re.compile(r"\s*[(\[](?:french|english|german|spanish|italian|portuguese) edition[)\]]", re.I)  # « Fourth Wing (French Edition) » : la page le dit déjà
+
+
+RE_MOITIE = re.compile(r"(?:volume|tome|partie|livre|part) (\d+)", re.I)
+
+
 def _audible(p):
     s = next(iter(p.get("series") or []), None)
+    if not s and (m := RE_MOITIE.fullmatch((p.get("subtitle") or "").strip())):
+        s = {"title": p.get("title") or "", "sequence": m[1]}  # écrit sous le titre seulement : les deux moitiés d'un roman portaient le même nom
     n = re.match(r"\d+(\.\d+)?", (s or {}).get("sequence") or "")
     img = (p.get("product_images") or {}).get("500")
     avis = (p.get("rating") or {}).get("overall_distribution") or {}
     return oeuvre(id=f"audible:{p['asin']}", source="Audible", genre="audio", asin=p["asin"],
-                  serie=s["title"] if s else None, numero=nombre(n[0]) if n else None, titre=p.get("title") or "",
+                  serie=RE_ICI.sub("", s["title"]) if s else None, numero=nombre(n[0]) if n else None, titre=RE_ICI.sub("", p.get("title") or ""),
                   auteurs=[a["name"] for a in p.get("authors") or [] if " — " not in a["name"] and " - " not in a["name"]],
                   lecteurs=[a["name"] for a in p.get("narrators") or []], date=p.get("release_date"),
                   annee=int((p.get("release_date") or "0")[:4]) or None, editeur=p.get("publisher_name"),
@@ -388,7 +396,16 @@ def digne(o, neuf=False):
     return connu and (neuf or o["avis"] >= 3) or o["avis"] >= 250 and (o["note"] or 0) >= 4.4
 
 
-async def audible(q=None, limite=20, tri=None, categorie=None, page=1, auteur=None, langues=(None, "french"), voix=None):
+PARLE = {"fr": "french", "en": "english", "es": "spanish", "de": "german", "it": "italian", "pt": "portuguese"}  # comme Audible les nomme
+
+
+def _a_ecouter(x):
+    """Un vrai livre, lu par quelqu'un : ni podcast, ni voix de synthèse, ni fiche de vingt minutes."""
+    return bool(x.get("title")) and not RE_ROBOT.search(f"{x.get('publisher_name')} {[n.get('name') for n in x.get('narrators') or []]}") and "podcast" not in f"{x.get('content_type')} {x.get('content_delivery_type')}".lower() and (x.get("runtime_length_min") or 0) > 45
+
+
+async def audible(q=None, limite=20, tri=None, categorie=None, page=1, auteur=None, langues=None, voix=None):
+    langues = langues or (None, "french" if categorie else PARLE[regles.maison()])  # ses rayons sont ceux de la France
     p = {"num_results": limite, "response_groups": "contributors,media,product_attrs,product_desc,product_extended_attrs,series,rating", "image_sizes": "500",
          "products_sort_by": tri or ("Relevance" if q else "BestSellers")}
     if q:
@@ -402,15 +419,14 @@ async def audible(q=None, limite=20, tri=None, categorie=None, page=1, auteur=No
     if page > 1:
         p["page"] = page
     j = await _json(f"https://api.audible.{'fr' if categorie else PAYS[regles.maison()][2]}/1.0/catalog/products", params=p)
-    return [_audible(x) for x in j.get("products") or []
-            if x.get("title") and not RE_ROBOT.search(f"{x.get('publisher_name')} {[n.get('name') for n in x.get('narrators') or []]}") and "podcast" not in f"{x.get('content_type')} {x.get('content_delivery_type')}".lower() and x.get("language") in langues and (x.get("runtime_length_min") or 0) > 45]
+    return [_audible(x) for x in j.get("products") or [] if _a_ecouter(x) and x.get("language") in langues]
 
 
 async def audible_proches(asin):
     """Ce que les auditeurs de ce livre ont aussi écouté."""
-    j = await _json(f"https://api.audible.fr/1.0/catalog/products/{asin}/sims", 7 * JOUR, params={"similarity_type": "RawSimilarities", "num_results": 30, "image_sizes": "500",
+    j = await _json(f"https://api.audible.{PAYS[regles.maison()][2]}/1.0/catalog/products/{asin}/sims", 7 * JOUR, params={"similarity_type": "RawSimilarities", "num_results": 30, "image_sizes": "500",
                     "response_groups": "contributors,media,product_attrs,product_desc,product_extended_attrs,series,rating"})
-    return [o for x in j.get("similar_products") or [] if x.get("title") and x.get("language") in (None, "french") and digne(o := _audible(x), True)]
+    return [o for x in j.get("similar_products") or [] if _a_ecouter(x) and x.get("language") in (None, PARLE[regles.maison()]) and digne(o := _audible(x), True)]
 
 
 # ---------- lire chez l'éditeur ----------
