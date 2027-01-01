@@ -384,6 +384,8 @@ Readers see their own requests. Moderators and admins see every request, who mad
 
 Manga opens from right to left. The direction is changed in the reader settings.
 
+Audiobooks open in a player with chapters, speed and a sleep timer. Playback continues while browsing the app.
+
 ### Mobile application
 
 Requires an `https` address ([Reverse proxy](#reverse-proxy)).
