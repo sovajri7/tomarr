@@ -60,18 +60,46 @@ def maj(i, **k):
     base.executer(f"UPDATE telechargements SET {','.join(c + '=?' for c in k)} WHERE id=?", *k.values(), i)
 
 
+def oublier(i):
+    """Retire un téléchargement de la liste. Ce qu'il a rangé garde son origine : sans elle, on ne saurait plus quelle version refuser le jour où le livre se révèle faux."""
+    l = base.sql("SELECT oeuvre FROM telechargements WHERE id=? AND etat='termine'", i)
+    with base.ensemble():
+        base.executer("DELETE FROM depots WHERE telechargement=? AND (etat<>'range' OR ?)", i, not l)
+        if l and base.sql("SELECT 1 FROM depots WHERE telechargement=? LIMIT 1", i):
+            o = json.loads(l[0]["oeuvre"])
+            maj(i, vide=1, oeuvre=json.dumps({**o, "tomes": [{"numero": t.get("numero"), "titre": t.get("titre") or ""} for t in o["tomes"]]}, ensure_ascii=False))
+        else:
+            base.executer("DELETE FROM telechargements WHERE id=?", i)
+
+
+def _image(l, o, t, arrives):
+    """Arrivé : la couverture du livre rangé, celle que tu vois partout ailleurs. En route : celle du premier tome attendu."""
+    from . import avoir, parcourir
+    x, rangs = o["oeuvre"], sorted({d["numero"] for d in arrives if d["etat"] == "range"} - {None}) or sorted({*json.loads(l["attendus"])} - {None})
+    if l["etat"] == "termine":
+        if x.get("est_serie"):
+            sienne = next((u for n in rangs[:1] if (u := avoir.visage(x, n))), None)
+        else:
+            f = bibliotheque.exemplaires(x, attendre=False).get(None) if x.get("titre") and x.get("auteurs") is not None else None
+            sienne = parcourir.image(f) if f and f.get("couv") else None
+        if sienne:
+            return sienne
+    par = {y.get("numero"): y.get("image") for y in o["tomes"]}
+    return next((par[n] for n in rangs if par.get(n)), None) or t.get("image") or x.get("image")
+
+
 def liste():
     from . import comparer
     r, depots = [], grimmory.par_telechargement()
     manque = {l["telechargement"]: l["n"] for l in base.sql("SELECT telechargement, count(*) n FROM colis WHERE fait=0 GROUP BY telechargement")}
-    for l in base.sql("SELECT * FROM telechargements ORDER BY id DESC LIMIT 200"):
+    for l in base.sql("SELECT * FROM telechargements WHERE NOT vide ORDER BY id DESC LIMIT 200"):
         o = json.loads(l["oeuvre"])
         t = next((t for t in o["tomes"] if t.get("numero") == o["numero"]), {}) if o["numero"] is not None else {}
         v = json.loads(l["version"])
         v["direct"] = bool(v.pop("direct", None))  # une adresse de flux peut porter une clé : elle reste ici
         r.append({"id": l["id"], "cree": l["cree"], "etat": l["etat"], "progres": l["progres"], "message": l["message"],
                   **({"oeuvre": {k: o["oeuvre"].get(k) for k in ("id", "source", "genre", "titre", "serie", "est_serie", "auteurs", "image", "refs", "numero")}} if l["etat"] == "termine" else {}), "titre": o["oeuvre"]["titre"], "serie": o["oeuvre"].get("serie"), "genre": o["oeuvre"]["genre"], "numero": o["numero"],
-                  "image": t.get("image") or o["oeuvre"].get("image"), "version": v, "sortie": json.loads(l["sortie"]), "demande": l["demande"], "depots": comparer.tien(depots.get(l["id"], []), o),
+                  "image": _image(l, o, t, depots.get(l["id"], [])), "version": v, "sortie": json.loads(l["sortie"]), "demande": l["demande"], "depots": comparer.tien(depots.get(l["id"], []), o),
                   "attendus": json.loads(l["attendus"]), "muet": bool(l["muet"]), "remplace": l["remplace"] != "{}", "maj": l["maj"], "manque": manque.get(l["id"], 0) if l["etat"] == "termine" else 0})
     return r
 
