@@ -7,7 +7,7 @@ import re
 import secrets
 import time
 
-from . import base, bibliotheque, couvertures, grimmory, logos, pose
+from . import base, bibliotheque, couvertures, grimmory, logos, pose, relais
 
 journal = logging.getLogger("uvicorn.error")
 DOSSIER = base.CONFIG / "miniatures"
@@ -18,6 +18,17 @@ _main, _sans = {}, {}  # les dernières montrées, et les livres sans couverture
 
 def _chemin(i, edition, g):
     return DOSSIER / f"{i % 100:02d}" / f"{i}-{edition}-{LARGES[g]}"
+
+
+def adresse(i, edition):
+    return f"/api/couverture/{i}?v={edition or 0}"
+
+
+def _mesurer(i, edition, b):
+    """La page connaît sa forme avant de la montrer."""
+    l, h = couvertures.dimensions(b)
+    if l and relais.aspect(adresse(i, edition)) is None:
+        relais._retenir_forme(adresse(i, edition), h / l)
 
 
 def _entiere(i, edition, c=None):
@@ -75,6 +86,8 @@ def prendre(i, edition="", g=0, c=None):
             _sans[i, edition] = time.time()
             return None
         _garder(p, b, i, g)
+    if not g:
+        _mesurer(i, edition, b)
     return _retenir((i, edition, g), (logos.nature(b), b)) if g != 1 else (logos.nature(b), b)
 
 
@@ -87,7 +100,7 @@ def _a_faire():
         for n in la:
             if (m := RE_NOM.match(n)) and int(m[1]) not in vivants:
                 (DOSSIER / f"{int(m[1]) % 100:02d}" / n).unlink(missing_ok=True)
-    return sorted((x for x in l if f"{x[0]}-{x[1]}-{LARGES[0]}" not in la), reverse=True)
+    return sorted((x for x in l if f"{x[0]}-{x[1]}-{LARGES[0]}" not in la or relais.aspect(adresse(*x)) is None), reverse=True)
 
 
 def _faire(l):
