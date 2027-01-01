@@ -1,4 +1,4 @@
-import { h, fil, api, annoncer, majuscule, icone, image, vignette, charger, enVue, fenetre, num, mesure } from "./outils.js";
+import { h, fil, api, annoncer, majuscule, icone, image, vignette, charger, enVue, fenetre, num, mesure, niveler, asseoir } from "./outils.js";
 import { champ, dire, segments } from "./compte.js";
 
 const nomDe = d => d.serie ? `${d.serie}, ${mesure(d.titre).toLowerCase()} ${num(d.numero)}` : d.titre;
@@ -43,19 +43,19 @@ export function changerCouverture(d, page, serie = false) {
     try {
       const l = await api(`livre/${d.id}/habits`); if (!entiere) return;
       dire(dit, l.length ? "Tous les tomes prennent la couverture de l'édition que tu choisis." : "Aucune édition complète trouvée pour cette série.");
-      mur.append(...l.map(x => h("button", { type: "button", onclick: () => { f.close(); habiller(d, page, vignette(x.image, "petite"), async () => { await api(`livre/${d.id}/habits`, "PUT", { langue: x.langue }); return { image: vignette(x.image, "grande") }; }, "Les tomes changent un par un"); } }, image(x.image, x.nom, true, "petite"), h("small", {}, `${x.nom}, ${x.n} tome${x.n > 1 ? "s" : ""}${x.n < x.sur ? ` sur ${x.sur}` : ""}`))));
+      mur.append(...l.map(x => h("button", { type: "button", class: "gout", onclick: () => { f.close(); habiller(d, page, vignette(x.image, "petite"), async () => { await api(`livre/${d.id}/habits`, "PUT", { langue: x.langue }); return { image: vignette(x.image, "grande") }; }, "Les tomes changent un par un"); } }, h("span", { class: "dos" }, image(x.image, x.nom, true, "petite")), h("small", {}, `${x.nom}, ${x.n} tome${x.n > 1 ? "s" : ""}${x.n < x.sur ? ` sur ${x.sur}` : ""}`))));
     } catch (x) { if (entiere) dire(dit, majuscule(x.message), "ko"); }
   }
   const quoi = h("p", { class: "dit" }), nommer = () => { quoi.textContent = entiere ? d.serie : nomDe(d) + (chapitre ? ". Tous les chapitres de la série prendront celle que tu choisis." : ""); };
-  const f = fenetre("Changer la couverture", { class: "choix-face", autofocus: true, onclose: () => { r.arreter(); f.remove(); } }), dit = h("p", { class: "dit", role: "status" }), mur = h("div", { class: "faces" + (audio ? " carrees" : "") });
+  const f = fenetre("Changer la couverture", { class: "choix-face", autofocus: true, onclose: () => { r.arreter(); f.remove(); } }), dit = h("p", { class: "dit", role: "status" }), mur = niveler(h("div", { class: "mur serre faces" + (audio ? " carres" : "") }));
   const poser = (apercu, envoyer) => { f.close(); habiller(d, page, apercu, envoyer, chapitre ? "Couverture changée, les autres chapitres suivent" : "Couverture changée"); };
   const prendre = (url, mini) => poser(mini, () => api(`livre/${d.id}/couverture`, "PUT", { url }));
   const vues = new Set();
   const r = recolte(dit, () => { mur.replaceChildren(); vues.clear(); }, x => {
     if (vues.has(x.url)) return; vues.add(x.url);
     const i = h("span", { class: "arrive" });
-    enVue(i, () => charger(vignette(x.mini, "petite")).then(y => y.naturalWidth < 60 || !audio && y.naturalWidth > y.naturalHeight * 1.15 ? b.remove() : i.replaceWith(y), () => b.remove()));
-    const b = h("button", { type: "button", title: x.titre || x.de, "aria-label": `Prendre cette couverture, ${x.titre || x.de}`, onclick: () => prendre(x.url, vignette(x.mini, "petite")) }, i, h("small", {}, x.titre || (x.l ? `${x.l} × ${x.h}` : x.de)));
+    enVue(i, () => charger(vignette(x.mini, "petite")).then(y => y.naturalWidth < 60 || !audio && y.naturalWidth > y.naturalHeight * 1.15 ? b.remove() : (i.replaceWith(y), asseoir(y)), () => b.remove()));
+    const b = h("button", { type: "button", class: "gout", title: x.titre || x.de, "aria-label": `Prendre cette couverture, ${x.titre || x.de}`, onclick: () => prendre(x.url, vignette(x.mini, "petite")) }, h("span", { class: "dos" }, i), h("small", {}, x.titre || (x.l ? `${x.l} × ${x.h}` : x.de)));
     mur.append(b);
   });
   const c = h("input", { class: "champ", type: "search", value: mots, "aria-label": "Chercher une couverture, ou coller l'adresse d'une image", placeholder: "Un titre, ou l'adresse d'une image", autocomplete: "off", enterkeyhint: "search" });
