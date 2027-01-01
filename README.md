@@ -348,7 +348,8 @@ Un lecteur voit ses propres demandes. Un modérateur ou un admin voit toutes les
 
 * Une demande sans résultat est relancée automatiquement.
 * Les tomes qui manquent aux catalogues sont déduits de la série et recherchés.
-* Une autre édition ou une autre langue est proposée quand la version demandée n'existe pas. Un refus est définitif.
+* Une autre édition ou une autre langue est proposée quand la version demandée n'existe pas. Un refus est définitif, même si le même fichier revient sous un autre nom.
+* Une version qui n'a pas assez de seeds est signalée sur la demande. **Plus** permet de la prendre quand même.
 * Un fichier douteux n'est pas rangé. **Comparer** l'affiche à côté du livre présent : couverture, pages, longueur, début du texte.
 * Fichier incorrect : **Plus > Gérer ce livre > Ce n'est pas le bon livre**. Le fichier est supprimé et la recherche repart.
 
