@@ -1,4 +1,4 @@
-import { h, fil, annoncer, majuscule, icone, fenetre, image, sansAccent, num } from "./outils.js";
+import { h, fil, annoncer, majuscule, icone, fenetre, image, sansAccent, num, niveler } from "./outils.js";
 import { lireCollection, trouver } from "./biblio.js";
 
 /* ---------- choisir des livres : des propositions, une recherche ici puis dans les catalogues, et l'on touche ceux que l'on veut ----------
@@ -8,7 +8,7 @@ export const deSerie = s => ({ cible: { s }, nom: s.nom, image: s.image, auteur:
 export const deLivre = x => ({ cible: { x }, nom: x.s && x.numero !== null ? `${x.s.nom} ${num(x.numero)}` : x.titre, image: x.image, auteur: x.auteur, genre: x.genre });
 export const deCatalogue = o => ({ cible: { o }, nom: o.serie || o.titre, image: o.image, auteur: o.auteurs[0], genre: o.genre });
 export async function piocher({ titre, signe, proposer, pris, toucher, dire, fini }) {
-  const d = fenetre(titre, { class: "choix-livre dire-gouts " + signe }), place = h("div", { class: "mur serre" }), n = h("p", { class: "dit" }), autres = h("button", { type: "button", class: "bouton doux", onclick: () => remplir() }, icone("recharger"), "D'autres titres");
+  const d = fenetre(titre, { class: "choix-livre dire-gouts " + signe }), place = niveler(h("div", { class: "mur serre" })), n = h("p", { class: "dit" }), autres = h("button", { type: "button", class: "bouton doux", onclick: () => remplir() }, icone("recharger"), "D'autres titres");
   const q = h("input", { type: "search", class: "champ", placeholder: "Titre, série ou auteur", "aria-label": "Chercher un livre", autocomplete: "off", spellcheck: "false", enterkeyhint: "search" });
   let bouges = 0, tour = 0, minuterie = null, coupe = null; const compter = () => { n.textContent = dire(); };
   d.append(h("header", {}, h("h2", {}, titre), n, h("form", { class: "chercher-ici", onsubmit: e => { e.preventDefault(); q.blur(); } }, q)), h("div", { class: "corps" }, place), h("footer", {}, h("button", { type: "button", class: "bouton", onclick: () => d.close() }, "Terminé"), autres));
