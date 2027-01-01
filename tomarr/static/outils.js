@@ -225,8 +225,8 @@ export function niveler(e, seule) {
   };
   const lire_ = () => {
     const mettre = (c, t, f) => mises.get(c) === t ? null : () => { mises.set(c, t); f(c.style); };
-    /* de petites couvertures : tous les titres de la rangée se resserrent, ou aucun. De toutes petites : le titre prend la largeur et le bouton passe sur la couverture */
-    const serrer = l => { e.classList.toggle("menue", l < 128); e.classList.toggle("infime", l < (innerWidth > 820 ? 96 : 108)); };
+    /* de petites couvertures : tous les titres de la rangée se resserrent, ou aucun. En « Petites », ou sur un téléphone étroit : le titre prend la largeur et le bouton passe sur la couverture */
+    const serrer = l => { e.classList.toggle("menue", l < 128); e.classList.toggle("infime", document.documentElement.dataset.taille === "petite" || l < (innerWidth > 820 ? 96 : 108)); };
     if (seule) {
       const l = [...e.children].filter(c => c.matches(".livre")), faire = formesDe(l).map((f, i) => mettre(l[i], f.toFixed(3), s => s.setProperty("--f", f.toFixed(3)))), haut = l[0]?.querySelector(".dos")?.offsetHeight;
       return () => { if (haut) serrer(haut / (e.matches(".carres") ? 1 : 1.5)); faire.forEach(f => f?.()); };
