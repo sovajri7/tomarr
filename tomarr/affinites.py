@@ -125,7 +125,7 @@ def version():
 def _poids_genres():
     """Un genre rare dit plus qu'un genre que la moitié de la bibliothèque porte."""
     v = _etat.get("lots", (None,))[0]
-    if _etat.get("genres", (None,))[0] != v:
+    if "genres" not in _etat or _etat["genres"][0] != v:  # la bibliothèque n'a pas encore été lue : tout pèse pareil
         n = collections.Counter(g for l in lots().values() for g in genres_de(l))
         t = len(lots()) or 1
         _etat["genres"] = (v, {g: math.log(1 + t / k) for g, k in n.items()})
