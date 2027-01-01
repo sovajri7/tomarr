@@ -495,6 +495,21 @@ def _couverture(tomes, n, fiche, nom, o=None):
         return fiche.get("thumbnailUrl")
 
 
+def _face(fiche, nom, o):
+    """Un livre numérisé se présente parfois par sa page de titre, du noir sur du blanc : la couverture de cette édition la remplace, quand un catalogue l'a. None : Grimmory garde celle du fichier."""
+    from . import lecture, sources
+    u = fiche.get("thumbnailUrl")
+    try:
+        b = couvertures.prendre(u) if u else lecture.face(base.BOOKDROP / nom, lecture.sorte(fichiers.ext(nom)))
+        if not b or couvertures.planche(b):
+            for v in (*sources.images_isbn(fiche.get("isbn13")), o.get("image") and couvertures.taille(o["image"], True)):
+                if couvertures.nette(b := couvertures.prendre(v)) and not couvertures.planche(b):
+                    return v
+    except Exception as x:  # une couverture ne doit jamais empêcher un livre d'être rangé
+        journal.warning("couverture de %s : %r", nom, x)
+    return u
+
+
 _relu, _absents = {"quand": 0}, {}
 DEJA, A_VERIFIER = "Tu as déjà", "À vérifier"
 
@@ -567,8 +582,8 @@ def passer():
                     _maj(l["nom"], etat="choix", message=raison)
                     continue
                 fiche = composer(m, e, livres, avoir.noms_de(o), o) if l["nature"] != "neutre" else {k: v for k, v in (e.get("fetchedMetadata") or e.get("originalMetadata") or {}).items() if v is not None and not k.endswith("Locked")}
-                if o["genre"] in DESSINES and n is not None and l["nature"] == "tome":
-                    u = _couverture(d["tomes"], n, fiche, l["nom"], o)
+                if o["genre"] != "audio" and l["nature"] != "neutre" and not l["nature"].startswith("chapitre"):
+                    u = _couverture(d["tomes"], n, fiche, l["nom"], o) if o["genre"] in DESSINES and n is not None and l["nature"] == "tome" else _face(fiche, l["nom"], o)
                     fiche = {**{k: v for k, v in fiche.items() if k != "thumbnailUrl"}, **({"thumbnailUrl": u} if u else {})}
                 bib = _destination(o, bibs, r)
                 bon, message, _ = c.finaliser(e["id"], bib["id"], bib["chemins"][0]["id"], fiche)
