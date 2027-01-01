@@ -10,12 +10,14 @@ import math
 import re
 import time
 
-from . import adultes, affinites, auteurs, avoir, base, bibliotheque, classement, comptes, demandes, envies, fonds, gouts, palmares, parcourir, regles, relais, vf, voisins
+from . import adultes, affinites, auteurs, avoir, base, bibliotheque, classement, comptes, demandes, ecoutes, envies, fonds, gouts, palmares, parcourir, regles, relais, sources, vf, voisins
 from .sources import JOUR, calme
-from .texte import cle_serie, debut, norm, sans_habit
+from .texte import DESSINES, cle_serie, debut, norm, sans_habit
 
 journal = logging.getLogger("tomarr")
 MAXI, PAR_AUTEUR = 600, 3
+FORME = 2  # une liste écrite autrement par une version d'avant se refait
+CATEGORIES = ("manga", "webtoon", "livre", "bd", "comic", "audio")
 DEPART, CERCLE = 60, 16  # les œuvres d'où l'on part, et combien de leurs voisins, par catégorie, donnent aussi les leurs
 IDS = classement.IDS
 # nos genres -> les rayons d'Apple, puis le thème des BD
@@ -29,6 +31,7 @@ RE_BRIBE = re.compile(r"\bchapitres? \d|\bextraits?\b|\bcoffret\b|le texte du fi
 # ce qui tourne autour d'une œuvre sans en être une : recueils à plusieurs mains, livres d'images, guides, romans tirés d'un manga
 RE_A_COTE = re.compile(r"\bantholog|\bfan ?book|\bart ?book|\billustrations?\b|\bguide ?book|\bguide officiel|\bdata ?book|\bbest of\b|\bshort stories\b|\bone[- ]?shots?\b|\blight novel\b|\broman\b|\bnovel\b|\btanpenshuu?\b|\bshuu\b|\bcolou?r walk\b|\bgaiden\b|\bspin[- ]?off\b", re.I)
 RE_PAQUET = re.compile(r"\b(?:coffrets?|packs?|bundle|box ?sets?|lot de \d)\b", re.I)  # plusieurs livres vendus ensemble : on conseille le premier, pas le carton
+AUDIO = 200  # ce que la page des livres audio a toujours à montrer, même à qui n'en écoute presque jamais
 _taches = {}
 
 
@@ -46,7 +49,7 @@ def parts(u):
         for f in bibliotheque.index().get("fiches") or []:
             n[parcourir.categorie(f)] += .01
     t = sum(n.values()) or 1
-    return {g: n[g] / t + .06 for g in ("manga", "webtoon", "livre", "bd", "comic")}
+    return {g: n[g] / t + (.03 if g == "audio" else .06) for g in CATEGORIES}
 
 
 # ---------- ce que les mêmes lecteurs ont aimé ----------
@@ -131,9 +134,10 @@ def _dire(parts_):
     """« Parce que tu aimes Dune et Silo » : la deuxième œuvre n'est citée que si elle compte presque autant que la première.
     Un signe invisible suit ce « et » : dans une autre langue, il le distingue de celui de « Crime et châtiment »."""
     (p, nom, mot), autre = parts_[0], next((x for x in parts_[1:] if x[1] != parts_[0][1]), None)
+    dit = "as déjà" if mot == "as" else mot
     if autre and autre[2] == mot and autre[0] > .7 * p and len(nom) + len(autre[1]) < 34:
-        return f"Parce que tu {mot} {nom} et\u2060 {autre[1]}"
-    return f"Parce que tu {mot} {nom}"
+        return f"Parce que tu {dit} {nom} et\u2060 {autre[1]}"
+    return f"Parce que tu {dit} {nom}"
 
 
 async def _des_lecteurs(u, l, vite=False):
@@ -257,6 +261,8 @@ def _miens():
 
 def _deja(o):
     """On l'a, sous ce nom ou sous un autre : « Le cycle de Fondation » quand on lit « Fondation », « One Piece Roman » quand on lit « One Piece »."""
+    if o["genre"] == "audio":  # l'avoir à lire n'empêche pas de l'écouter
+        return bibliotheque.possede(o["titre"], o["auteurs"], "audio")
     colles, par, dessins = _miens()
     noms = [cle_serie(n) for n in avoir.noms_de(o)]
     if o["genre"] == "livre":
@@ -275,7 +281,14 @@ def _bonne(o):
     """Une œuvre à part entière, avec une vraie couverture."""
     noms = " ".join([o["titre"], o.get("serie") or "", *(o.get("alias") or [])[:2]])
     return bool(o["image"]) and not o.get("gratuit") and not RE_A_COTE.search(noms) and not RE_PAQUET.search(noms) and (o.get("est_serie") or not RE_BRIBE.search(o["titre"])) and relais.presentable(o) \
-        and not (o["genre"] in ("manga", "webtoon") and o["total"] == 1 and (o.get("_lu") or 0) < 25000) and (o["genre"] != "livre" or fonds.edite(o))
+        and not (o["genre"] in ("manga", "webtoon") and o["total"] == 1 and (o.get("_lu") or 0) < 25000) and (o["genre"] != "livre" or fonds.edite(o)) \
+        and (o["genre"] != "audio" or ecoutes.entier(o) and sources.digne(o, True) and o["langue"] in (None, regles.maison()))
+
+
+def _lus(u):
+    """Les livres qu'elle connaît, aime, attend ou a mis sur sa liste, sous toutes leurs formes : un conseil audio ne lui relit pas un livre déjà lu."""
+    l = [x["oeuvre"] for x in envies.toutes(u)] + [d["oeuvre"] for d in demandes.partagees() if u["id"] in d["par"]] + [{"titre": x["nom"], "auteurs": x["auteurs"]} for x in gouts.graines(u) if x["sorte"] != "dessin"] if u else []
+    return ecoutes.repertoire(o for o in l if o.get("genre") not in DESSINES)
 
 
 def _trier(u, l):
@@ -285,16 +298,17 @@ def _trier(u, l):
     connues |= {k for x in (gouts.graines(u) if u else []) for k in [envies._cle(x["sorte"], x["nom"], None if x["serie"] else x["auteurs"])]}
     lots, vus, signes = collections.defaultdict(list), {}, collections.Counter()
     alea = lambda o: int(hashlib.md5(f"{jour} {o['id']}".encode()).hexdigest()[:4], 16) / 65535 * .05  # la page bouge un peu chaque jour
-    siens = gouts.empreintes(u, 20) if u else []
+    siens, lus = gouts.empreintes(u, 20) if u else [], _lus(u)
     for o, s, raison, dou in sorted(l, key=lambda x: -x[1]):
-        if o["genre"] not in ("manga", "webtoon", "livre", "bd", "comic") or not _bonne(o) or not adultes.visible(o, True):
+        if o["genre"] not in CATEGORIES or not _bonne(o) or not adultes.visible(o, True):
             continue
-        noms = {(o["genre"] == "livre", sans_habit(cle_serie(n))) for n in (avoir.noms_de(o) if o.get("serie") else [o["titre"]])}
+        ecoute = o["genre"] == "audio"
+        noms = {("audio" if ecoute else o["genre"] == "livre", sans_habit(cle_serie(n))) for n in (avoir.noms_de(o) if o.get("serie") and not ecoute else [ecoutes.court(o["titre"])] if ecoute else [o["titre"]])}
         k = next((vus[n] for n in noms if n in vus), None)
         if k is not None:
             k[1] += .05  # deux raisons valent mieux qu'une
             continue
-        if set(envies.cles(o)) & connues or demandes.trouver(o) or _deja(o):
+        if set(envies.cles(o)) & connues or ecoute and ecoutes.connue(o, lus) or demandes.trouver(o) or _deja(o):
             continue
         auteur = (o["genre"], norm((o["auteurs"] or [""])[0]))
         if auteur[1] and signes[auteur] >= PAR_AUTEUR:  # un auteur prolifique ne remplit pas la page à lui seul
@@ -313,11 +327,17 @@ def _trier(u, l):
 
 
 def _meler(lots, part):
+    """Ce qui se lit, mêlé ; puis ce qui s'écoute, à part : la page le glissera entre les autres."""
+    audio = {"audio": lots.pop("audio", [])}
+    return _enfiler(lots, part, MAXI) + _enfiler(audio, part, AUDIO)
+
+
+def _enfiler(lots, part, maxi):
     """Chaque catégorie à la mesure des lectures, et jamais deux fois la même raison dans la même poignée de livres."""
     for x in lots.values():
         x.sort(key=lambda y: -y[1])
     pris, r, derniers = collections.Counter(), [], collections.defaultdict(list)
-    while len(r) < MAXI and any(lots.values()):
+    while len(r) < maxi and any(lots.values()):
         g = min((g for g in lots if lots[g]), key=lambda g: (pris[g] + 1) / part.get(g, .06))
         l = lots[g]
         k = next((i for i, x in enumerate(l[:25]) if x[3] not in derniers[g]), 0)
@@ -325,6 +345,20 @@ def _meler(lots, part):
         pris[g] += 1
         derniers[g] = [*derniers[g], dou][-4:]
         r.append({**{c: v for c, v in o.items() if not c.startswith("_")}, "resume": debut(o["resume"], 500), "raison": raison})
+    return r
+
+
+def glisser(l, audio, u):
+    """Tout mêlé, un livre audio vient de loin en loin, à la mesure de ce que la personne écoute ; jamais le même livre à lire et à écouter."""
+    lus = ecoutes.repertoire(o for o in l if o["genre"] == "livre")
+    audio = [o for o in audio if not ecoutes.connue(o, lus)]
+    if not l:
+        return audio
+    r, pas, reste = [], max(3, round(1 / parts(u)["audio"]) - 1), iter(audio)
+    for k, o in enumerate(l):
+        r.append(o)
+        if k % pas == pas // 2 and (x := next(reste, None)):
+            r.append(x)
     return r
 
 
@@ -346,7 +380,7 @@ async def _des_meilleurs(u, l):
 
 async def calculer(u, vite=False):
     l = []
-    for f in (lambda *a: _des_lecteurs(*a, vite),) if vite else (_des_lecteurs, _des_auteurs, _des_meilleurs):
+    for f in (lambda *a: _des_lecteurs(*a, vite), lambda *a: ecoutes.ajouter(*a, vite)) if vite else (_des_lecteurs, _des_auteurs, _des_meilleurs, ecoutes.ajouter):
         try:
             await f(u, l)
         except Exception as e:
@@ -362,13 +396,15 @@ async def pour(u):
     from . import rayons
     i = u["id"] if u else 0
     v = base.cache_lire(f"conseils {i}")
+    if v and v.get("forme") != FORME:
+        v = None
     if not v or v["quand"] < max(time.time() - JOUR / 2, rayons._perimes.get(i, 0)):
         if i not in _taches or _taches[i].done():
             async def faire():
                 l = await calculer(u)
-                base.cache_ecrire(f"conseils {i}", {"quand": time.time(), "liste": l}, (10 * JOUR) if l else 1800)
+                base.cache_ecrire(f"conseils {i}", {"quand": time.time(), "liste": l, "forme": FORME}, (10 * JOUR) if l else 1800)
                 vf.prevoir(l[:240], True)
-                relais.prevoir([o["image"] for o in vf.habiller(l[:200])])
+                relais.prevoir([o["image"] for o in vf.habiller(l[:200])] + [o["image"] for o in l if o["genre"] == "audio"][:40])
                 return l
             _taches[i] = asyncio.create_task(faire())
         if not v:  # la toute première fois : une première liste tout de suite, la vraie se prépare pendant qu'on la regarde
@@ -384,4 +420,5 @@ def encore_bons(l, u):
     """Entre-temps un livre a pu arriver, être demandé ou mis de côté."""
     sans = set(comptes.ecran(u)["sans"]) if u else ()
     connues = {c for x in envies.toutes(u) for c in envies.cles(x["oeuvre"])} if u else set()
-    return [o for o in l if o["genre"] not in sans and not connues & set(envies.cles(o)) and not demandes.trouver(o) and not _deja(o)]
+    lus = _lus(u)
+    return [o for o in l if o["genre"] not in sans and not connues & set(envies.cles(o)) and not (o["genre"] == "audio" and ecoutes.connue(o, lus)) and not demandes.trouver(o) and not _deja(o)]
