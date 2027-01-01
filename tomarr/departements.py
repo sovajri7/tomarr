@@ -237,7 +237,7 @@ LISTES = {
     "comic": [("comics-ventes", "Meilleures ventes"), ("pourtoi-comic", "Pour toi"), ("comics-essentiels", "Les indispensables"), ("comics-cultes", "Séries cultes"), ("frais-comic", "Arrivages"), ("fonds-comic", "Tout le rayon"), ("visages", "Auteurs")],
     "manga": [("mangas", "En ce moment"), ("pourtoi-manga", "Pour toi"), ("mangas-neufs", "Nouvelles séries"), ("mangas-notes", "Les mieux notés"), ("mangas-finis", "Séries terminées"), ("manga-ventes", "Meilleures ventes"), ("frais-manga", "Arrivages"), ("manga-libres", "Créations gratuites"), ("visages", "Auteurs")],
     "webtoon": [("webtoons", "En ce moment"), ("pourtoi-webtoon", "Pour toi"), ("webtoons-neufs", "Nouveautés"), ("webtoons-notes", "Les mieux notés"), ("webtoons-finis", "Terminés"), ("manhuas", "Venus de Chine")],
-    "audio": [("audio-francais", "Grands classiques"), ("audio", "Les plus écoutés"), ("audio-neuf", "Nouveautés"), ("audio-goncourt", "Prix Goncourt"), ("audio-gratuits", "Gratuits"), ("visages", "Grandes voix")],
+    "audio": [("audio-francais", "Grands classiques"), ("pourtoi-audio", "Pour toi"), ("audio", "Les plus écoutés"), ("audio-neuf", "Nouveautés"), ("audio-goncourt", "Prix Goncourt"), ("audio-gratuits", "Gratuits"), ("visages", "Grandes voix")],
 }
 # Dans un genre, le titre du rayon suffit, sauf quand il est trop long pour un onglet.
 COURTS = {"cent": "Les cent du siècle", "ideale": "Cent chefs-d'œuvre", "francais": "Classiques français", "policier-prix": "Grand prix policier", "litterature": "Romans", "romance": "Meilleures ventes", "policier": "Meilleures ventes",
