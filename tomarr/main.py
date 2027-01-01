@@ -991,7 +991,7 @@ def reglages():
 
 def changer_de_langue():
     """La maison lit dans une autre langue : les listes et les parutions préparées dans l'ancienne se refont."""
-    base.executer("DELETE FROM cache WHERE cle LIKE 'rayon%' OR cle LIKE 'frais %' OR cle LIKE 'parutions%' OR cle LIKE 'papier %' OR cle LIKE 'conseils %'")
+    base.executer("DELETE FROM cache WHERE cle LIKE 'rayon%' OR cle LIKE 'frais %' OR cle LIKE 'parutions%' OR cle LIKE 'papier %' OR cle LIKE 'conseils %' OR cle LIKE 'echos %' OR cle LIKE 'asin %'")
     calendrier._memo.clear()
     conseils._memo.clear()
 
@@ -1127,10 +1127,10 @@ async def liste_sources():
         try:
             for i in await indexeurs.lister(s):
                 v = sante.get(f"{s['id']}/{i['id']}") or {}
-                r["sites"].append({**i, "actif": i["id"] not in r["ignores"], "sante": v or None, "attente": indexeurs.en_panne(s, i), "priorite": (s.get("priorites") or {}).get(i["id"], "normale")})
+                r["sites"].append({**i, "actif": i["id"] not in r["ignores"], "sante": v or None, "attente": indexeurs.en_panne(s, i), "points": indexeurs.points(s, i["id"])})
         except indexeurs.Erreur as e:
             r["erreur"] = str(e)
-        r["sites"].sort(key=lambda i: (not i["livres"], i["nom"].lower()))
+        r["sites"].sort(key=lambda i: (not i["livres"], -i["points"], i["nom"].lower()))
         return r
     return await asyncio.gather(*(une(s) for s in base.lire("indexeurs")))
 
@@ -1185,16 +1185,14 @@ def activer_site(sid: str, ident: str, actif: bool = Body(embed=True)):
     return {"ok": True}
 
 
-@app.put("/api/sources/{sid}/sites/{ident}/priorite", dependencies=[Depends(connecte)])
-def priorite_site(sid: str, ident: str, priorite: str = Body(embed=True)):
-    """À qualité égale, un site préféré passe devant ; un site de secours ne sert que si les autres n'ont rien."""
+@app.put("/api/sources/{sid}/sites/{ident}/points", dependencies=[Depends(connecte)])
+def noter_site(sid: str, ident: str, points: int = Body(embed=True)):
+    """À titre, langue et format égaux, la source qui a le plus de points passe devant."""
     _la_source(sid)
-    if priorite not in ("haute", "normale", "basse"):
-        raise HTTPException(400, "priorité inconnue")
     l = base.lire("indexeurs")
     for s in l:
         if s["id"] == sid:
-            s["priorites"] = {k: v for k, v in (s.get("priorites") or {}).items() if k != ident} | ({ident: priorite} if priorite != "normale" else {})
+            s["priorites"] = {k: v for k, v in (s.get("priorites") or {}).items() if k != ident} | ({ident: max(-999, min(999, points))} if points else {})
     base.ecrire("indexeurs", l)
     return {"ok": True}
 
