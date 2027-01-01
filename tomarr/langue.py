@@ -42,6 +42,7 @@ def tr(t, langue="en", titre=False):
             if (m := e.match(c)) and not (titre and faible):
                 k = iter(m.groups())
                 r = re.sub(r"\{(\d?)\}", lambda x: tr(m[int(x[1])] if x[1] else next(k), langue, True), b)
+                r = r[:1].upper() + r[1:] if c[:1].isupper() else r  # « C'est le tome 1, pas le 2 » en tête d'une carte
                 break
     if r is None and (m := re.fullmatch(r"(\d{1,2}|1er) (\w+)( \d{4})?", c)) and m[2] in MOIS:
         r = f"{m[1].replace('er', '')} {MONTHS[MOIS.index(m[2])]}{m[3] or ''}"
