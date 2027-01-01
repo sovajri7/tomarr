@@ -16,7 +16,7 @@ export function bacListe(l, { qui, mienne } = {}) {
   const etat = mienne && !qui && !moi().seul && h("button", { type: "button", class: "bac-etat", onclick: rater(async () => { etat.disabled = true; try { await partage(l, !l.public); dire(); } finally { etat.disabled = false; } }) });
   const dire = () => { etat.setAttribute("aria-pressed", String(!!l.public)); etat.title = l.public ? "Tout le monde ici la voit" : "Toi seul la vois"; etat.replaceChildren(icone(l.public ? "foule" : "cadenas"), l.public ? "Partagée" : "Privée"); }; if (etat) dire();
   const c = h("div", { class: "bac bac-liste" }, h("button", { type: "button", class: "bac-ouvre", onclick: () => mienne ? aller({ vue: "liste", sorte: l.id < 0 ? "liste" : String(l.id) }) : aller({ vue: "laliste", id: l.id }) },
-    h("span", { class: "bac-livres", "aria-hidden": "true" }, l.images.length ? l.images.slice(0, 3).map(i => h("span", {}, image(i, "", false, "petite"))) : [h("i"), h("i"), h("i")]),
+    h("span", { class: "bac-livres", "aria-hidden": "true" }, l.images.length ? l.images.slice(0, 3).map(i => image(i, "", false, "petite")) : [h("i"), h("i"), h("i")]),
     h("span", { class: "bac-nom" }, h("b", l.id > 0 && { translate: "no" }, l.nom), h("small", {}, qui && pastille(qui.nom, "mini", qui.photo), h("span", {}, combien(l))))), etat);
   teinteDe(l.images[0]).then(t => { if (t) { c.style.setProperty("--ct", t.t.toFixed(1)); c.style.setProperty("--ck", t.k.toFixed(3)); } }); return c;
 }
