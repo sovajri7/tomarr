@@ -2,9 +2,11 @@
 celui qui porte la couverture d'un autre tome, et le livre qui n'est pas le bon. L'admin ne voit que ceux-là : il remplace ou il garde, et la question ne revient pas."""
 import asyncio
 import collections
+import contextlib
 import json
 import logging
 import os
+import re
 import subprocess
 import time
 import zipfile
@@ -12,8 +14,8 @@ import zlib
 
 import httpx
 
-from . import avoir, base, bibliotheque, bornes, controle, demandes, fichiers, grimmory, lecture, parcourir, soin, sources
-from .texte import EXT_IMAGE, code_langue
+from . import avoir, base, bibliotheque, bornes, controle, demandes, fichiers, grimmory, lecture, parcourir, relais, soin, sources
+from .texte import EXT_IMAGE, cle_serie, code_langue, couverture, norm, tome_ecrit
 
 journal = logging.getLogger("uvicorn.error")
 TRACES = 16  # les plus petites sommes de contrôle des pages : deux volumes pareils ont les mêmes
@@ -44,7 +46,7 @@ def _traces():
 def version(p):
     """Ce qui change quand le fichier change."""
     s = p.stat()
-    return f"{s.st_size}-{int(s.st_mtime)}"
+    return f"{'t' if fichiers.ext(p.name) in ('epub', 'pdf') else ''}{s.st_size}-{int(s.st_mtime)}"  # t : un epub se compare à ses chapitres, un pdf à ses pages, depuis la version 38
 
 
 # ---------- ouvrir un fichier ----------
@@ -99,14 +101,14 @@ def ouvrir(p, souffler=lambda: None):
             with open(p, "rb") as f:
                 s, n, mal = _zip(f, souffler)
                 os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)  # ce qu'on vient de lire ne doit pas chasser le reste de la mémoire
-            return {"s": s, "n": n, **({"pages": mal} if mal else {})} if e != "epub" else {**_somme(p), **({"ferme": 1} if mal else {})}
+            return {"s": s, "n": n, **({"pages": mal} if mal else {})} if e != "epub" else {**trace(p), **({"ferme": 1} if mal else {})}
         if e in fichiers.ARCHIVES:
             r = subprocess.run(["bsdtar", "-xOf", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=900)
             return {**_somme(p), **({"ferme": 1} if r.returncode else {})}
         if e == "pdf":
             import pikepdf
             with pikepdf.open(p) as d:
-                return {**_somme(p), **({} if len(d.pages) else {"ferme": 1})}
+                return {**trace(p), **({} if len(d.pages) else {"ferme": 1})}
         l = _pieces(p)
         if l and l[0].suffix.lower() in lecture.SONS:
             for x in l:
@@ -124,13 +126,41 @@ def _somme(p):
         return {"s": [zlib.crc32(f.read(4_000_000))], "n": p.stat().st_size}
 
 
+def _feuilles(p):
+    """Ce que montre un pdf : ses images telles quelles, et le texte de ses pages quand elles n'en portent pas toutes une. Sa fiche se réécrit, pas ses pages."""
+    import pikepdf
+    with open(p, "rb") as f, pikepdf.open(f) as d:
+        r = {zlib.crc32(x.read_raw_bytes()) for x in d.objects if isinstance(x, pikepdf.Stream) and x.get("/Subtype") == "/Image" and int(x.get("/Length") or 0) > 3000}
+        if len(r) < 0.6 * len(d.pages):
+            for g in d.pages:
+                c = g.obj.get("/Contents")
+                r.add(zlib.crc32(b"".join(x.read_bytes() for x in c) if isinstance(c, pikepdf.Array) else c.read_bytes() if c is not None else b""))
+        os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+    return r
+
+
+def _contenu(p):
+    """Les sommes de ce qui se lit dans le fichier : les pages d'un volume, les chapitres d'un epub. Sa couverture et sa fiche changent d'un tirage à l'autre, pas son texte."""
+    if fichiers.ext(p.name) == "pdf":
+        return _feuilles(p)
+    epub = fichiers.ext(p.name) == "epub"
+    with bornes.ouvrir(p) as z:
+        return {i.CRC for i in z.infolist() if (fichiers.ext(i.filename) in ("xhtml", "html", "htm") and i.file_size > 1500 if epub else fichiers.ext(i.filename) in EXT_IMAGE and fichiers.utile(i.filename))}
+
+
+def trace(p):
+    """La trace d'un fichier : celle de son contenu quand on sait l'ouvrir."""
+    if (fichiers.ext(p.name) == "pdf" or zipfile.is_zipfile(p)) and len(l := _contenu(p)) > 3:
+        return {"s": sorted(l)[:TRACES], "n": len(l)}
+    return _somme(p)
+
+
 def _pareils(a, b):
     """Deux archives montrent-elles les mêmes pages ?"""
     try:
-        with bornes.ouvrir(a) as x, bornes.ouvrir(b) as y:
-            x, y = ({i.CRC for i in z.infolist() if fichiers.ext(i.filename) in EXT_IMAGE} for z in (x, y))
-            return len(x & y) >= 0.8 * max(len(x), len(y), 1)
-    except (OSError, zipfile.BadZipFile):
+        x, y = _contenu(a), _contenu(b)
+        return len(x & y) >= 0.8 * max(len(x), len(y), 1)
+    except Exception:  # l'un des deux ne s'ouvre pas : rien ne dit qu'ils sont pareils
         return False
 
 
@@ -198,13 +228,106 @@ def juger(f, p, o, tomes):
     return pourquoi if vu == "non" else None
 
 
+def _meme_livre(f, x):
+    """Deux fiches du même livre : la même série et le même numéro, ou le même titre."""
+    if f["serie"] and x["serie"] and f["numero"] is not None and x["numero"] is not None:
+        return (f["serie"], f["numero"]) == (x["serie"], x["numero"])
+    a, b = sorted((f["titre"], x["titre"]), key=len)
+    if bibliotheque.autre_suite(a, b):  # « Le comte de Monte-Cristo, tome 1 » et « … tome 2 » : tous les mots y sont, sauf celui qui compte
+        return False
+    if (x := tome_ecrit(a)) and (y := tome_ecrit(b)) and cle_serie(x[0]) == cle_serie(y[0]):  # « 1Q84, livre 2 » et « 1Q84 - Livre 2 Juillet-Septembre »
+        return True
+    if re.match(r"\s*[:,.(–-]", b[len(a):]) and norm(b).startswith(norm(a)) and not tome_ecrit(b):  # « Power » et « Power, les 48 lois du pouvoir » ; pas « Fondation » et « Fondation et Empire »
+        return True
+    return min(couverture(a, b), couverture(b, a)) >= 0.8
+
+
+def _valeur(f, p, o, tomes):
+    """Ce fichier est-il bien ce que dit sa fiche ? 1 : il le montre, -1 : il montre le contraire, 0 : il ne dit rien."""
+    if juger(f, p, o, tomes):
+        return -1
+    return int(controle.preuve([p], fichiers.ext(p.name), o, tomes, {"numero": f["numero"], "titre_fiche": f["titre"], "auteurs": f["auteurs"]}, bool(bibliotheque.RE_CHAPITRE.search(f["titre"])))[0] == "oui")
+
+
+def _valeur_rangee(x):
+    """La même question pour un livre de la bibliothèque, avec ce que le catalogue sait de lui."""
+    d = suivie(x)
+    tomes = d["tomes"] if d else []
+    if not d and x["sorte"] == "dessin" and x["serie"] and (boucle := soin._etat["boucle"]):
+        with contextlib.suppress(Exception):  # le catalogue ne répond pas : rien n'est prouvé
+            tomes = asyncio.run_coroutine_threadsafe(_tomes([x]), boucle).result(40)
+    return _valeur(x, lecture.chemin(x), _oeuvre(x, d), tomes)
+
+
+def _le_faux(f, p, o, tomes, x):
+    """Le même fichier sous deux noms : celui des deux que les pages confirment le mieux est le bon, l'autre n'est pas le livre annoncé."""
+    copie = {"mal": "copie", "autre": x["id"]}
+    if _meme_livre(f, x):
+        return copie
+    a, b = _valeur(f, p, o, tomes), _valeur_rangee(x)
+    if a < 0 or a < b:
+        return {"mal": "faux", "dit": _c_est(x) if a < b else juger(f, p, o, tomes)}
+    v, r = _lire(x["id"])
+    if r.get("garde"):
+        return {}  # « Garder » est une réponse définitive
+    if a == b:
+        return copie
+    _noter(x["id"], v or version(lecture.chemin(x)), {**{k: y for k, y in r.items() if k in ("s", "n", "pages")}, "mal": "faux", "dit": _c_est(f)})
+    return {}
+
+
+def _c_est(x):
+    nom = f"{x['nom_serie']}, tome {x['numero']:g}" if x["serie"] and x["numero"] is not None else x["titre"]
+    return f"c'est « {nom} », que tu as déjà"
+
+
+def _attendu(o, m, x):
+    """Le livre qu'on attendait, tel qu'il se compare à `x`."""
+    serie = bibliotheque.cle_serie(o.get("serie") or "") if o.get("est_serie") else ""
+    return {"serie": x["serie"] if serie and x["serie"] in {bibliotheque.cle_serie(n) for n in avoir.noms_de(o)} else serie, "numero": m.get("numero"), "titre": m.get("titre_fiche") or o["titre"]}
+
+
+def ecarter(p, serie, numero, titre):
+    """Un faux s'en va, son contenu reste connu : le même fichier, annoncé sous un autre nom, ne prendra pas la place du même livre une seconde fois."""
+    try:
+        t = trace(p)
+    except Exception:  # il ne s'ouvre pas, ou c'est un dossier : il reste sa version, refusée elle aussi
+        return
+    soin._noter(f"rejet {t['s'][0]} {t['n']} {serie or norm(titre)} {numero}", "", json.dumps({**t, "serie": serie, "numero": numero, "titre": titre}, ensure_ascii=False, separators=(",", ":")))
+
+
+def refuse(src, e, o, m):
+    """Ce fichier qui arrive a-t-il déjà été refusé à la place de ce livre ?"""
+    if e == "images" or len(src) > 1 or not (l := [json.loads(x["dit"]) for x in base.sql("SELECT dit FROM soins WHERE cle LIKE 'rejet %'")]):
+        return False
+    try:
+        t = trace(src[0])
+    except Exception:
+        return False
+    return any(_semblables((t["n"], frozenset(t["s"])), (x["n"], frozenset(x["s"]))) and _meme_livre(_attendu(o, m, x), x) for x in l)
+
+
+def jumeau(src, e, o, m, chapitre=False):
+    """(pourquoi, sûr) quand ce fichier qui arrive est déjà rangé sous le nom d'un autre livre : « Nausicaä » ne peut pas être aussi « Daydream Note ». None : rien de tel."""
+    if e == "images" or chapitre or e == "audio" and len(src) > 1:
+        return None
+    try:
+        if not (x := copie({"id": 0}, src[0], trace(src[0]))) or etat(x["id"]):
+            return None
+        if _meme_livre(_attendu(o, m, x), x) or (v := _valeur_rangee(x)) < 0:
+            return None  # le même livre une seconde fois, ou celui de la bibliothèque est le faux
+        return _c_est(x), v > 0
+    except Exception:  # une comparaison impossible n'accuse personne
+        return None
+
+
 def regarder(f, p, o, tomes, souffler=lambda: None):
     """Tout ce que la ronde retient d'un livre. `mal` : ce qui ne va pas."""
     r = ouvrir(p, souffler)
     if r.pop("ferme", None):
         return {**r, "mal": "ferme"}
-    if x := copie(f, p, r):
-        return {**r, "mal": "copie", "autre": x["id"]}
+    if (x := copie(f, p, r)) and (dit := _le_faux(f, p, o, tomes, x)):
+        return {**r, **dit}
     if dit := juger(f, p, o, tomes):
         return {**r, "mal": "faux", "dit": dit}
     return {**r, "mal": "pages"} if r.get("pages") else r
@@ -213,19 +336,31 @@ def regarder(f, p, o, tomes, souffler=lambda: None):
 # ---------- ce qui attend une réponse ----------
 def a_voir():
     """Les livres à remplacer, tant que leur fichier n'a pas changé et que personne n'a dit de les garder."""
-    fiches, r = {str(f["id"]): f for f in bibliotheque._etat.get("fiches") or []}, []
-    for l in base.sql("SELECT cle, dit FROM soins WHERE cle LIKE 'ronde %' AND dit LIKE '%\"mal\"%' ORDER BY quand"):
-        f, d = fiches.get(l["cle"][6:]), json.loads(l["dit"])
-        autre = fiches.get(str(d.get("autre")))
+    fiches, r, deja = {str(f["id"]): f for f in bibliotheque._etat.get("fiches") or []}, [], set()
+    dits = {l["cle"][6:]: json.loads(l["dit"]) for l in base.sql("SELECT cle, dit FROM soins WHERE cle LIKE 'ronde %' AND dit LIKE '%\"mal\"%' ORDER BY quand")}
+    for i, d in dits.items():
+        f, autre = fiches.get(i), fiches.get(str(d.get("autre")))
         if not f or d.get("garde") or d["mal"] == "copie" and not (autre and _encore(f["id"], autre["id"])):
             continue
-        r.append({**_carte(f), "mal": d["mal"], "dit": d.get("dit") or "", "pages": len(d.get("pages") or ()), "autre": _carte(autre) if autre else None})
+        if d["mal"] == "copie":  # chacun est la copie de l'autre : une seule question, une seule réponse
+            la = dits.get(str(autre["id"])) or {}
+            if (paire := frozenset((f["id"], autre["id"]))) in deja or la.get("garde") and la.get("autre") == f["id"]:
+                continue
+            deja.add(paire)
+        meme = d["mal"] == "copie" and _meme_livre(f, autre)
+        r.append({**_carte(f), "mal": d["mal"], "dit": d.get("dit") or "", "pages": len(d.get("pages") or ()), "autre": _carte(autre) if autre else None, "meme": meme, "meilleur": max((f, autre), key=_merite)["id"] if meme else None})
     return r
+
+
+def _merite(f):
+    """De deux exemplaires du même livre, celui qui reste : celui qu'on lit, puis celui dont la couverture et la fiche sont les bonnes, puis le plus ancien."""
+    a = relais.aspect(parcourir.image(f)) or 1.5
+    return bool(base.sql("SELECT 1 FROM lectures WHERE livre=? LIMIT 1", f["id"])), f["sorte"] == "audio" or a > 1.15, bool(f.get("isbn")), -f["id"]
 
 
 def _carte(f):
     serie = f["nom_serie"] if f["serie"] and f["numero"] is not None else ""
-    return {"id": f["id"], "titre": f["titre"], "serie": serie, "numero": f["numero"] if serie else None, "genre": parcourir.categorie(f), "image": parcourir.image(f), "chapitre": bool(bibliotheque.RE_CHAPITRE.search(f["titre"]))}
+    return {"id": f["id"], "titre": f["titre"], "serie": serie, "numero": f["numero"] if serie else None, "genre": parcourir.categorie(f), "image": parcourir.image(f), "format": f["format"], "chapitre": bool(bibliotheque.RE_CHAPITRE.search(f["titre"]))}
 
 
 def etat(i):
@@ -261,8 +396,9 @@ def _a_faire():
 async def _tomes(l):
     """Les tomes de cette série d'après le catalogue, avec leurs couvertures."""
     await sources.calme()
-    qui = collections.Counter(a for f in l for a in f["auteurs"][:1]).most_common(1)
-    return (await sources.fiche(sources.oeuvre(genre=parcourir.categorie(l[0]), serie=l[0]["nom_serie"], titre=l[0]["nom_serie"], est_serie=True, auteurs=[a for a, _ in qui])))[1]
+    qui, nom, genre = collections.Counter(a for f in l for a in f["auteurs"][:1]).most_common(1), l[0]["nom_serie"], parcourir.categorie(l[0])
+    o = avoir.connue(nom, genre) or {}
+    return (await sources.fiche(sources.oeuvre(genre=genre, serie=nom, titre=nom, est_serie=True, auteurs=[a for a, _ in qui], **{k: o[k] for k in ("alias", "total", "etat") if o.get(k)})))[1]
 
 
 def _une_serie(l, d, tomes, fin):
@@ -276,16 +412,18 @@ def _une_serie(l, d, tomes, fin):
     for f, p, v in l:
         if time.time() > fin:
             return False
-        essais = (_lire(f["id"])[1].get("chute") or 0) + 1  # noté avant de l'ouvrir : un fichier qui fait tomber Tomarr n'est pas rouvert sans fin
-        soin._noter(f"ronde {f['id']}", v if essais > 2 else "", json.dumps({"chute": essais}))
+        vu, avant = _lire(f["id"])
+        essais = (avant.get("chute") or 0) + 1  # noté avant de l'ouvrir : un fichier qui fait tomber Tomarr n'est pas rouvert sans fin
+        garde = {"garde": 1} if avant.get("garde") and (avant.get("de") or vu).lstrip("t") == v.lstrip("t") else {}  # « Garder » vaut tant que le fichier ne change pas, même quand Tomarr apprend à mieux lire
+        soin._noter(f"ronde {f['id']}", v if essais > 2 else "", json.dumps({"chute": essais, **garde, **({"de": v} if garde else {})}))
         try:
             r = regarder(f, p, o if d or o["est_serie"] else _oeuvre(f, None), tomes, souffler)
         except (OSError, subprocess.SubprocessError):
-            soin._noter(f"ronde {f['id']}")
+            soin._noter(f"ronde {f['id']}", "", json.dumps({**garde, "de": v}) if garde else "")
             continue
-        if r.get("mal"):
+        if r.get("mal") and not garde:
             journal.info("ronde, %s : %s", f["titre"], r.get("dit") or r["mal"])
-        _noter(f["id"], v, r)
+        _noter(f["id"], v, {**r, **garde})
         souffler()
     return True
 
