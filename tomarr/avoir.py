@@ -19,17 +19,42 @@ def noms_de(o):
     return [n for n in dict.fromkeys([*l, *(sources.RE_ORIGINALE.sub("", n) for n in l if n), nom_a_part(o)]) if n and cle_serie(n)]
 
 
-def eus(o, genre=None, attendre=False):
-    """Les tomes que tu as de cette œuvre-là, et pas d'une autre du même nom."""
-    return bibliotheque.tomes_possedes(noms_de(o), genre or o["genre"], attendre, o)
+def eus(o, genre=None, attendre=False, tomes=None):
+    """Les tomes que tu as de cette œuvre-là, et pas d'une autre du même nom. `tomes` : sa liste, quand on vient de la lire."""
+    return bibliotheque.tomes_possedes(noms_de(o), genre or o["genre"], attendre, o) or set((d_un_bloc(o, tomes) or ((), ()))[1])
+
+
+def d_un_bloc(o, tomes=None):
+    """« Le Voyage de Chihiro » rangé en un seul volume de 831 pages : ses cinq tomes y sont. Rend (sa fiche, leurs numéros) quand il est assez épais pour tout contenir."""
+    from . import soin
+    if not o.get("est_serie") or famille(o["genre"]) != "dessin" or not (f := bibliotheque.seul(o)):
+        return None
+    connu = next((x for n in noms_de(o) for x in _connues().get(("dessin", cle_serie(n)), ()) if not homonymie.autres(o, x[2], [n])), None)
+    nums = [t["numero"] for t in tomes] if tomes else connu[0] if connu else range(1, ((o.get("total") if o.get("etat") == "Terminée" else None) or 0) + 1)
+    chacun = _chacun(tomes) or connu and connu[3] or (46 if o["genre"] == "bd" else 150)
+    return (f, sorted(nums)) if len(nums) > 1 and soin.pages_de(f) >= .8 * chacun * len(nums) else None
 
 
 def famille(genre):
     return "audio" if genre == "audio" else "dessin" if genre in DESSINES else "texte"
 
 
+def connue(nom, genre="manga"):
+    """La série rangée sous ce nom, telle que les catalogues la connaissent : ses autres noms, son nombre de tomes. None si c'est plutôt une autre de tes séries :
+    « Dragon Ball Z » retrouvée sous « Dragon Ball » n'a pas les mêmes tomes."""
+    f, cle = famille(genre), cle_serie(nom)
+    o = (base.cache_lire(f"complet {f} {cle}", True) or {}).get("oeuvre")
+    return o if o and ((c := cle_serie(o.get("serie") or "")) == cle or (c, f) not in bibliotheque.index()["series"]) else None
+
+
 def _qui(o):
     return {k: o.get(k) for k in ("id", "genre", "auteurs")}
+
+
+def _chacun(tomes):
+    """Les pages d'un tome ordinaire de cette série. None : les catalogues ne le disent pas."""
+    l = sorted(t["pages"] for t in tomes or () if (t.get("pages") or 0) > 20)
+    return l[len(l) // 2] if l else None
 
 
 def _connues():
@@ -42,14 +67,14 @@ def _connues():
             f = cle_.split(" ", 2)[1]
             if v.get("tomes"):
                 for n in [v["nom"], *noms_de(v["oeuvre"])]:
-                    r.setdefault((f, cle_serie(n)), []).insert(0, (v["tomes"], v["oeuvre"].get("total") if v["oeuvre"].get("etat") == "Terminée" else None, _qui(v["oeuvre"])))
+                    r.setdefault((f, cle_serie(n)), []).insert(0, (v["tomes"], v["oeuvre"].get("total") if v["oeuvre"].get("etat") == "Terminée" else None, _qui(v["oeuvre"]), None))
         jour = time.strftime("%Y-%m-%d")
         for d in demandes.partagees():
             o = d["oeuvre"]
             if d["tomes"] and o["genre"] != "audio":
                 t = [x["numero"] for x in d["tomes"] if (x.get("date") or "") <= jour]
                 for n in noms_de(o):
-                    r.setdefault((famille(o["genre"]), cle_serie(n)), []).insert(0, (t, o.get("total") if o.get("etat") == "Terminée" else None, _qui(o)))
+                    r.setdefault((famille(o["genre"]), cle_serie(n)), []).insert(0, (t, o.get("total") if o.get("etat") == "Terminée" else None, _qui(o), _chacun(d["tomes"])))
         _memo.update(cle=cle, connues=r)
     return _memo["connues"]
 
@@ -97,12 +122,12 @@ def manquants(o, eus, tomes=None):
     return [x for x in t if x not in eus]
 
 
-def visage(o):
-    """La couverture du premier tome que tu as : elle a été vérifiée, elle est déjà là, et c'est celle de ta bibliothèque. Un webtoon garde son affiche, un chapitre ne le représente pas."""
+def visage(o, numero=None):
+    """La couverture du premier tome que tu as, ou de celui-là : elle a été vérifiée, elle est déjà là, et c'est celle de ta bibliothèque. Un webtoon garde son affiche, un chapitre ne le représente pas."""
     from . import parcourir
-    if not o["est_serie"] or o["genre"] not in ("manga", "bd", "comic"):
+    if not o.get("est_serie") or o["genre"] not in ("manga", "bd", "comic"):
         return None
-    f = bibliotheque.premier(noms_de(o), o["genre"], o)
+    f = bibliotheque.premier(noms_de(o), o["genre"], o, 1 if numero is None else numero) or (d_un_bloc(o) or (None,))[0]
     return parcourir.image(f) if f and f.get("couv") and not bibliotheque.en_chapitres(o) else None
 
 
