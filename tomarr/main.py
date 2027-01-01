@@ -24,7 +24,7 @@ from . import accueil as chez_toi
 from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, calendrier, comics, communaute, comparer, comptes, connus, conseils, demandes, envies, fichiers, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, listes, livres, logos, manuel, miniatures, opds, parcourir, personnes, portraits, pose, qbit, rayons, soin, regles, relais, releve, reponses, ronde, souhaits, sources, suivi, vf
 from . import VERSION
 from .comptes import connecte
-from .texte import FORMATS, GENRES, PARLEES, debut, est_chapitre
+from .texte import FORMATS, GENRES, PARLEES, cle_serie, debut, est_chapitre
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # ses lignes contiendraient les clés API
@@ -181,7 +181,7 @@ async def vie(app):
         t.cancel()
 
 
-app = FastAPI(title="Tomarr", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vie)
+app = FastAPI(title="Tomarr", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vie, default_response_class=reponses.Reponse)
 
 
 @app.exception_handler(envies.Plein)
@@ -469,7 +469,7 @@ async def recherche(q: str, genre: str = "tout", vite: bool = False):
     async def flux():
         numero = sources.identifiant(q)
         l, gens = ({}, []) if numero else await asyncio.to_thread(lambda: (marquer(connus.trouver(q, genre)), auteurs.trouver(q)))
-        yield json.dumps({"rayons": l, "auteurs": gens, "numero": None, "pannes": [], "reste": 1, "provisoire": True}, ensure_ascii=False) + "\n"
+        yield json.dumps(relais.avec_aspects({"rayons": l, "auteurs": gens, "numero": None, "pannes": [], "reste": 1, "provisoire": True}), ensure_ascii=False) + "\n"
         if vite:
             return
         qui = None if numero else asyncio.create_task(auteurs.chercher(q))
@@ -478,11 +478,11 @@ async def recherche(q: str, genre: str = "tout", vite: bool = False):
                 r["rayons"] = await asyncio.to_thread(marquer, r["rayons"])
                 if qui and qui.done() and not qui.exception():
                     r["auteurs"], qui = qui.result(), None
-                yield json.dumps(r, ensure_ascii=False) + "\n"
+                yield json.dumps(relais.avec_aspects(r), ensure_ascii=False) + "\n"
             if qui:  # les noms arrivent parfois après les livres
                 try:
                     r["auteurs"] = await asyncio.wait_for(qui, 10)
-                    yield json.dumps(r, ensure_ascii=False) + "\n"
+                    yield json.dumps(relais.avec_aspects(r), ensure_ascii=False) + "\n"
                 except Exception as e:
                     logging.getLogger("tomarr").info("auteurs : %s", type(e).__name__)
         except Exception as e:
@@ -512,7 +512,7 @@ async def fiche(oeuvre: dict = Body(), rapide: bool = Body(False)):
         if t := next((t for t in tomes if t["numero"] == numero), None):
             t["resume"], t["image"] = max(t["resume"], o["resume"], key=len), t["image"] or o["image"]
         o = {**o, "est_serie": True, "titre": o["serie"], "numero": None, "isbn13": None, "id": "serie:" + o["id"].removeprefix("serie:"), "resume": premier["resume"] or o["resume"], "image": premier["image"] or o["image"], "pages": None, "date": None}
-    p = await asyncio.to_thread(avoir.eus, o)
+    p = await asyncio.to_thread(avoir.eus, o, None, False, tomes)
     b = await asyncio.to_thread(demandes.deposes, o)
     await asyncio.to_thread(lambda: envies.marquer(_marquer([o])))
     d = demandes.lire(o["demande"]["id"]) if o["demande"] and o["demande"]["id"] else None
@@ -523,6 +523,8 @@ async def fiche(oeuvre: dict = Body(), rapide: bool = Body(False)):
         o["double"] = m == [] and bool(p) and bibliotheque.edition(avoir.noms_de(o))
     o["choisi"] = avoir.reperer(o)
     tiens = await asyncio.to_thread(bibliotheque.exemplaires, o)
+    if p and not tiens and (bloc := await asyncio.to_thread(avoir.d_un_bloc, o, tomes)):  # un seul fichier les contient tous
+        tiens = {n: bloc[0] for n in bloc[1]}
     rangs = sorted(n for n in tiens if n is not None)
     if o["est_serie"] and o["genre"] != "audio" and rangs and (o.get("double") or not tomes):  # une intégrale a ses propres numéros, et certaines séries ne sont dans aucun catalogue
         tomes = [{**sources.tome(n), "titre": tiens[n]["titre"] if sources.norm(o["serie"]) not in sources.norm(tiens[n]["titre"]) else ""} for n in rangs]
@@ -535,8 +537,8 @@ async def fiche(oeuvre: dict = Body(), rapide: bool = Body(False)):
         t["demande"] = bool(d) and t["numero"] in d["voulus"]
     for t in tomes:
         f = tiens.get(t["numero"])
-        t["lire"], t["secours"] = parcourir.lire(f), parcourir.image(f) if f else None
-        t["image"] = t["image"] or t["secours"]
+        sienne = parcourir.image(f) if f and f.get("couv") else None  # celle que tu as sous les yeux ailleurs, et de la bonne édition
+        t["lire"], t["image"], t["secours"] = parcourir.lire(f), sienne or t["image"], t["image"] if sienne else None
     relais.prevoir([t["image"] for t in tomes], devant=True)
     o["lire"] = parcourir.lire(tiens.get(None))
     return {"oeuvre": o, "tomes": tomes, "auteurs": _suivis(o), "partiel": partiel, "numero": numero}
@@ -683,7 +685,15 @@ def _etat_demandes():
 def _langues(d):
     """Celle où on la veut, celle de secours que l'on propose, et si cette dernière vient des réglages de la maison."""
     veut, repli, maison = demandes._langue(d), demandes.en_repli(d), regles.langues(regles.pour(d["oeuvre"]["genre"])["langue"])
-    return {"veut": veut, "anglais": repli, "jamais": bool(repli) and maison == [veut, repli]}
+    return {"veut": veut, "anglais": repli, "jamais": bool(repli) and maison == [veut, repli], "releve": bool(repli) and bool(regles.ameliorer()["langue"]) and d["oeuvre"]["genre"] != "audio"}
+
+
+def _visages(d):
+    """Ce que montre la carte : le premier tome attendu, sinon le premier que tu as. L'affiche du catalogue, souvent japonaise, ne vient qu'après."""
+    o, par = d["oeuvre"], {x["numero"]: x.get("image") for x in d["tomes"]}
+    l = [(u := par.get(n)) and relais.forme(u) != 0 and u for n in d["voulus"][:6]] if o["est_serie"] else []
+    sienne = [o.get("image")] if o.get("source") != "AniList" else []  # l'image d'un libraire ou de la BnF est celle du livre français
+    return [u for u in dict.fromkeys([*l[:1], avoir.visage(o), *sienne, *l[1:], o.get("image")]) if u]
 
 
 def _demandes(a_trancher=False):
@@ -696,10 +706,11 @@ def _demandes(a_trancher=False):
         if a_trancher and all(p.get("ok") for p in d["propose"]):
             continue
         o, nums = d["oeuvre"], [x["numero"] for x in d["tomes"]]
-        a = demandes.acquis(o) if o["est_serie"] else set()
-        r.append({"id": d["id"], "oeuvre": {k: o[k] for k in o if k != "resume"}, "voulus": [n for n in d["voulus"] if n is not None], "attend": bool(d["voulus"]), "total": len(nums), "eus": len([n for n in nums if n in a]), "chapitres": bibliotheque.en_chapitres(o),
+        a = demandes.acquis(o, tomes=d["tomes"]) if o["est_serie"] else set()
+        faces = _visages(d)
+        r.append({"id": d["id"], "oeuvre": {k: o[k] for k in o if k != "resume"}, "image": next(iter(faces), None), "secours": faces[1:], "voulus": [n for n in d["voulus"] if n is not None], "attend": bool(d["voulus"]), "total": len(nums), "eus": len([n for n in nums if n in a]), "chapitres": bibliotheque.en_chapitres(o),
                   "suivre": bool(d["suivre"]), "pret": bool(d["pret"]), "message": d["message"], "prochain": d["prochain"], "cherche": d["id"] in demandes._occupes, "file": file.get(d["id"]), "telechargements": actifs.get(d["id"], []),
-                  "propose": [p for p in d["propose"] if not p.get("ok")], "cree": d["cree"], "essais": d["essais"],
+                  "propose": [p for p in d["propose"] if not p.get("ok")], "faible": d["faible"] if d["voulus"] else [], "cree": d["cree"], "essais": d["essais"],
                   "avenir": [{"numero": x["numero"], "date": x["date"]} for x in d["tomes"] if (x.get("date") or "") > t][:3],
                   "officiel": next(iter(sources.liens_connus(o["id"])), None), "priorite": d["priorite"], "langue": d["langue"], **_langues(d), "etape": demandes.etape(d, actifs.get(d["id"])), "qui": noms(d["par"])})
     return {"demandes": r, "auteurs": [{**{k: v for k, v in a.items() if k != "par"}, "qui": noms(a["par"])} for a in demandes.auteurs()], "veilles": liens.veilles(), "auto": base.lire("choix")["auto"], "ronde": ronde.a_voir() if _admin() else []}
@@ -776,11 +787,11 @@ def refuser(i: int, signature: str = Body("", embed=True)):
 
 
 @app.post("/api/demandes/{i}/a-part", dependencies=[Depends(connecte)])
-async def prendre_a_part(i: int, signature: str = Body(embed=True)):
-    """Ce n'est pas le livre demandé, mais tu le veux aussi : il a sa propre demande, et celle-ci continue."""
+async def prendre_a_part(i: int, signature: str = Body(), fin: bool = Body(False)):
+    """Ce n'est pas le livre demandé, mais tu le veux aussi : il a sa propre demande, et celle-ci continue, sauf s'il te suffit."""
     if not demandes.lire(i):
         raise HTTPException(404, "cette demande n'existe plus")
-    if not (r := await demandes.a_part(i, signature)):
+    if not (r := await demandes.a_part(i, signature, fin)):
         raise HTTPException(409, "cette proposition n'est plus là")
     return r
 
@@ -810,19 +821,16 @@ def retirer_ensemble(ids: list[int] = Body(), qui: str = Body("")):
 
 
 @app.post("/api/demandes/{i}/chercher", dependencies=[Depends(connecte)])
-def chercher_demande(i: int, forcer: bool = Body(False), signature: str = Body("")):
+def chercher_demande(i: int, forcer: bool = Body(False), signature: str = Body(""), fin: bool = Body(False)):
     if not demandes.lire(i):
         raise HTTPException(404, "cette demande n'existe plus")
-    demandes.relancer(i, forcer, signature or None)
+    demandes.relancer(i, forcer, signature or None, fin)
     return {"ok": True}
 
 
 @app.delete("/api/demandes/{i}", dependencies=[Depends(connecte)])
 def oublier_demande(i: int):
-    base.executer("UPDATE telechargements SET demande=NULL WHERE demande=?", i)
-    base.executer("DELETE FROM demandes WHERE id=?", i)
-    demandes.toucher(i)
-    base.executer("UPDATE souhaits SET demande=NULL, vu='' WHERE demande=?", i)
+    demandes.oublier(i)
     return {"ok": True}
 
 
@@ -842,14 +850,14 @@ def oublier_auteur(i: int):
 # ---------- téléchargements ----------
 @app.get("/api/telechargements", dependencies=[Depends(connecte)])
 def telechargements(req: Request):
-    return reponses.garder(req, "telechargements", (*base.version("telechargements", "depots"), parcourir.etat_collection()), suivi.liste)
+    return reponses.garder(req, "telechargements", (*base.version("telechargements", "depots"), parcourir.etat_collection(), comparer.prets()), suivi.liste)
 
 
 @app.post("/api/telechargements/{i}/reessayer", dependencies=[Depends(connecte)])
 def reessayer(i: int):
     if i in suivi._en_cours:
         raise HTTPException(409, "ce livre est déjà en préparation")
-    base.executer("UPDATE telechargements SET etat='telechargement', message='', cree=? WHERE id=? AND etat IN ('erreur','termine')", time.time(), i)
+    base.executer("UPDATE telechargements SET etat='telechargement', message='', cree=?, vide=0 WHERE id=? AND etat IN ('erreur','termine')", time.time(), i)
     return {"ok": True}
 
 
@@ -857,10 +865,11 @@ def reessayer(i: int):
 def retirer(i: int):
     if i in suivi._en_cours and not base.sql("SELECT 1 FROM colis WHERE telechargement=? LIMIT 1", i):  # une série prise en ligne, elle, s'arrête au chapitre en cours
         raise HTTPException(409, "ce livre est en préparation, attends la fin")
-    for t in base.sql("SELECT demande, signature FROM telechargements WHERE id=? AND (etat='erreur' OR id IN (SELECT telechargement FROM colis) AND etat='telechargement')", i):
+    for t in base.sql("SELECT demande, signature, etat FROM telechargements WHERE id=? AND (etat='erreur' OR id IN (SELECT telechargement FROM colis) AND etat='telechargement')", i):
         demandes.refuser_version(t["demande"], t["signature"])
-    base.executer("DELETE FROM telechargements WHERE id=?", i)
-    base.executer("DELETE FROM depots WHERE telechargement=?", i)
+        if t["etat"] == "erreur":  # une autre version, tout de suite
+            demandes.echec(t["demande"])
+    suivi.oublier(i)
     return {"ok": True}
 
 
@@ -869,8 +878,7 @@ def vider(ids: list[int] = Body(embed=True)):
     """Retire de la liste ce qui est arrivé, d'un seul geste."""
     for i in ids[:500]:
         if i not in suivi._en_cours and base.sql("SELECT 1 FROM telechargements WHERE id=? AND etat='termine'", i):
-            base.executer("DELETE FROM telechargements WHERE id=?", i)
-            base.executer("DELETE FROM depots WHERE telechargement=?", i)
+            suivi.oublier(i)
     return {"ok": True}
 
 
@@ -881,8 +889,17 @@ def trancher(nom: str = Body(), geste: str = Body(), livre: int | None = Body(No
     if geste == "remplacer" and livre not in {f["id"] for f in comparer.freres(*comparer._depot(nom))}:  # on n'efface que le livre auquel celui-ci a été comparé
         raise HTTPException(409, "Ce livre n'est plus celui que ce fichier répète. Rouvre la comparaison.")
     try:
-        avant = [dict(l) for l in base.sql("SELECT d.message, d.numero, t.demande, t.signature, t.oeuvre FROM depots d JOIN telechargements t ON t.id=d.telechargement WHERE d.nom=?", nom)]
-        grimmory.trancher(nom, geste, livre, _tome(numero))
+        avant, n = [dict(l) for l in base.sql("SELECT d.message, d.numero, t.demande, t.signature, t.oeuvre FROM depots d JOIN telechargements t ON t.id=d.telechargement WHERE d.nom=?", nom)], _tome(numero)
+        if n is not None and any(n != t["numero"] and (o := json.loads(t["oeuvre"])["oeuvre"])["est_serie"] and n in avoir.eus(o) for t in avant):
+            raise HTTPException(409, f"Tu as déjà le tome {n:g}.")
+        for t in avant if geste == "jeter" else ():
+            if t["message"].startswith(grimmory.A_VERIFIER):
+                o = json.loads(t["oeuvre"])["oeuvre"]
+                ronde.ecarter(base.BOOKDROP / nom, cle_serie(o.get("serie") or "") if o["est_serie"] else "", t["numero"], o["titre"])
+        grimmory.trancher(nom, geste, livre, n)
+        for t in avant if geste == "ranger" and n is not None else ():
+            if t["message"].startswith(grimmory.A_VERIFIER) and t["demande"] and t["numero"] not in (None, n):  # c'est un autre tome que celui attendu : le bon est cherché
+                demandes.reprendre(json.loads(t["oeuvre"])["oeuvre"], t["numero"], t["demande"], t["signature"], comptes.en_mon_nom())
         for t in avant if geste == "jeter" else ():
             if t["message"].startswith(grimmory.A_VERIFIER) and t["demande"]:  # ce n'était pas le bon : on cherche le vrai
                 demandes.reprendre(json.loads(t["oeuvre"])["oeuvre"], t["numero"], t["demande"], t["signature"], comptes.en_mon_nom())
