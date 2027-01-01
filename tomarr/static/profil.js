@@ -8,7 +8,7 @@ import { geste } from "./menu.js";
 import { direSesGouts } from "./quelire.js";
 
 /* ---------- la page de quelqu'un : son visage, ses cinq préférés, ses listes, puis ce qu'il lit. La sienne montre ce que les autres voient, et de quoi la composer ---------- */
-const CINQ = 5, montree = x => x.carte ? deChezToi(x.carte) : livre({ ...x.oeuvre }), nomDe = x => x.carte ? x.carte.serie || x.carte.titre : x.oeuvre.serie || x.oeuvre.titre, faceDe = x => (x?.carte || x?.oeuvre)?.image;
+const CINQ = 5, montree = x => x.carte ? deChezToi(x.carte) : livre({ ...x.oeuvre }), nomDe = x => x.carte ? x.carte.serie || x.carte.titre : x.oeuvre.serie || x.oeuvre.titre, faceDe = x => (x?.carte || x?.oeuvre)?.image, genreDe = x => (x?.carte || x?.oeuvre)?.genre;
 const rater = f => async (...x) => { try { await f(...x); } catch (y) { annoncer(majuscule(y.message), true); } };
 const vues = new Map();  // la page de chacun, telle qu'on l'a vue : elle revient d'un coup, puis se met à jour
 export async function vueProfil({ qui }) {
@@ -34,7 +34,7 @@ export async function vueProfil({ qui }) {
     const vus = new Set(), de = c => c.serie ? c.genre + "|" + c.serie : "x" + c.id, l = [...r.caches.map(x => ({ x, cache: true })), ...[...r.lit, ...r.finis, ...r.notees].map(c => ({ x: { carte: c } })), ...r.aimees.map(x => ({ x }))].filter(({ x }) => { const k = x.carte ? de(x.carte) : x.cle; return !vus.has(k) && vus.add(k); });
     const d = fenetre("Ce qui se voit", { class: "choix-livre dire-gouts choix-vus" }), n = h("p", { class: "dit" }); let bouge = false;
     const dire = () => { const k = l.filter(y => y.cache).length; n.textContent = k ? `${pluriel(k, "titre")} pour toi seul` : "Touche un titre pour le garder pour toi."; }; dire();
-    const carte = y => { const e = h("button", { type: "button", class: "gout", "aria-pressed": String(!!y.cache), "aria-label": `Cacher ${nomDe(y.x)}`, onclick: rater(async () => { e.disabled = true; try { await api("communaute/cacher", "PUT", { ...(y.x.carte ? { livre: y.x.carte.id } : { cle: y.x.cle }), oui: !y.cache }); y.cache = !y.cache; bouge = true; e.setAttribute("aria-pressed", String(y.cache)); dire(); } finally { e.disabled = false; } }) },
+    const carte = y => { const e = h("button", { type: "button", class: "gout", "data-g": genreDe(y.x), "aria-pressed": String(!!y.cache), "aria-label": `Cacher ${nomDe(y.x)}`, onclick: rater(async () => { e.disabled = true; try { await api("communaute/cacher", "PUT", { ...(y.x.carte ? { livre: y.x.carte.id } : { cle: y.x.cle }), oui: !y.cache }); y.cache = !y.cache; bouge = true; e.setAttribute("aria-pressed", String(y.cache)); dire(); } finally { e.disabled = false; } }) },
       h("span", { class: "dos" }, image(faceDe(y.x), nomDe(y.x), false, "petite")), h("i", {}, icone("masquer")), h("span", {}, nomDe(y.x))); return e; };
     d.append(h("header", {}, h("h2", {}, "Ce qui se voit"), n), h("div", { class: "corps" }, l.length ? niveler(h("div", { class: "mur serre" }, l.map(carte))) : h("p", { class: "dit" }, "Rien à montrer pour l'instant.")), h("footer", {}, h("button", { type: "button", class: "bouton", onclick: () => d.close() }, "Terminé")));
     d.addEventListener("close", () => bouge && relire().catch(() => {})); d.showModal();
@@ -43,7 +43,7 @@ export async function vueProfil({ qui }) {
   function choisir() {
     if (!r.aimees.length) return direSesGouts(() => relire().catch(() => {}));
     let l = r.choisis ? r.preferes.map(x => x.cle) : []; const d = fenetre("Mes préférés", { class: "choix-livre dire-gouts choix-preferes" }), place = niveler(h("div", { class: "mur serre" })), n = h("p", { class: "dit" });
-    const cartes = r.aimees.map(x => { const e = h("button", { type: "button", class: "gout", "aria-label": nomDe(x), onclick: () => { if (l.includes(x.cle)) l = l.filter(c => c !== x.cle); else if (l.length < CINQ) l.push(x.cle); else return annoncer("Cinq au plus : retires-en un d'abord", true); dire(); } }, h("span", { class: "dos" }, image(faceDe(x), nomDe(x), false, "petite")), h("i"), h("span", {}, nomDe(x))); e.cle = x.cle; return e; });
+    const cartes = r.aimees.map(x => { const e = h("button", { type: "button", class: "gout", "data-g": genreDe(x), "aria-label": nomDe(x), onclick: () => { if (l.includes(x.cle)) l = l.filter(c => c !== x.cle); else if (l.length < CINQ) l.push(x.cle); else return annoncer("Cinq au plus : retires-en un d'abord", true); dire(); } }, h("span", { class: "dos" }, image(faceDe(x), nomDe(x), false, "petite")), h("i"), h("span", {}, nomDe(x))); e.cle = x.cle; return e; });
     const dire = () => { n.textContent = l.length ? `${l.length} sur ${CINQ}` : "Touche jusqu'à cinq de tes coups de cœur."; for (const e of cartes) { const k = l.indexOf(e.cle); e.setAttribute("aria-pressed", String(k >= 0)); e.children[1].textContent = k >= 0 ? k + 1 : ""; } }; dire();
     place.append(...cartes.sort((a, b) => (l.includes(b.cle) ? 1 : 0) - (l.includes(a.cle) ? 1 : 0)));
     const b = h("button", { type: "button", class: "bouton", onclick: rater(async () => { await api("moi", "PATCH", { vitrine: l }); d.close(); await relire(); }) }, "Enregistrer");
