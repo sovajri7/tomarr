@@ -10,7 +10,7 @@ function preparer(d) {
   mots = d.mots; rayons = d.rayons;
   for (const [a, b] of Object.entries(mots)) {
     if (!/\{n?\}/.test(a)) continue;
-    const l = a.split(/(\{n?\})/), x = { re: new RegExp("^" + l.map(p => p === "{}" ? "([\\s\\S]+?)" : p === "{n}" ? "(\\d[\\d., \\u202f\\u00a0]*)" : echapper(p)).join("") + "$", "i"), b, poids: a.replace(/\{n?\}/g, "").length, numero: a.includes("{n}"), genre: /genre/i.test(a), faible: a.includes("{}") && !a.includes("{n}") && a.replace(/\{n?\}|[^\p{L}]/gu, "").length < 12 };
+    const l = a.split(/(\{n?\})/), x = { re: new RegExp("^" + l.map(p => p === "{}" ? "([\\s\\S]+?)" : p === "{n}" ? "(\\d[\\d., \\u202f\\u00a0]*)" : echapper(p)).join("") + "$", "i"), b, poids: a.replace(/\{n?\}/g, "").length, numero: a.includes("{n}"), deux: /: /.test(a), genre: /genre/i.test(a), faible: a.includes("{}") && !a.includes("{n}") && a.replace(/\{n?\}|[^\p{L}]/gu, "").length < 12 };
     if (l[0].length > 2) ranger(debuts, l[0].slice(0, 3).toLowerCase(), x); else if (l[l.length - 1].length > 2) ranger(fins, l[l.length - 1].slice(-3).toLowerCase(), x); else libres.push(x);
   }
   for (const l of [...debuts.values(), ...fins.values(), libres]) l.sort((x, y) => y.poids - x.poids);  // le plus précis d'abord
@@ -25,13 +25,24 @@ function entier(t, fort, avecRayons) {
   if ((r = d(bas(t))) !== null) return haut(r);
   if ((r = d(haut(t))) !== null) return bas(r);
   const p = !fort && /^([^:]{3,60}?) ?: ([\s\S]+)$/.exec(t), q = p && (d(p[1]) ?? d(bas(p[1])));  // « Ajouter aux demandes : Dune »
-  if (q) return `${haut(q)}: ${tr(p[2], 2)}`;
+  if (p && (r = moule(t, fort, true)) !== null) return r;  // « À vérifier : son titre est… » se traduit d'un bloc
+  if (q) return `${haut(q)}: ${phrase(p[2]) ?? tr(p[2], 2)}`;
+  if ((r = moule(t, fort, false)) !== null) return r;
+  const f = /^([\s\S]*?)( ?[:.…!?,])$/.exec(t); if (f && f[1] && (r = entier(f[1], fort, avecRayons)) !== null) return r + f[2].trim();
+  return null;
+}
+/* après les deux points, une phrase entière et non un titre : quatre mots au moins, connue telle quelle ou par un moule précis */
+function phrase(t) {
+  const [, c, z] = /^([\s\S]*?)([.…!?]?)$/.exec(t); if (c.split(" ").length < 4) return null;
+  const r = Object.hasOwn(mots, c) ? mots[c] : moule(c, 1, false); return r === null ? null : r + z;
+}
+/* les phrases à trous. `deux` : seulement celles qui disent elles-mêmes ce qui suit les deux points */
+function moule(t, fort, deux) {
   for (const l of [debuts.get(t.slice(0, 3).toLowerCase()), fins.get(t.slice(-3).toLowerCase()), libres]) for (const x of l || []) {
-    if (fort && x.faible || fort === 2 && !x.numero) continue; const m = x.re.exec(t); if (!m) continue;
+    if (deux && !x.deux || fort && x.faible || fort === 2 && !x.numero) continue; const m = x.re.exec(t); if (!m) continue;
     let k = 0; const v = m.slice(1).map(y => /^[\d., \u202f\u00a0]+$/.test(y) ? nombre(y) : tr(y, fort || 1, x.genre)), s = x.b.replace(/\{(\d?)\}/g, (_, n) => v[n ? n - 1 : k++]);
     return /^\p{Lu}/u.test(t) ? haut(s) : s;
   }
-  const f = /^([\s\S]*?)( ?[:.…!?,])$/.exec(t); if (f && f[1] && (r = entier(f[1], fort, avecRayons)) !== null) return r + f[2].trim();
   return null;
 }
 /* « 3 janvier 2027 », « samedi 3 janvier », « janvier 2027 » : les dates que le serveur écrit en toutes lettres */
@@ -62,12 +73,13 @@ export function tr(t, fort = 0, avecRayons = true) {
 
 /* ce qui porte un titre de livre ou un nom de personne : on n'y traduit que ce qui ne peut pas en être un */
 const LONG = 600, TITRES = ".nom,h1,b,.qui,strong", JAMAIS = "[translate=no],.resume,style,script,pre,code,textarea", ATTRIBUTS = ["placeholder", "title", "aria-label", "alt"];
+const faits = new WeakMap();  // ce qui sort d'ici n'y repasse pas : « To check » n'est pas un tome « o check »
 function texte(n) {
-  const v = n.data; if (!v.trim() || v.length > LONG) return; const p = n.parentElement; if (!p || p.closest(JAMAIS)) return;
+  const v = n.data; if (!v.trim() || v.length > LONG || faits.get(n) === v) return; const p = n.parentElement; if (!p || p.closest(JAMAIS)) return;
   const t = p.closest(TITRES), r = tr(v, !t ? 0 : t.matches(".nom") ? 2 : 1, !t || !t.matches(".nom,.qui"));
-  if (r !== v) n.data = r;
+  if (r !== v) { faits.set(n, r); n.data = r; }
 }
-function attributs(e) { for (const a of ATTRIBUTS) { const v = e.getAttribute(a); if (v && v.length <= LONG) { const r = tr(v); if (r !== v && !e.closest("[translate=no]")) e.setAttribute(a, r); } } }
+function attributs(e) { const deja = faits.get(e); for (const a of ATTRIBUTS) { const v = e.getAttribute(a); if (v && v.length <= LONG && deja?.[a] !== v) { const r = tr(v); if (r !== v && !e.closest("[translate=no]")) { faits.set(e, { ...faits.get(e), [a]: r }); e.setAttribute(a, r); } } } }
 function branche(n) {
   if (n.nodeType === 3) return texte(n); if (n.nodeType !== 1) return;
   attributs(n); const w = document.createTreeWalker(n, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT); for (let x; x = w.nextNode();) x.nodeType === 3 ? texte(x) : attributs(x);
