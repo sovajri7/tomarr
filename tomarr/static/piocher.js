@@ -13,7 +13,7 @@ export async function piocher({ titre, signe, proposer, pris, toucher, dire, fin
   let bouges = 0, tour = 0, minuterie = null, coupe = null; const compter = () => { n.textContent = dire(); };
   d.append(h("header", {}, h("h2", {}, titre), n, h("form", { class: "chercher-ici", onsubmit: e => { e.preventDefault(); q.blur(); } }, q)), h("div", { class: "corps" }, place), h("footer", {}, h("button", { type: "button", class: "bouton", onclick: () => d.close() }, "Terminé"), autres));
   function carte(c) {
-    const e = h("button", { type: "button", class: "gout", "aria-pressed": String(!!pris(c.cible)), "aria-label": c.nom, onclick: async () => {
+    const e = h("button", { type: "button", class: "gout", "data-g": c.genre, "aria-pressed": String(!!pris(c.cible)), "aria-label": c.nom, onclick: async () => {
       const oui = e.getAttribute("aria-pressed") !== "true";
       e.setAttribute("aria-pressed", String(oui)); bouges++; e.disabled = true;
       try { await toucher(c.cible, oui); } catch (y) { e.setAttribute("aria-pressed", String(!oui)); annoncer(majuscule(y.message), true); } e.disabled = false; compter();
