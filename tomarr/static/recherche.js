@@ -26,11 +26,12 @@ function lignee(a) {
   return s;
 }
 function page() {  /* tout ce qui appartient à une page de résultats */
-  const p = { place: h("div", { class: "resultats" }), dit: h("p", { class: "sr", role: "status" }), cartes: new Map(), sections: new Map(), q: "", debut: 0, gens: h("div", { class: "gens" }) };
+  const p = { place: h("div", { class: "resultats" }), dit: h("p", { class: "sr", role: "status" }), cartes: new Map(), sections: new Map(), q: "", debut: 0, gens: h("div", { class: "gens" }), rien: h("p", { class: "rien-la", hidden: true }) };
   p.filtres = h("div", { class: "coins", role: "group", "aria-label": "Chercher dans" }, GENRES.map(([id, nom]) => h("button", { type: "button", "data-id": id, onclick: () => changer(p, id) }, id !== "tout" && icone(id), nom)));
   for (const e of ["pointermove", "pointerdown", "focusin"]) p.place.addEventListener(e, x => { if (e !== "pointermove" || x.movementX || x.movementY) p.touche = true; }, { passive: true });
   return p;
 }
+const RIEN = { livre: "Aucun livre", bd: "Aucune BD", comic: "Aucun comic", manga: "Aucun manga", webtoon: "Aucun webtoon", audio: "Aucun livre audio" };
 const cocher = p => p.filtres.childNodes.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.id === S.genre)));
 /* deux rangées par catégorie ; « Tout voir » ouvre la catégorie, où la recherche va bien plus loin */
 function section(genre, plus) {
@@ -56,15 +57,18 @@ function peindre(p, m) {
     if (signe !== p.signe && (!p.touche || p.gens.firstChild)) { p.signe = signe; if (p.lignee?.qui !== (a ? a.nom + a.famille : "")) p.lignee = a ? lignee(a) : null; p.gens.replaceChildren(...[desAuteurs(gens), p.lignee].filter(Boolean)); }
   }
   const g = Object.entries(m.rayons).filter(([, l]) => l.length);
-  const attend = m.reste > 0;
+  const attend = m.reste > 0, seul = S.genre !== "tout" && g.length > 0 && !attend && !p.vite && !m.rayons[S.genre]?.length;
+  p.rien.hidden = !seul; if (seul) p.rien.textContent = `${RIEN[S.genre]} à ce nom. Voici ce qui existe ailleurs.`;
   if (!g.length) {
     if (attend) return;
     p.sections.clear(); p.cartes.clear();
     if (m.court) { p.place.replaceChildren(h("p", { class: "vide" }, "Un ISBN a dix ou treize chiffres. Continue, la recherche partira toute seule.")); return; }
     if (m.identifiant) { p.place.replaceChildren(h("div", { class: "vide" }, h("h2", {}, m.faux ? "Cet ISBN n'est pas juste" : `Aucun livre connu avec ${DITS[m.identifiant]}`), h("p", {}, m.faux ? "Un de ses chiffres ne va pas avec les autres. Vérifie-le au dos du livre." : m.pannes.length ? "Un catalogue ne répond pas en ce moment. Réessaie dans un instant, ou cherche le titre." : "Les catalogues ne le connaissent pas. Cherche plutôt son titre."))); p.dit.textContent = "Aucun résultat"; return; }
     if (p.gens.firstChild) { p.place.replaceChildren(h("p", { class: "vide" }, "Aucun titre à ce nom.")); p.dit.textContent = "Des auteurs répondent à ce nom"; return; }
-    p.place.replaceChildren(h("div", { class: "vide" }, h("h2", {}, `Rien au nom de « ${p.q} »`), h("p", {}, modere() ? "Essaie avec moins de mots, ou cherche ce texte directement sur tes sources." : "Essaie avec moins de mots, ou le nom de l'auteur."),
-      modere() && h("button", { type: "button", class: "bouton", onclick: () => aller({ vue: "fiche", numero: null, oeuvre: { id: "libre", source: "", genre: S.genre === "tout" ? "livre" : S.genre, titre: majuscule(p.q), auteurs: [], alias: [], serie: null, numero: null, est_serie: false, resume: "", image: null, libre: true } }) }, "Chercher sur mes sources")));
+    const ici = S.genre !== "tout";  // le titre existe peut-être dans une autre catégorie que celle qui est cochée
+    p.place.replaceChildren(h("div", { class: "vide" }, h("h2", {}, ici ? `${RIEN[S.genre]} à ce nom` : `Rien au nom de « ${p.q} »`), h("p", {}, ici ? "La recherche n'a regardé que cette catégorie." : modere() ? "Essaie avec moins de mots, ou cherche ce texte directement sur tes sources." : "Essaie avec moins de mots, ou le nom de l'auteur."),
+      ici && h("button", { type: "button", class: "bouton", onclick: () => changer(p, "tout") }, "Chercher partout"),
+      modere() && h("button", { type: "button", class: ici ? "bouton doux" : "bouton", onclick: () => aller({ vue: "fiche", numero: null, oeuvre: { id: "libre", source: "", genre: S.genre === "tout" ? "livre" : S.genre, titre: majuscule(p.q), auteurs: [], alias: [], serie: null, numero: null, est_serie: false, resume: "", image: null, libre: true } }) }, "Chercher sur mes sources")));
     p.dit.textContent = "Aucun résultat"; return;
   }
   // dès qu'on s'en sert, ce qui est à l'écran ne bouge plus : les réponses tardives s'ajoutent à la fin
@@ -106,16 +110,16 @@ async function lire(p, q, vite) {
 }
 function lancer(p, q, tout) {
   clearTimeout(minuterie); clearTimeout(lancer.vite);
-  p.q = q; p.sur = p.touche = false; p.debut = performance.now(); p.cartes = new Map();
+  p.rien.hidden = true; p.q = q; p.sur = p.touche = false; p.debut = performance.now(); p.cartes = new Map();
   if (tout) return lire(p, q);
   lancer.vite = setTimeout(() => lire(p, q, true), 40);
   minuterie = setTimeout(() => { p.debut = performance.now(); lire(p, q); }, 380);
 }
 /* la même recherche, posée dans la page de la bibliothèque quand elle n'a rien */
-export function chercherAilleurs() { S.genre = "tout"; const p = page(); cocher(p); return { noeud: h("div", {}, p.filtres, p.gens, p.place), lancer: q => lancer(p, q, true) }; }
+export function chercherAilleurs() { S.genre = "tout"; const p = page(); cocher(p); return { noeud: h("div", {}, p.filtres, p.gens, p.rien, p.place), lancer: q => lancer(p, q, true) }; }
 S.vues.recherche = e => {
   if (e.genre) S.genre = e.genre;
-  const p = page(), tete = h("div"), ecran = (cadre("recherche", p.dit, h("div", { class: "page" }, tete, p.filtres, p.gens, p.place)), S.ecran); couleur(S.genre); cocher(p);
+  const p = page(), tete = h("div"), ecran = (cadre("recherche", p.dit, h("div", { class: "page" }, tete, p.filtres, p.gens, p.rien, p.place)), S.ecran); couleur(S.genre); cocher(p);
   const { champ, effacer } = monter(), portees = q => { ecran.q = q; tete.replaceChildren(deuxPortees(q, "recherche", biblio() ? trouver(q).n : null)); };
   if (document.activeElement !== champ) champ.value = e.q; effacer.hidden = false;
   ecran.chercher = (q, tout) => { portees(q); lancer(p, q, tout); };
