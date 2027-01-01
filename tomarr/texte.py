@@ -1037,13 +1037,13 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None, rayon=None):
 
     mienne = voulu.get("langue") if voulu.get("langue") in PARLEES else "fr"  # une fiche anglaise appelle la version anglaise
     note += 14 if v["langue"] == mienne else {"multi": 8, None: 6 if mienne == "en" else 0, "fr": 0 if mienne == "en" else -20, "en": -20}.get(v["langue"], -20 if v["langue"] in (voulu.get("aussi") or ()) else -40)
-    f = set(v["formats"])
+    f, planches = set(v["formats"]), False
     if genre == "audio":
         ok = ok and not (f and not f & set(EXT_AUDIO))
     else:
         if f and f <= set(EXT_AUDIO):
             ok, note = False, note - 40
-        if genre == "livre" and (f and f <= {"cbz", "cbr", "cb7"} or not f & set(EXT_LIVRE) and RE_IMAGES.search(entier) and not RE_IMAGES.search(nom)):
+        if planches := genre == "livre" and bool(f and f <= {"cbz", "cbr", "cb7"} or not f & set(EXT_LIVRE) and RE_IMAGES.search(entier) and not RE_IMAGES.search(nom)):
             ok, note = False, note - 25  # des planches, quand on cherche un texte
     ordre, ecarte = ((gouts or {}).get("formats") or FORMATS)[groupe(genre)], None
     if f:
@@ -1068,7 +1068,7 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None, rayon=None):
     if g.get("lots") and serie:
         rang += (12 if tome == "pack" else -6) if g["lots"] == "entiers" else (-15 if tome == "pack" else 6)
     v["unite"] = "tome" if v["tomes"] else ("chapitre" if genre == "webtoon" else "extrait") if v["chapitres"] else None
-    doute = None if ok or roman or hors or f and bool(f & set(EXT_AUDIO)) != (genre == "audio") or v["langue"] not in (None, "multi", "fr", "en", mienne) else {"sorte": "edition", "dit": EDITIONS[coupe]} if coupe else _a_verifier(voulu, titre, v, auteur_vu, brut)
+    doute = None if ok or roman or planches or hors or f and bool(f & set(EXT_AUDIO)) != (genre == "audio") or v["langue"] not in (None, "multi", "fr", "en", mienne) else {"sorte": "edition", "dit": EDITIONS[coupe]} if coupe else _a_verifier(voulu, titre, v, auteur_vu, brut)
     return {**v, "doute": doute, "note": max(0, min(100, round(note))), "rang": round(rang, 1), "correspond": ok, "tome": tome, "ecarte": ecarte, "aimes": aimes, "evites": evites}
 
 
