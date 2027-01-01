@@ -51,7 +51,7 @@ function vueMain(e) {
   /* le tome cherché, d'abord dans ta langue ; puis le reste, d'abord dans ta langue */
   const contient = v => numero === null ? 0 : etendue(v).includes(numero) ? (v.quoi === "seul" ? 2 : 1) : v.integrale && !v.tomes ? 1 : 0;
   const parle = v => v.langue === maison() || v.langue === "multi" ? 2 : v.langue ? 0 : 1, juste = v => (contient(v) ? 20 : 0) + 5 * parle(v) + contient(v);
-  const ordonner = l => l.sort((a, b) => TRIS[tri.v][1](a, b) || (b.sources !== 0) - (a.sources !== 0) || b.correspond - a.correspond || juste(b) - juste(a) || b.rang - a.rang || (b.sources ?? 0) - (a.sources ?? 0));
+  const ordonner = l => l.sort((a, b) => TRIS[tri.v][1](a, b) || (b.sources !== 0) - (a.sources !== 0) || b.correspond - a.correspond || juste(b) - juste(a) || (b.points || 0) - (a.points || 0) || b.rang - a.rang || (b.sources ?? 0) - (a.sources ?? 0));
 
   function peindreBarre(l) {
     barre.hidden = l.length < 2; if (barre.hidden || barre.contains(document.activeElement)) return;
