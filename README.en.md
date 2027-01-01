@@ -348,7 +348,8 @@ Readers see their own requests. Moderators and admins see every request, who mad
 
 * A request without result is retried automatically.
 * Volumes missing from the catalogues are deduced from the series and searched for.
-* Another edition or language is offered when the requested one does not exist. A refusal is final.
+* Another edition or language is offered when the requested one does not exist. A refusal is final, even when the same file comes back under another name.
+* A release without enough seeds is mentioned on the request. **More** allows taking it anyway.
 * A doubtful file is not imported. **Compare** shows it next to the existing book: cover, pages, length, beginning of the text.
 * Wrong file: **More > Manage this book > This is the wrong book**. The file is deleted and the search starts again.
 
