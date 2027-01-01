@@ -16,7 +16,7 @@ import httpx
 from defusedxml import ElementTree
 
 from . import adultes, autrenom, base, enligne, flux, fonds, homonymie, libres, palmares, regles, reseau, torrent
-from .texte import courant, PARLEES, RE_AILLEURS, RE_NUMEROTE, couverture, dans, lire_version, mots, nom_probable, norm, noms_surs, noter, ordonner, signataires, titre_court, tome_ecrit
+from .texte import courant, PARLEES, RE_AILLEURS, RE_NUMEROTE, couverture, dans, groupe, lire_version, mots, nom_probable, norm, noms_surs, noter, ordonner, prefere, signataires, titre_court, tome_ecrit
 
 CATEGORIES = {"livre": [7000, 7020], "bd": [7000, 7030, 7020], "comic": [7000, 7030, 7020], "manga": [7000, 7030, 7020], "webtoon": [7000, 7030, 7020], "audio": [3030]}
 RE_RAYON_AUDIO = re.compile(r"(?:livres?|romans?)[ ./_-]*audio|audio[ ./_-]*(?:books?|livres?)|h[öo]e?rb[üu]e?ch|audiolib", re.I)
@@ -707,7 +707,8 @@ async def chercher(o, numero, texte, tout, sous_titre="", seuls=None, **plus):
             v.update(max(avis, key=lambda x: (x["correspond"], x["note"])), id=vid, indexeur=idx["nom"], logo=f"{src['id']}/{idx['id']}", fr=(idx.get("langue") or "").startswith("fr"), chez=(idx.get("langue") or "")[:2])
             if v.get("direct"):
                 v["note"], v["rang"] = min(100, v["note"] + 6), v["rang"] + 6  # toujours disponible, sans attendre de source
-            v["rang"] += {"haute": 12, "basse": -12}.get((src.get("priorites") or {}).get(idx["id"]), 0)
+            p = points(src, idx["id"])
+            v["points"] = p if p < 0 or not v["evites"] and prefere(v["formats"], gouts["formats"][groupe(o.get("genre") or "livre")]) else 0  # ils ne font pas passer un PDF devant un EPUB
             v["page"] = page = page_montrable(v["page"], v["lien"])
             VERSIONS[vid] = {**v, "quand": time.time(), "source": src, "pour": demandee}
             vus.append({**{k: v[k] for k in v if k != "lien"}, "page": page, "date": _date(v["date"])})
@@ -750,6 +751,12 @@ async def derniers():
         except Erreur:
             return []
     return [v for l in await asyncio.gather(*(un(s, i) for s, i in visees)) for v in l]
+
+
+def points(src, ident):
+    """Les points donnés à ce site dans « Sources ». Avant la version 40, deux mots en tenaient lieu."""
+    p = (src.get("priorites") or {}).get(ident, 0)
+    return p if isinstance(p, int) else {"haute": 10, "basse": -10}.get(p, 0)
 
 
 async def tester(src, idx):
