@@ -53,10 +53,11 @@ window.addEventListener("keydown", e => {  /* « / » ou Ctrl K : chercher, d'o�
 addEventListener("scroll", poserTete, { passive: true });
 
 /* ---------- la porte : entrer, arriver par une invitation, ou ouvrir Tomarr pour la première fois ---------- */
+const enseigne = titre => [h("div", { class: "entree" }, h("img", { src: fichier("entree.svg"), alt: "" })), h("h1", { class: titre === "Tomarr" && "sr" }, titre)];
 const saisie = (nom, extra) => { const i = h("input", { class: "champ", required: true, ...extra }); return [i, h("label", {}, nom, i)]; };
 function porte({ titre, dit, champs, bouton, envoyer, apres = [] }) {
   const mot = h("p", { class: "dit ko", role: "alert" }), b = h("button", { class: "bouton" }, bouton);
-  racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, h("img", { src: fichier("logo.svg"), alt: "" }), h("h1", {}, titre), dit && h("p", {}, dit), h("form", { onsubmit: async e => {
+  racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, enseigne(titre), dit && h("p", {}, dit), h("form", { onsubmit: async e => {
     e.preventDefault(); mot.textContent = ""; b.disabled = true;
     try { const suite = await envoyer(); if (suite) return suite(); history.replaceState(null, "", "/"); if (S.servi) return location.reload(); await demarrer(); } catch (x) { mot.textContent = x.message; b.disabled = false; champs[champs.length - 1][0].select(); }
   } }, champs.map(c => c[1]), b, mot), apres.some(Boolean) && h("div", { class: "porte-suite" }, apres), h("button", { type: "button", class: "lien autre-langue", translate: "no", onclick: () => { try { sessionStorage.setItem("tomarr-langue-porte", "1"); } catch { /* navigation privée */ } changerLangue(LANGUE === "fr" ? "en" : "fr"); } }, LANGUE === "fr" ? "English" : "Français"))));
@@ -65,7 +66,7 @@ function porte({ titre, dit, champs, bouton, envoyer, apres = [] }) {
 const motDePasse = (nom, neuf) => saisie(nom, { type: "password", autocomplete: neuf ? "new-password" : "current-password", ...(neuf ? { minlength: "8" } : {}) });
 const nomDe = v => saisie("Ton prénom ou un pseudo", { value: v || "", autocomplete: "username", maxlength: "40", autocapitalize: "words" });
 /* un message à la porte, et un seul geste pour en sortir */
-const annonce = (titre, dit, bouton = "Revenir") => racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, h("img", { src: fichier("logo.svg"), alt: "" }), h("h1", {}, titre), h("p", {}, dit), h("button", { type: "button", class: "bouton", onclick: () => { history.replaceState(null, "", "/"); demarrer(); } }, bouton))));
+const annonce = (titre, dit, bouton = "Revenir") => racine.replaceChildren(h("div", { class: "porte" }, h("div", {}, enseigne(titre), h("p", {}, dit), h("button", { type: "button", class: "bouton", onclick: () => { history.replaceState(null, "", "/"); demarrer(); } }, bouton))));
 const versPorte = (nom, ou, classe = "lien") => h("button", { type: "button", class: classe, onclick: () => { history.pushState(null, "", ou); demarrer(); } }, nom);
 const adresseDe = () => saisie("Adresse e-mail", { type: "email", required: false, autocomplete: "email", inputmode: "email", placeholder: "Facultatif, si tu perds ton mot de passe" });
 /* s'inscrire soi-même : on entre tout de suite, ou quand l'admin a dit oui */
