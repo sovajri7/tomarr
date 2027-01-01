@@ -551,6 +551,8 @@ def infos_pour(o, tomes, numero, chapitre=False, fichier=""):
         a = (o.get("auteurs") or [""])[0]
         m.update(serie=o.get("serie"), numero=o.get("numero"), titre_fiche=o["titre"], nom=" - ".join(x for x in (a, o["titre"]) if x))
     m["langue"] = {"autre": "und"}.get(m["langue"], m["langue"]) or "fr"
+    if m["langue"] != "fr" and francais(m["isbn13"]):
+        m.update(isbn13=None, editeur=None, date=None, annee=None)  # la version anglaise d'un livre n'est pas l'édition française que décrit le catalogue
     m["nom"] = nom_sur(m["nom"])
     return m
 
