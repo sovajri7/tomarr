@@ -1,5 +1,6 @@
 import { S, NOMS, GENRES, PARLEES, parlee, laLangue, deLangue, h, api, annoncer, majuscule, minuscule, image, visage, icone, jours, pluriel, taille, dateFr, tirages, cadre, aller, fenetre, num, couleur, modere, admin, moi, lire as ouvrirLivre, pastille, fixe, sansAccent, niveler } from "./outils.js";
 import { suivre } from "./telechargements.js";
+import { enAttendant } from "./etal.js";
 import { chercherMain } from "./manuel.js";
 import { ouvrirPlus } from "./menu.js";
 import { segments } from "./compte.js";
@@ -11,10 +12,12 @@ let donnees = null, gardees = null, bloc = tableau(), choisi = "", vu = {};  // 
 
 /* ---------- un geste se voit tout de suite ---------- */
 /* L'écran applique ta réponse sans attendre le serveur. Elle reste appliquée aux lectures parties avant que le serveur ne l'ait notée, et se défait s'il la refuse. */
-let brut = null, relecture = 0;
+let relecture = 0;
+/* ce que le serveur a dit en dernier : `tout`, la page entière ; `part`, ce que l'accueil en montre. L'un ne remplace jamais l'autre */
+const brut = { tout: null, part: null }, trouver = id => brut.tout?.demandes.find(d => d.id === id) || brut.part?.demandes.find(d => d.id === id);
 const retouches = new Set();
 const retoucher = d => { const l = [...retouches].filter(r => d.lu < r.fin); if (!l.length) return d; const c = structuredClone(d); l.forEach(r => r.change(c)); return c; };
-const repeindre = () => { if (brut) S.ecran?.montrer?.(retoucher(brut)); };
+const repeindre = () => { const d = brut[S.ecran?.vue === "demandes" ? "tout" : "part"]; if (d) S.ecran?.montrer?.(retoucher(d)); };
 const relire = () => { clearTimeout(relecture); relecture = setTimeout(async () => { try { await S.vues[S.ecran?.vue]?.rafraichir?.(); } catch { /* le prochain passage relira */ } suivre(false); }, 500); };
 /* une coupure d'une seconde ne perd pas ta réponse : elle repart */
 async function insister(f) { for (let k = 0; ; k++) try { return await f(); } catch (x) { if (!x.reseau || k > 3) throw x; await new Promise(r => setTimeout(r, 1500 * 2 ** k)); } }
@@ -38,9 +41,9 @@ export async function lireTout() {
   return recevoir({ ...d, dl: t, souhaits: s }, lu);
 }
 /* ce que le serveur vient de dire, avec les réponses déjà données ici. `lu` : quand la question est partie */
-export function recevoir(d, lu) {
-  if (!brut || brut.lu <= lu) { brut = { ...d, lu }; for (const r of retouches) if (r.fin <= lu) retouches.delete(r); }
-  return retoucher(brut);
+export function recevoir(d, lu, sorte = "tout") {
+  if (!brut[sorte] || brut[sorte].lu <= lu) { brut[sorte] = { ...d, lu }; for (const r of retouches) if (Object.values(brut).every(x => !x || r.fin <= x.lu)) retouches.delete(r); }
+  return retoucher(brut[sorte]);
 }
 /* un bouton dont l'effet se voit sans attendre */
 const vif = (nom, f, classe = "bouton doux") => h("button", { type: "button", class: classe, onclick: f }, nom);
@@ -65,7 +68,7 @@ async function changerQui(d) {
   f.showModal();
 }
 /* un téléchargement a le nom de sa demande */
-const quiDe = t => { const d = brut?.demandes?.find(d => d.id === t.demande); return qui(d?.qui, null, d); };
+const quiDe = t => { const d = trouver(t.demande); return qui(d?.qui, null, d); };
 /* ce qui ne se rattrape pas demande deux clics */
 function deuxFois(nom, sur, f) {
   let arme = 0;
@@ -186,7 +189,7 @@ function depotsADecider(t) {
     h("div", { class: "actions" }, gestes)), coin(!sansNumero && ouvrir, suite.length > 0 && (() => ouvrirPlus(o.titre, suite)), { nom: inconnu ? "Regarder" : "Comparer", fort: repete && !sait?.conseil }));
 }
 /* la même version encore une fois, ou une autre. Sans demande derrière lui, personne d'autre ne le cherche */
-const laDemande = t => brut?.demandes?.find(d => d.id === t.demande);
+const laDemande = t => trouver(t.demande);
 const rate = t => h("li", { class: "carte", "data-g": t.genre }, h("span", { class: "vignette" }, image(t.image, t.titre)), h("div", { class: "corps-carte" }, tete({ ...t, titre: t.serie || t.titre }, t.numero !== null ? tirages([t.numero]) : null), quiDe(t), h("p", { class: "question ko" }, majuscule(t.message)), h("p", { class: "quoi" }, h("span", {}, t.version.titre)),
   h("div", { class: "actions" }, vif("Réessayer", () => geste(x => { const y = x.dl.find(z => z.id === t.id); if (y) Object.assign(y, { etat: "telechargement", message: "" }); }, () => api(`telechargements/${t.id}/reessayer`, "POST")), "bouton"), laDemande(t) ? vif("Chercher une autre version", () => geste(x => { x.dl = x.dl.filter(y => y.id !== t.id); }, () => api("telechargements/" + t.id, "DELETE"), "Tomarr cherche une autre version")) : vif("Oublier", () => retirerDl([t.id])))),
   coin(null, laDemande(t) && (() => plusDe(laDemande(t), null))));
@@ -256,7 +259,7 @@ function enRecherche(d) {
 }
 function arrives(l) {  /* un livre par couverture, même quand ses tomes sont venus en plusieurs fois */
   const m = new Map();
-  for (const t of l) { const k = t.genre + (t.serie || t.titre), d = brut?.demandes?.find(d => d.id === t.demande), x = m.get(k) || { ...t, titre: t.serie || t.titre, nums: [], ids: [], manque: [], gens: [], alertes: new Set() }; x.ids.push(t.id); x.fiche ||= d?.oeuvre || t.oeuvre; for (const n of d?.qui || []) if (!x.gens.includes(n)) x.gens.push(n); if (t.manque) x.manque.push(t.id); x.lettre = x.lettre === "T" ? "T" : lettre(t.depots); x.nums.push(...(t.depots.length ? t.depots.filter(y => y.etat === "range").map(y => y.numero) : t.numero !== null ? [t.numero] : t.attendus)); if (t.message) x.alertes.add(t.message); m.set(k, x); }
+  for (const t of l) { const k = t.genre + (t.serie || t.titre), d = trouver(t.demande), x = m.get(k) || { ...t, titre: t.serie || t.titre, nums: [], ids: [], manque: [], gens: [], alertes: new Set() }; x.ids.push(t.id); x.fiche ||= d?.oeuvre || t.oeuvre; for (const n of d?.qui || []) if (!x.gens.includes(n)) x.gens.push(n); if (t.manque) x.manque.push(t.id); x.lettre = x.lettre === "T" ? "T" : lettre(t.depots); x.nums.push(...(t.depots.length ? t.depots.filter(y => y.etat === "range").map(y => y.numero) : t.numero !== null ? [t.numero] : t.attendus)); if (t.message) x.alertes.add(t.message); m.set(k, x); }
   return [...m.values()].sort((a, b) => (b.manque.length > 0) - (a.manque.length > 0));  // d'abord ce à quoi il manque quelque chose
 }
 function arrive(x) {
@@ -391,7 +394,7 @@ async function vueDemandes(e) {
   donnees = gardees?.a === moi().id ? gardees.d : null; bloc = tableau(); choisi = e?.qui || ""; vu = { onglet: e?.onglet || "", genre: e?.genre || "", tri: e?.tri || "", q: e?.q || "" };
   const liste = (nom, f, dit) => h("select", { class: "champ", "aria-label": nom, hidden: !dit, onchange: x => { f(x.target.value); x.target.blur(); garder(); composer(); } }, dit && h("option", {}, dit)); let t = 0;
   const champ = h("input", { class: "champ", type: "search", value: vu.q, placeholder: "Trouver une demande", "aria-label": "Trouver une demande", autocomplete: "off", spellcheck: "false", oninput: () => { clearTimeout(t); t = setTimeout(() => { vu.q = champ.value; garder(); composer(); }, 140); } });
-  const zone = h("div", { id: "a-faire" }, h("div", { class: "rien" }, h("p", {}, "Lecture…")));
+  const zone = h("div", { id: "a-faire" }, enAttendant());
   const j = cadre("demandes", h("div", { class: "page" }, h("div", { class: "titre" }, h("h1", {}, "Demandes"), h("button", { type: "button", class: "bouton doux", onclick: () => chercherMain() }, icone("loupe"), "Chercher à la main")),
     h("div", { class: "etats", role: "group", "aria-label": "Où en sont les demandes ?" }, ETATS.map(([, nom]) => h("button", { type: "button", class: "vide", disabled: true }, h("b", {}, "\u00a0"), h("span", {}, nom)))), h("div", { class: "filtres", hidden: peu() }, h("label", { class: "trouver" }, icone("loupe"), champ), liste("Catégorie", v => { vu.genre = v; }, "Catégorie"), liste("Demandé par", v => { choisi = v; }), liste("Trier", v => { vu.tri = v === "recent" ? "" : v; }, TRIS.recent[0]), h("span", { class: "outils" })), zone)); couleur(null); S.ecran.montrer = d => { donnees = d; gardees = { a: moi().id, d }; peindre(); }; if (donnees) composer();
   const siens = bloc; S.ecran.revenir = () => { const x = history.state || {}; bloc = siens; choisi = x.qui || ""; vu = { onglet: x.onglet || "", genre: x.genre || "", tri: x.tri || "", q: x.q || "" }; vueDemandes.rafraichir(); };  // ces blocs-là sont ceux de cette page
