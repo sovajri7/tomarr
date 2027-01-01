@@ -5,7 +5,7 @@ import re
 import time
 
 from . import bornes, homonymie, regles
-from .texte import DESSINES, EXT_IMAGE, PARLEES, EDITIONS, TECHNIQUES, VIDES, _auteur_vu, _autre_oeuvre, _d_affilee, _son, couverture, edition_dite, langue_de, mots, norm, parlants, titre_court, titres_propres, tome_nomme
+from .texte import DESSINES, EXT_IMAGE, PARLEES, EDITIONS, TECHNIQUES, VIDES, _auteur_vu, _autre_oeuvre, _d_affilee, _son, arabes, couverture, edition_dite, langue_de, mots, norm, parlants, titre_court, titres_propres, tome_ecrit, tome_nomme
 
 PAGES = {"manga": 40, "bd": 16, "comic": 10}  # moins que cela : un extrait, un chapitre ou une annonce, pas un tome
 RE_EXTRAIT = re.compile(r"\bextraits?\b|\bsample\b|\bpreview\b", re.I)
@@ -35,6 +35,26 @@ def _autre_livre(f, o, tomes, m):
     if {norm(x) for x in auteurs} & {norm(x) for x in _noms(o, tomes, m)}:
         return None
     return f"c'est un autre livre, « {titre[:80]} » de {', '.join(auteurs[:2])[:80]}"
+
+
+RE_LISTE = re.compile(r"\b(?:meme (?:auteur|serie|collection|editeur)|deja parus?|a paraitre)\b")
+
+
+def _autre_partie(titre, debut, o, m, tout=lambda: ""):
+    """« 1Q84, livre 1 » quand on attend le livre 2 : le tome que le livre dit de lui-même. Sa page de titre passe avant sa fiche, que n'importe qui a pu réécrire."""
+    if o.get("est_serie") or not (e := tome_ecrit(o.get("titre")) or (o.get("serie") and o.get("numero") and (o["serie"], o["numero"], ""))):
+        return None
+    nom, n = e[0], e[1]
+    texte, dit = norm(arabes(debut[:6000])), r"(?:livre|tome|volume|partie) (\d{1,2})\b"
+    vus = [(int(x[1]), bool(RE_LISTE.search(texte[max(0, x.start() - 400):x.start()]))) for x in re.finditer(rf"\b{re.escape(norm(nom))}\b.{{0,80}}?\b{dit}", texte)]
+    if any(x == n for x, _ in vus):
+        return None
+    k = next((x for x, liste in vus if not liste), None)
+    if k is None and (lu := tome_ecrit(titre)) and min(couverture(nom, lu[0]), couverture(lu[0], nom)) >= 0.9:
+        k = lu[1]
+    if k in (None, n) or re.search(rf"\b(?:livre|tome|volume|partie) {n:g}\b", norm(arabes(tout()))):
+        return None  # il en parle plus loin : c'est l'intégrale
+    return f"c'est le tome {k:g}, pas le {n:g}"
 
 
 DEBUT = 60000  # les premières pages : la page de titre y est, avec le nom de l'auteur
@@ -296,7 +316,8 @@ def refus(src, e, o, tomes, m, chapitre=False):
             if (dit := _trop_court(n, o, m, chapitre)) or o["genre"] in DESSINES:
                 return dit
             from .apports import _de_pdf
-            return _autre_contenu(_de_pdf(p), *_debut_pdf(p), o, tomes, m, muet=True)
+            f, debut = _de_pdf(p), _debut_pdf(p)
+            return _autre_partie(f.get("titre"), debut[0] or "", o, m) or _autre_contenu(f, *debut, o, tomes, m, muet=True)
         if e == "epub":
             from .apports import _de_epub
             f = _de_epub(p)
@@ -312,7 +333,7 @@ def refus(src, e, o, tomes, m, chapitre=False):
                 return "c'est un roman, pas " + {"manga": "un manga", "webtoon": "un webtoon", "comic": "un comics"}.get(o["genre"], "une BD")
             if RE_EXTRAIT.search(f.get("titre") or "") and not any(RE_EXTRAIT.search(n) for n in _noms(o, tomes, m)):
                 return "ce n'est qu'un extrait"
-            return _autre_contenu(f, *debut, o, tomes, m, tout=tout)
+            return _autre_partie(f.get("titre"), debut[0] or "", o, m, tout) or _autre_contenu(f, *debut, o, tomes, m, tout=tout)
     except Exception:  # un fichier que l'on ne sait pas lire : la suite du rangement dira ce qu'il en est
         return None
     return None
