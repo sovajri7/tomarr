@@ -35,6 +35,8 @@ export function comparer(titre, l, ensemble = false) {
   const fermer = () => { document.removeEventListener("keydown", clavier); f.remove(); }, f = fenetre(titre, { class: "cote-a-cote", onclose: fermer });
   const onglets = h("div", { class: "sortes", role: "group", "aria-label": "Lequel" }), dit = h("p", { class: "constat", role: "status" }), nom_ = h("p", { class: "dit" }), corps = h("div", { class: "corps deux-livres" }), pied = h("footer", {});
   let ici = l[0], page = 1, tour = null;
+  /* les deux cadres prennent la forme de la plus haute des deux couvertures : pas de bande autour, et la même page reste en face de la même page */
+  const formes = new Map(), former = (c, r) => { if (page > 1) return; formes.set(c, Math.min(1.8, r)); corps.style.setProperty("--forme", (1 / Math.max(...formes.values())).toFixed(4)); };
   l = [...l];
 
   const lire = x => x.lu ||= api(x.de).then(d => (x.d = d), y => { x.rate = majuscule(y.message); });
@@ -43,7 +45,7 @@ export function comparer(titre, l, ensemble = false) {
 
   /* la couverture d'abord, puis la même page des deux côtés */
   function cote(x, y) {
-    const cadre = h("button", { type: "button", class: "cadre-page", title: "Agrandir", "aria-label": "Agrandir", onclick: () => corps.classList.toggle("agrandi") }), texte = x.titre || x.fichier || nomme(x, y); let voulu = 0;
+    const cadre = h("button", { type: "button", class: "cadre-page", title: "Agrandir", "aria-label": "Agrandir", onclick: () => corps.classList.toggle("agrandi") }), texte = x.titre || x.fichier || nomme(x, y); let voulu = 0; cadre.former = r => former(cadre, r);
     const montrer = async n => {
       if (n > 1 && !x.voir) return; voulu = n; cadre.classList.add("en-route");
       const i = n > 1 ? await charger(x.voir.replace("{n}", n)).catch(() => h("span", { class: "page-vide" }, n > x.pages ? "Pas de page ici" : "Page illisible")) : image(x.image, texte, true, "grande");
@@ -93,7 +95,7 @@ export function comparer(titre, l, ensemble = false) {
     pied.replaceChildren(...g.sort((a, b) => (b === premier) - (a === premier)).flatMap(y => [y.champ && h("label", { class: "champ-court" }, h("span", {}, y.champ), h("input", { class: "champ", inputmode: "decimal", autocomplete: "off", onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); repondre(y)(); } } })), h("button", { type: "button", class: y.lien ? "lien" : y === premier ? "bouton" : "bouton doux", onclick: repondre(y) }, y.nom)]).filter(Boolean),
       ...(!ensemble || l.length < 2 ? [] : !prets ? [h("span", { class: "pour-tous dit" }, "Tomarr ouvre les autres…")] : freres.length > 1 ? [h("label", { class: "pour-tous" }, h("span", {}, `Pour les ${freres.length} à la fois`), tous)] : []));
   }
-  function ouvrir(x) { ici = x; page = 1; corps.classList.remove("agrandi"); peindre(); lire(x).then(() => { if (ici === x && f.isConnected) peindre(); }); }
+  function ouvrir(x) { ici = x; page = 1; formes.clear(); corps.style.removeProperty("--forme"); corps.classList.remove("agrandi"); peindre(); lire(x).then(() => { if (ici === x && f.isConnected) peindre(); }); }
 
   f.append(h("header", {}, h("div", { class: "entete" }, h("h2", { translate: "no", tabindex: "-1", autofocus: true }, titre), h("button", { type: "button", class: "rond", "aria-label": "Fermer", title: "Fermer", onclick: () => f.close() }, icone("croix"))), onglets, dit, nom_), corps, pied);
   f.showModal(); ouvrir(ici);
