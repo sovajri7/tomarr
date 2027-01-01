@@ -109,11 +109,15 @@ def _petite(b):
 
 
 def objet(b):
-    """La photo d'un coffret posé sur du blanc : rien sur le dixième du haut, ni sur celui du bas. Une couverture, elle, porte toujours là un titre ou un éditeur."""
+    """La photo d'un coffret posé sur du blanc : rien sur le dixième du haut, ni sur celui du bas, et une masse pleine entre les deux. « Une femme entre nous », toute blanche, n'a que des lettres et un visage."""
     if not (i := _petite(b)):
         return False
     v, bord = i.tobytes(), 48 * 3 * 7
-    return min(v[:bord]) > 245 and min(v[-bord:]) > 245 and min(v) < 200
+    if min(v[:bord]) <= 245 or min(v[-bord:]) <= 245 or min(v) >= 200:
+        return False
+    m = [min(v[k:k + 3]) < 235 for k in range(0, len(v), 3)]
+    haut, large = [y for y in range(72) if any(m[48 * y:48 * y + 48])], [x for x in range(48) if any(m[x::48])]
+    return sum(m) > .6 * (haut[-1] - haut[0] + 1) * (large[-1] - large[0] + 1)
 
 
 def planche(b):
@@ -173,6 +177,23 @@ def empreinte(b, mini=120):
     v = [x - m[k % 3] for k, x in enumerate(v)]
     e = (sum(x * x for x in v) / len(v)) ** 0.5
     return [x / e for x in v] if e > 4 else None  # une page blanche ne ressemble à rien
+
+
+def teinte(b):
+    """Sa couleur moyenne. Les vingt et une couvertures d'« Assassination Classroom » montrent le même visage, chacune dans la sienne."""
+    i = _petite(b)
+    return tuple(ImageStat.Stat(i).mean) if i else None
+
+
+def unie(b):
+    """Presque d'une seule couleur, avec quelques mots : « Bonne nuit Punpun » sans son dessin verni. Une telle image ne remplace pas une vraie couverture."""
+    i = _petite(b)
+    return not i or max(ImageStat.Stat(i).stddev) < 14
+
+
+def meme_image(a, b):
+    """La même image à peu de chose près, couleurs comprises. `a`, `b` : (empreinte, teinte)."""
+    return bool(a[0] and b[0]) and ressemblance(a[0], b[0]) >= .95 and max(abs(x - y) for x, y in zip(a[1], b[1])) < 14
 
 
 def ressemblance(a, b):
