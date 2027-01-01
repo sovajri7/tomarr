@@ -8,7 +8,7 @@ import httpx
 
 from . import avoir, base, couvertures, fonds, regles, relais, sources
 from .sources import JOUR
-from .texte import DESSINES, cle_serie, mots
+from .texte import DESSINES, cle_serie, parlants
 
 journal = logging.getLogger("tomarr")
 TROUVE, RIEN = 120 * JOUR, 40 * JOUR
@@ -63,7 +63,7 @@ async def chercher(o):
     """Le nom et la couverture d'ici, ou {}."""
     noms = avoir.noms_de(o)
     cles = {cle_serie(n) for n in noms}
-    bon = lambda x: x["genre"] in DESSINES and x["langue"] == "fr" and x["serie"] and x["numero"] is not None and cle_serie(x["serie"]) in cles and (not o["auteurs"] or sources._memes_auteurs(x, o) or len(mots(x["serie"])) > 1)
+    bon = lambda x: x["genre"] in DESSINES and x["langue"] == "fr" and x["serie"] and x["numero"] is not None and cle_serie(x["serie"]) in cles and (not o["auteurs"] or sources._memes_auteurs(x, o) or sources._pseudonyme([x], o) or len(parlants(x["serie"])) > 2)  # « Dead Life », la BD, n'est pas « Deadlife », le webtoon
     from . import voisins
     l = [x for x in voisins._au_fonds(noms, (), ("manga", "webtoon", "bd")) if bon(x)]
     for n in noms[:2] if not l else ():
@@ -77,7 +77,7 @@ async def chercher(o):
     nom = t["serie"] if t else None
     # pas de version numérique, ou une couverture qui ne va pas : le livre papier est au dépôt légal, et son ISBN mène à l'image de l'éditeur
     await asyncio.sleep(3)
-    bn = await sources.tomes_serie(noms[:4], o["auteurs"], 30 * JOUR, o.get("total"), True)
+    bn = await sources.tomes_serie(noms[:4], o["auteurs"], 30 * JOUR, o.get("total"), True, qui=o)
     nom = nom or next((_du_nom(noms, f["serie"]) for f in bn.values() if f.get("serie")), None)
     for n in sorted(bn)[:3]:
         for u in sources.images_isbn(bn[n].get("isbn13")) if bn[n].get("isbn13") else ():
