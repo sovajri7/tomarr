@@ -1,5 +1,6 @@
 import { S, GENRES, h, api, cadre, couleur, icone, image, majuscule, annoncer, aller, fenetre, teinteDe, moi, pastille, pluriel, retour } from "./outils.js";
 import { livre, mur } from "./cartes.js";
+import { enAttendant } from "./etal.js";
 import { envies, lireEnvies, suivreEnvies, basculer, corpsDe } from "./envies.js";
 import { lireCollection, lireLectures, placeDe, face, unLivre, lectureDe, etatDe } from "./biblio.js";
 import { champ, formulaire, bascule } from "./compte.js";
@@ -43,7 +44,7 @@ const VIDES = {
   aime: ["Aucun coup de cœur pour l'instant", "Touche le cœur d'une couverture pour la retrouver ici.", "coeur"],
 };
 async function vueListe(e) {
-  const onglets = h("div", { class: "onglets", role: "group", "aria-label": "Quelle liste ?" }), mot = h("p", { class: "mot-liste", translate: "no", hidden: true }), tete = h("div", { class: "agir tetiere-fin" }), sortes = h("div", { class: "sortes", role: "group", "aria-label": "Quelle catégorie ?", hidden: true }), place = h("div", {}, h("p", { class: "dit" }, "Lecture…"));
+  const onglets = h("div", { class: "onglets", role: "group", "aria-label": "Quelle liste ?" }), mot = h("p", { class: "mot-liste", translate: "no", hidden: true }), tete = h("div", { class: "agir tetiere-fin" }), sortes = h("div", { class: "sortes", role: "group", "aria-label": "Quelle catégorie ?", hidden: true }), place = h("div", {}, enAttendant());
   const nom = v => v === "aime" || v === "liste" ? v : /^\d+$/.test(v || "") ? +v : null; let f = nom(e.sorte) || nom(sessionStorage.getItem("tomarr-liste")) || "liste", g = "", B = null, listes = [], ouverte = null, tour = 0;
   const j = cadre("liste", h("div", { class: "page" }, h("div", { class: "titre" }, h("h1", {}, "Mes listes"), h("button", { type: "button", class: "bouton doux", onclick: () => nouvelleListe({}, x => { listes.splice(1, 0, x); choisir(x.id)(); }) }, icone("plus"), "Nouvelle liste")), h("div", { class: "tetiere" }, onglets, tete), mot, sortes, place)), ecran = S.ecran; couleur(null);
   const choisir = id => async () => { f = id; g = ""; try { sessionStorage.setItem("tomarr-liste", f); } catch { /* navigation privée */ } history.replaceState({ ...history.state, sorte: String(f) }, "", "#/ma-liste" + (f === "liste" ? "" : "/" + f)); if (typeof f === "number") { onglets.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.l === String(f)))); await rater(ouvrir)(); } peindre(); };
@@ -55,7 +56,7 @@ async function vueListe(e) {
     const onglet = (id, t, signe, n, sien) => h("button", { type: "button", "data-l": id, "aria-pressed": String(id === f), onclick: choisir(id) }, signe && icone(signe), h("span", sien && { translate: "no" }, t), n > 0 && h("small", {}, String(n)));
     onglets.replaceChildren(onglet("liste", "À lire", "signet", l.filter(x => x.liste).length), onglet("aime", "J'aime", "coeur", l.filter(x => x.aime).length), ...listes.filter(x => x.id > 0).map(x => onglet(x.id, x.nom, null, x.n, true)));
     onglets.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    peindreTete(resume, une); if (typeof f === "number" && !une) return place.replaceChildren(h("p", { class: "dit" }, "Lecture…"));
+    peindreTete(resume, une); if (typeof f === "number" && !une) return place.replaceChildren(enAttendant());
     const mien = (une ? une.oeuvres.map(x => ({ x: { ...x, serie: x.serie, livre: x.livre }, o: x.oeuvre })) : l.filter(x => x[f]).sort((a, b) => b[f] - a[f]).map(x => ({ x, o: { ...x.oeuvre, aime: !!x.aime, liste: !!x.liste } }))).map(m => { const { s, v } = placeDe(m.x, B); return { ...m, s, v, genre: s?.genre || v?.genre || m.o.genre }; });
     const la = GENRES.filter(([id]) => mien.some(m => m.genre === id)); if (!la.some(y => y[0] === g)) g = "";
     sortes.hidden = la.length < 2; sortes.replaceChildren(...[["", "Tout"], ...la].map(([id, t]) => h("button", { type: "button", "data-g": id, "data-id": id, "aria-pressed": String(id === g), onclick: () => { g = id; peindre(); } }, id && icone(id), t)));
