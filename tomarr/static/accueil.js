@@ -1,5 +1,5 @@
 import { LOC } from "./langue.js";
-import { S, GENRES, lue, moi, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, image, teinteDe, tirages, versGenre, oublierEcrans, partout, fixe, pluriel, enVue, lire } from "./outils.js";
+import { S, GENRES, lue, moi, admin, h, api, annoncer, majuscule, icone, couleur, cadre, aller, image, teinteDe, tirages, versGenre, oublierEcrans, partout, fixe, pluriel, enVue, lire, apprendre } from "./outils.js";
 import { choixGenre, piste, sansFin, derouler } from "./etal.js";
 import { lireEnvies, voirListe } from "./envies.js";
 import { jourDe, nomSortie, ouvrirSortie, dansCombien } from "./calendrier.js";
@@ -16,7 +16,7 @@ import { visages } from "./communaute.js";
 /* ---------- ce que l'accueil montrait la dernière fois : il se repeint avec, tout de suite, puis se met à jour sur place ---------- */
 const PHOTO = "tomarr-accueil", FORME = 2; let derniere = null;
 const qui = () => moi().nom || "";
-function retrouver() { if (derniere?.qui === qui()) return derniere; try { const r = JSON.parse(localStorage.getItem(PHOTO)); return r?.forme === FORME && r.qui === qui() ? r : null; } catch { return null; } }
+function retrouver() { if (derniere?.qui === qui()) return derniere; try { const r = JSON.parse(localStorage.getItem(PHOTO)); return r?.forme === FORME && r.qui === qui() ? apprendre(r) : null; } catch { return null; } }
 function retenir(r) { derniere = { ...r, forme: FORME, qui: qui(), le: Date.now() }; try { localStorage.setItem(PHOTO, JSON.stringify(derniere)); } catch { /* navigation privée, ou plus de place : on fera sans */ } }
 export function oublierAccueil() { derniere = null; window.tomarrAccueil = null; try { localStorage.removeItem(PHOTO); } catch { /* rien à oublier */ } }
 const choisi = (cle, v) => { try { if (v === undefined) return localStorage.getItem("tomarr-" + cle) || ""; localStorage.setItem("tomarr-" + cle, v); } catch { /* navigation privée */ } return ""; };
@@ -55,7 +55,7 @@ const versBiblio = tri => { if (tri) localStorage.setItem("tomarr-tri-biblio", t
 function bacs(x) {
   const ouvrir = (envie, tete) => queLire(envie, tete).catch(y => annoncer(majuscule(y.message), true)), { e, p } = section(x, { classe: "rangee que-faire", sorte: "bacs", outils: [h("button", { type: "button", class: "lien autres", onclick: () => ouvrir() }, icone("de"), "Surprends-moi")] });
   e.maj = siNeuf(l => { e.hidden = !l.length; p.replaceChildren(...l.map(b => {
-    const c = h("button", { type: "button", class: "bac", onclick: () => ouvrir(b.id, b.livres.map(y => y.id)) }, h("span", { class: "bac-livres", "aria-hidden": "true" }, b.livres.map(y => h("span", {}, image(y.image, y.titre, false, "petite")))), h("span", { class: "bac-nom" }, b.nom));
+    const c = h("button", { type: "button", class: "bac", onclick: () => ouvrir(b.id, b.livres.map(y => y.id)) }, h("span", { class: "bac-livres", "aria-hidden": "true" }, b.livres.map(y => image(y.image, y.titre, false, "petite"))), h("span", { class: "bac-nom" }, b.nom));
     teinteDe(b.livres[0].image).then(t => { if (t) { c.style.setProperty("--ct", t.t.toFixed(1)); c.style.setProperty("--ck", t.k.toFixed(3)); } }); return c;
   })); }); return e;
 }
