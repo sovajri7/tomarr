@@ -21,7 +21,7 @@ export const etiquetteLangue = l => l && l !== (S.etat.livres || "fr") && LANGUE
 /* la part déjà lue, en bas de la couverture */
 export const avanceDe = p => h("span", { class: "avance", role: "img", "aria-label": `${Math.round(p)} % lus` }, h("i", { style: `width:${Math.max(3, Math.min(100, p))}%` }));
 /* le mot de trop du bandeau : il s'efface sur une carte étroite, et plus tôt quand il est long */
-export const deTrop = (t, tres) => h("span", { class: "long" + (tres ? " tres" : "") }, t);
+export const deTrop = (t, plus) => h("span", { class: "long" + (plus === true ? " tres" : plus ? " " + plus : "") }, t);
 /* une bande de papier autour de la couverture, comme sur les mangas neufs : elle dit ce que tu en as, et rien quand tu n'en as rien */
 export function bande(o) {
   const n = (o.possede || 0) + (o.depose || 0);
