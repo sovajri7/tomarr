@@ -19,7 +19,6 @@ const LANGUES = { fr: "français", en: "anglais", es: "espagnol", de: "allemand"
 const langue = l => LANGUES[(l || "").slice(0, 2)] || l;
 const ACCES = { libre: "gratuit et légal", ligne: "lecture gratuite en ligne", private: "privé", public: "public", semiprivate: "semi-privé" };
 const hote = u => { try { return new URL(u).host; } catch { return u; } };  // l'adresse d'un flux peut porter une clé
-const PLACES = [["haute", "Préféré"], ["normale", "Normal"], ["basse", "En secours"]];
 const dire = (e, t, c) => { e.className = "dit " + (c || ""); e.textContent = t; };
 const champ = (nom, valeur, extra = {}) => { const i = h("input", { class: "champ", value: valeur ?? "", autocomplete: "off", spellcheck: "false", ...extra }); return [i, h("label", {}, nom, i)]; };
 
@@ -35,7 +34,7 @@ export function reglerFlare(url, fini) {
 /* `apres` : sans page autour, juste de quoi ajouter une source d'ailleurs */
 export function sources(place, vivant, apres) {
   const zone = h("div", {}, h("p", { class: "dit" }, "Lecture de tes sources…"));
-  place?.replaceChildren(h("section", { class: "partie" }, h("div", { class: "partie-tete avec" }, h("div", {}, h("h2", {}, "Sources"), h("p", {}, "À qualité égale, un site préféré passe devant.")), h("button", { type: "button", class: "bouton", onclick: () => choisir() }, icone("plus"), "Ajouter une source")), zone, fiches()));
+  place?.replaceChildren(h("section", { class: "partie" }, h("div", { class: "partie-tete avec" }, h("div", {}, h("h2", {}, "Sources"), h("p", {}, "La source qui a le plus de points passe devant.")), h("button", { type: "button", class: "bouton", onclick: () => choisir() }, icone("plus"), "Ajouter une source")), zone, fiches()));
   const ouverts = new Set();
   const relire = async () => {
     if (apres) return apres();
@@ -69,9 +68,13 @@ export function sources(place, vivant, apres) {
     const mur = l => h("ul", { class: "sites" }, l.map(i => site(s, i, simple))), sert = i => simple || i.actif, vus = s.sites.filter(sert), eteints = s.sites.filter(i => !sert(i));
     return [vus.length > 0 && mur(vus), eteints.length > 0 && h("details", { class: "repli eteints", open: ouverts.has(s.id), ontoggle: e => ouverts[e.target.open ? "add" : "delete"](s.id) }, h("summary", {}, eteints.length > 1 ? `${eteints.length} sites éteints` : "1 site éteint"), mur(eteints))].filter(Boolean);
   }
-  function place_(s, i) {
-    const p = h("select", { class: "champ mince", "aria-label": "Priorité de " + i.nom, onchange: async () => { try { await api(`sources/${s.id}/sites/${encodeURIComponent(i.id)}/priorite`, "PUT", { priorite: p.value }); i.priorite = p.value; annoncer(`${i.nom} : ${PLACES.find(x => x[0] === p.value)[1].toLowerCase()}`); } catch (x) { p.value = i.priorite; annoncer(majuscule(x.message), true); } } }, PLACES.map(([v, n]) => h("option", { value: v, selected: i.priorite === v }, n)));
-    return p;
+  /* ses points : à titre, langue et format égaux, la source qui en a le plus est prise d'abord */
+  function points(s, i) {
+    const c = h("input", { type: "number", step: "1", min: "-999", max: "999", value: String(i.points), "aria-label": `Points de ${i.nom}`, onfocus: () => c.select(), onwheel: () => c.blur(), onkeydown: e => { if (e.key === "Enter") c.blur(); }, onchange: async () => {
+      const n = c.value = Math.max(-999, Math.min(999, Math.round(+c.value || 0))); if (+n === i.points) return;
+      try { await api(`sources/${s.id}/sites/${encodeURIComponent(i.id)}/points`, "PUT", { points: +n }); i.points = +n; annoncer(!i.points ? `${i.nom} : aucun point` : i.points > 1 || i.points < -1 ? `${i.nom} : ${i.points} points` : `${i.nom} : ${i.points} point`); } catch (x) { c.value = i.points; annoncer(majuscule(x.message), true); }
+    } });
+    return h("label", { class: "points" }, "Points", c);
   }
   function site(s, i, simple) {
     const v = i.sante, actif = simple ? !s.coupee : i.actif;
@@ -82,7 +85,7 @@ export function sources(place, vivant, apres) {
       try { const r = await api(`sources/${s.id}/sites/${encodeURIComponent(i.id)}/tester`, "POST"); e.replaceWith(site(s, { ...i, sante: r, attente: 0 }, simple)); } catch (x) { annoncer(majuscule(x.message), true); tester.disabled = false; tester.textContent = "Tester"; }
     } }, "Tester");
     e.append(h("span", { class: "tampon" }, logo(s.id + "/" + i.id, i.nom), h("span", { class: "voyant " + etat[0] })), h("div", {}, h("h3", {}, i.nom), h("p", { class: "dit " + (etat[0] === "ko" ? "ko" : "") }, etat[1]), !simple && etat[0] !== "ok" && h("p", { class: "dit" }, [ACCES[i.acces], langue(i.langue), !i.livres && "ne propose pas de livres"].filter(Boolean).join(", "))),
-      h("div", { class: "actions" }, actif && place_(s, i), actif && tester, simple && h("button", { type: "button", class: "bouton doux", onclick: () => connexion(s) }, "Modifier"), !simple && !["libre", "ligne"].includes(s.type) && h("button", { type: "button", class: "bouton doux", onclick: () => s.gerable ? reglerSite(s, i.id, i.nom) : connexion(s, true) }, "Régler"),
+      h("div", { class: "actions" }, actif && points(s, i), actif && tester, simple && h("button", { type: "button", class: "bouton doux", onclick: () => connexion(s) }, "Modifier"), !simple && !["libre", "ligne"].includes(s.type) && h("button", { type: "button", class: "bouton doux", onclick: () => s.gerable ? reglerSite(s, i.id, i.nom) : connexion(s, true) }, "Régler"),
         h("label", { class: "bascule petite" }, "Utiliser", h("input", { type: "checkbox", role: "switch", class: "inter", checked: actif, onchange: async ev => { try { await api(`sources/${s.id}/sites/${encodeURIComponent(i.id)}/actif`, "PUT", { actif: ev.target.checked }); await relire(); } catch (x) { annoncer(majuscule(x.message), true); } } }))));
     return e;
   }
