@@ -1,4 +1,4 @@
-import { S, GENRES, NOMS, PARLEES, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, admin, cherchePour, mesure, lettre, isbnDe, lue, vignette, charger, asseoir, savoir, ranger, niveler } from "./outils.js";
+import { S, GENRES, NOMS, PARLEES, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, titrer, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, admin, cherchePour, mesure, lettre, isbnDe, lue, vignette, charger, asseoir, savoir, ranger, niveler } from "./outils.js";
 import { tranches, mur, ecarter, avanceDe, deTrop, lecture, livre, lireVite as lireLa } from "./cartes.js";
 import { allees, choixGenre, piste, derouler, couler, attente, memesRangs } from "./etal.js";
 import { lireEnvies, oublierEnvies, envies, envieDe, gestes, duo, suivreEnvies } from "./envies.js";
@@ -118,7 +118,7 @@ function avecGestes(cible, e, ...enfants) {
 export function nouveaute(x) {
   const l = x.nums || [], suite = l.length > 1, nom = x.serie || x.titre;
   const e = h("div", { class: "livre" + (x.genre === "audio" ? " carre" : ""), "data-g": x.genre }), c = [h("button", { type: "button", class: "ouvrir", onclick: () => suite ? aller({ vue: "serie", dessin: x.dessin, nom: x.cle }) : aller({ vue: "livre", id: x.id }) },
-    h("span", { class: "dos" }, image(x.image, nom, false, "petite", x.auteur), x.frais && h("span", { class: "obi neuf" }, suite ? [`${l.length} nouveaux`, deTrop(` ${mesure(x.titre).toLowerCase()}s`, mesure(x.titre) !== "Tome" || "assez")] : "Nouveau")), h("span", { class: "nom" }, nom), h("span", { class: "qui" }, x.serie ? (suite ? tirages(l, lettre(x.titre)) : `${mesure(x.titre)} ${num(x.numero)}`) : x.auteur || " ")), lireVite({ id: x.lire, genre: x.genre, lisible: true }, `${x.genre === "audio" ? "Écouter" : "Lire"} ${nom}${x.serie ? `, tome ${num(x.numero)}` : ""}`)];
+    h("span", { class: "dos" }, image(x.image, nom, false, "petite", x.auteur)), h("span", { class: "nom" }, nom), h("span", { class: "qui" }, x.frais && h("i", { class: "neuf", role: "img", title: "Nouveau", "aria-label": "Nouveau" }), x.serie ? (suite ? tirages(l, lettre(x.titre)) : `${mesure(x.titre)} ${num(x.numero)}`) : x.auteur || " ")), lireVite({ id: x.lire, genre: x.genre, lisible: true }, `${x.genre === "audio" ? "Écouter" : "Lire"} ${nom}${x.serie ? `, tome ${num(x.numero)}` : ""}`)];
   return avecGestes(x.serie ? { s: { k: cleSerie(x.dessin, x.cle), nom } } : { x }, e, ...c);
 }
 /* une série, vue de face : ce que tu en as lu, et la bande jaune quand il en manque */
@@ -160,7 +160,7 @@ const nomDe = x => x.nom || x.titre, parNom = (a, b) => nomDe(a).localeCompare(n
 const dernierNom = a => { const m = (a || "").split(",")[0].trim().split(/\s+/); return m[m.length - 1] || "~"; };
 suivreEnvies(() => S.ecran?.vue === "collection" && S.ecran.onglets?.());  // un cœur, un signet : les onglets et leurs comptes suivent
 async function vueCollection(e) {
-  const dit = h("p", { class: "dit" }, "Lecture de ta bibliothèque…"), onglets = h("div", { class: "onglets", role: "group", "aria-label": "Que montrer ?" }), sortes = h("div", { class: "sortes", role: "group", "aria-label": "Quelle catégorie ?" }), place = h("div", {}), outils = h("div", { class: "tetiere-fin" });
+  const dit = h("p", { class: "dit" }, "Lecture…"), onglets = h("div", { class: "onglets", role: "group", "aria-label": "Que montrer ?" }), sortes = h("div", { class: "sortes", role: "group", "aria-label": "Quelle catégorie ?" }), place = h("div", {}), outils = h("div", { class: "tetiere-fin" });
   const colonne = h("nav", { class: "allees", "aria-label": "Genres" }), choix = h("div", { class: "choix" }), vitrine = h("div", { class: "vitrine", hidden: true }), barre = h("div", { class: "filtres", role: "group", "aria-label": "Filtrer", hidden: true });
   const j = cadre("collection", h("div", { class: "page" }, h("div", { class: "titre" }, h("div", {}, h("h1", {}, "Bibliothèque"), dit), modere() && h("div", { class: "deux-gestes" }, h("button", { type: "button", class: "bouton doux", onclick: () => deposer() }, icone("depot"), "Déposer un livre"))), sortes, choix, h("div", { class: "rayonnages" }, colonne, h("div", { class: "contenu-rayon" }, vitrine, h("div", { class: "tetiere" }, onglets, outils), barre, place)))); couleur(null);
   let f = e.filtre || retenu("biblio-filtre"), g = e.genre || retenu("biblio-genre"), coin = e.coin || retenu("biblio-coin"), tri = localStorage.getItem("tomarr-tri-biblio") || "recent", tranche = localStorage.getItem("tomarr-etagere") === "tranches", plus = JSON.parse(retenu("biblio-plus", "{}")), ouvert = Object.keys(plus).length > 0;
@@ -237,7 +237,7 @@ async function vueCollection(e) {
     if (simple) {
       const par = ordre => [...l].sort(ORDRES[ordre]), trier = v => () => { tri = v; choixTri.value = v; localStorage.setItem("tomarr-tri-biblio", v); peindre(); onglets.closest(".tetiere").scrollIntoView({ block: "start", behavior: doux.matches ? "auto" : "smooth" }); };
       const mieux = par("note").filter(x => x.rang && !ouEnEst(x)).slice(0, 240), neufs = derniers.filter(dela);
-      vitrine.append(...[neufs.length > 3 && rangee("Derniers ajouts", neufs, nouveaute, trier("recent"), g === "audio" ? "carres" : ""), mieux.length > 5 && rangee("Les mieux notés que tu n'as pas lus", mieux, carte("note"), trier("note"), g === "audio" ? "carres" : "")].filter(Boolean));
+      vitrine.append(...[neufs.length > 3 && rangee("Derniers ajouts", neufs, nouveaute, trier("recent"), g === "audio" ? "carres derniers" : "derniers"), mieux.length > 5 && rangee("Les mieux notés que tu n'as pas lus", mieux, carte("note"), trier("note"), g === "audio" ? "carres" : "")].filter(Boolean));
     }
     const tete = etagere && h("p", { class: "etagere-tete" }, h("button", { type: "button", class: "lien", onclick: () => nouvelleEtagere(etagere, () => peindre()) }, "Renommer ou supprimer l'étagère"));
     const dehors = aussi.filter(x => dela(x.oeuvre)), zone = h("div", {});
@@ -267,13 +267,13 @@ async function vueSerie(e) {
   if (!B) { cadre("serie", h("div", { class: "page" }, h("p", { class: "dit" }, "Lecture…"))); try { await Promise.all([lireBiblio(), lireLectures().catch(() => null)]); } catch (x) { return annoncer(majuscule(x.message), true); } }
   let s = B.tomes.get(k); if (!s) return S.vues.collection({});
   const titre = h("div"), actions = h("div", { class: "agir" }), tomes = h("section", { class: "bloc" }), autour = h("div", { class: "autour" }), face_ = h("div", { class: "face" }, image(s.image, s.nom, true, "grande", s.auteur));
-  const j = cadre("serie", h("div", { class: "page" }, retour(), h("article", { class: "fiche" }, h("div", { class: "cote" }, face_), h("div", { class: "propos" }, titre, actions, tomes)), autour)); couleur(s.genre); let tousVus = false;
+  const j = cadre("serie", h("div", { class: "page" }, retour(), h("article", { class: "fiche" }, h("div", { class: "cote" }, face_), h("div", { class: "propos" }, titre, actions, tomes)), autour)); couleur(s.genre, s.image); let tousVus = false;
   teinteDe(s.image).then(c => { if (c && j === S.jeton) teindre(c); });
   const agir = f => async ev => { const b = ev.currentTarget; b.disabled = true; try { await f(); } catch (x) { annoncer(majuscule(x.message), true); } b.disabled = false; };
   const relire = async () => { await lireBiblio(true); s = B.tomes.get(k) || s; if (j === S.jeton) peindre(); };
   function peindre() {
     const l = lectureDe(s), t = l.suivant, ids = s.livres.map(x => x.id), manque = s.manque || [], reste = aDemander(s), audio = s.genre === "audio";
-    titre.replaceChildren(h("h1", { translate: "no" }, s.nom), h("p", { class: "auteurs" }, auteurs((s.auteur || "").split(", ").filter(Boolean), { genre: s.genre, refs: s.oeuvre?.refs })), h("p", { class: "faits" }, etoile(s.note), [NOMS[s.genre], ...genresDe(s).slice(0, 2), s.etat, s.demande?.suivre && s.etat !== "Terminée" && "suivie", l.lus && (l.lus === l.n ? "tout lu" : `${l.lus} lu${l.lus > 1 ? "s" : ""}`), s.prochain && `${unite(s)} ${num(s.prochain.numero)} le ${dateFr(s.prochain.date)}`].filter(Boolean).join(", ")));
+    titre.replaceChildren(titrer(h("h1", { translate: "no" }, s.nom)), h("p", { class: "auteurs" }, auteurs((s.auteur || "").split(", ").filter(Boolean), { genre: s.genre, refs: s.oeuvre?.refs })), h("p", { class: "faits" }, etoile(s.note), [NOMS[s.genre], ...genresDe(s).slice(0, 2), s.etat, s.demande?.suivre && s.etat !== "Terminée" && "suivie", l.lus && (l.lus === l.n ? "tout lu" : `${l.lus} lu${l.lus > 1 ? "s" : ""}`), s.prochain && `${unite(s)} ${num(s.prochain.numero)} le ${dateFr(s.prochain.date)}`].filter(Boolean).join(", ")));
     const principal = t?.lisible && h("button", { type: "button", class: "bouton", onclick: () => lire(t.id, t.genre) }, icone(audio ? "ecouter" : "lecture"), l.etat === "lu" ? `Relire le ${unite(s)} ${num(t.numero)}` : l.ouvert ? `Continuer le ${unite(s)} ${num(t.numero)}` : l.lus ? `Lire le ${unite(s)} ${num(t.numero)}` : `Commencer le ${unite(s)} ${num(t.numero)}`);
     const suivie = s.demande?.suivre, faire = f => async () => { await f(); if (j === S.jeton) peindre(); };
     actions.replaceChildren(...[principal, s.livres.some(x => x.lisible) && geste("telecharger", "Télécharger", () => garderSerie(s, l.etat === "lu" ? null : t)), duo({ s }, () => peindre()), plus(s.nom, () => [
