@@ -175,6 +175,7 @@ async def vie(app):
     await asyncio.to_thread(bibliotheque.charger)
     await asyncio.to_thread(pose.reprendre)
     asyncio.get_running_loop().run_in_executor(None, fichiers.balayer)
+    asyncio.get_running_loop().run_in_executor(None, _demandes)  # la page Demandes est prête avant qu'on l'ouvre
     liseuses.ouvrir_atelier()
     yield
     for t in taches:
