@@ -1,5 +1,5 @@
 import { LOC } from "./langue.js";
-import { S, NOMS, h, api, fil, annoncer, majuscule, num, duree, image, couleur, teindre, teinteDe, pluriel, cadre, aller, retour, icone, partout, lire, modere, moi, fixe, niveler } from "./outils.js";
+import { S, NOMS, h, api, fil, annoncer, majuscule, num, duree, image, couleur, teindre, teinteDe, titrer, lisse, pluriel, cadre, aller, retour, icone, partout, lire, modere, moi, fixe, niveler } from "./outils.js";
 import { tetes } from "./demandes.js";
 import { demander, famille } from "./demander.js";
 import { prevue, etiquetteLangue, bande, pasPourMoi, livre } from "./cartes.js";
@@ -21,7 +21,7 @@ async function vueFiche(e) {
   let o = e.oeuvre, ailleurs = [], tomes = [], numero = e.numero ?? null, suivis = {}, tousVus = false, vueDe = -1, commences = [], lue = false, choisie = false, suite = null, signatures = false;
   const face = h("div", { class: "face" }), tete = h("div"), actions = h("div", { class: "agir" }), blocTomes = h("section", { class: "bloc", hidden: true }), blocVersions = h("section", { class: "bloc" }), autour = h("div", { class: "autour" });
   const recit = h("div", { class: "recit" });
-  const j = cadre("fiche", h("div", { class: "page" }, retour(), h("article", { class: "fiche" }, h("div", { class: "cote" }, face), h("div", { class: "propos" }, tete, actions, recit, blocTomes, blocVersions)), autour)); couleur(o.genre);
+  const j = cadre("fiche", h("div", { class: "page" }, retour(), h("article", { class: "fiche" }, h("div", { class: "cote" }, face), h("div", { class: "propos" }, tete, actions, recit, blocTomes, blocVersions)), autour)); couleur(o.genre, o.image);
 
   function peindreTete() {
     const t = numero !== null ? tomes.find(t => t.numero === numero) : null;
@@ -29,12 +29,12 @@ async function vueFiche(e) {
     if (face.src !== src || !face.firstChild) { face.src = src; face.replaceChildren(image(toutes, t ? `${o.serie} ${num(numero)}` : o.titre, true, "grande", o.auteurs[0])); }
     face.querySelector(".obi")?.remove(); const b = t ? (t.possede ? bande({ complet: true, possede: 1 }) : t.depose ? bande({ complet: true, depose: 1 }) : t.demande ? bande({ demande: {} }) : null) : bande(o); if (b) face.append(b);
     const faits = [NOMS[o.genre], o.etat, o.est_serie && o.demande?.suivre && "suivie", t?.annee || o.annee, (t?.pages || o.pages) && pluriel(t?.pages || o.pages, "page"), duree(o.duree), o.lecteurs?.length && "lu par " + o.lecteurs.slice(0, 2).join(" et "), o.note && o.avis > 4 && `noté ${num(o.note)} sur 5 par ${o.avis.toLocaleString(LOC)} auditeurs`].filter(Boolean), infos = [["Éditeur", t?.editeur || o.editeur], ["ISBN", t ? t.isbn13 : o.isbn13]].filter(x => x[1]), ouvert = recit.querySelector("details")?.open;
-    const texte = t?.resume || o.resume || "", tous = signatures || o.auteurs.length < 7;
+    const texte = lisse(t?.resume || o.resume), tous = signatures || o.auteurs.length < 7;
     const long = !!recit.querySelector(".resume:not(.court)"), resume = h("p", { class: "resume" + (long ? "" : " court") }, texte);
     const plus = h("button", { type: "button", class: "lien", hidden: !long, onclick: () => { resume.classList.toggle("court"); plus.textContent = resume.classList.contains("court") ? "Lire la suite" : "Réduire"; } }, long ? "Réduire" : "Lire la suite");
     const seul = !o.est_serie && o.serie && o.numero != null && o.genre !== "audio";  // un tome porte le nom de sa série, comme quand on y arrive par elle
     const sur = seul ? `Tome ${num(o.numero)}${/tome \d+$/i.test(o.titre) || o.titre === o.serie ? "" : " : " + o.titre}` : !o.est_serie && o.serie ? `${o.serie}${o.numero != null ? ", tome " + num(o.numero) : ""}` : t ? `Tome ${num(numero)}${t.titre ? " : " + t.titre : ""}` : null;
-    tete.replaceChildren(h("h1", { translate: "no" }, seul ? o.serie : o.titre), h("p", { class: "auteurs" }, sur, sur && o.auteurs.length ? ", par " : null, (tous ? o.auteurs : o.auteurs.slice(0, 5)).map((a, i, l) => [i > 0 && " ", auteur(a, { genre: o.genre, ref: o.refs?.[a], photo: i < 3 && !o.libre }, i < 3 && !o.libre && modere() && cloche(a), (o.libre || i > 2) && i < l.length - 1 && ",")]),
+    tete.replaceChildren(titrer(h("h1", { translate: "no" }, seul ? o.serie : o.titre)), h("p", { class: "auteurs" }, sur, sur && o.auteurs.length ? ", par " : null, (tous ? o.auteurs : o.auteurs.slice(0, 5)).map((a, i, l) => [i > 0 && " ", auteur(a, { genre: o.genre, ref: o.refs?.[a], photo: i < 3 && !o.libre }, i < 3 && !o.libre && modere() && cloche(a), (o.libre || i > 2) && i < l.length - 1 && ",")]),
       !tous && [" ", h("button", { type: "button", class: "lien", onclick: () => { signatures = true; peindreTete(); } }, `et ${o.auteurs.length - 5} autres`)]),
       h("p", { class: "faits" }, etiquetteLangue(o.langue), faits.join(", ")), o.demande?.qui?.length ? demandePar(o.demande.qui) : "");
     recit.replaceChildren(...(texte ? [resume, plus] : []), ...(infos.length ? [h("details", { class: "pli", open: !!ouvert }, h("summary", {}, "Détails"), h("dl", { class: "infos" }, infos.map(([a, b]) => [h("dt", {}, a), h("dd", {}, b)])))] : []));
