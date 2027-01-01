@@ -14,7 +14,7 @@ import httpx
 
 from . import avoir, base, bibliotheque, classement, couvertures, fichiers, homonymie
 from .fichiers import francais
-from .texte import DESSINES, EXT_AUDIO, cle_serie, norm, numero_fichier
+from .texte import DESSINES, EXT_AUDIO, PARLEES, cle_serie, norm, numero_fichier
 
 journal = logging.getLogger("tomarr")
 MINUTE = 60
@@ -362,7 +362,7 @@ def composer(m, entree, livres, noms=(), voulue=None):
             titre = f"{serie} - Chapitre {fichiers.numero_txt(numero, 3)}" if m.get("chapitre") else f"{serie} - Tome {n}"
     if not dessin:
         auteurs = _du_volume(auteurs, t.get("authors"))
-    if m.get("langue") == "fr" and not francais(t.get("isbn13")):  # l'édition américaine d'un livre que tu as en français
+    if (m.get("langue") == "fr") != francais(t.get("isbn13")):  # l'édition américaine d'un livre que tu as en français, ou l'inverse
         t = {k: v for k, v in t.items() if k not in ("isbn13", "isbn10", "asin", "publisher", "publishedDate", "pageCount", "amazonRating", "amazonReviewCount")}
     f = {"title": titre, "subtitle": sous, "authors": auteurs or t.get("authors"), "seriesName": serie, "seriesNumber": numero,
          "publisher": m.get("editeur") or t.get("publisher"), "publishedDate": m.get("date") or t.get("publishedDate"),
@@ -470,6 +470,14 @@ def par_telechargement():
     return r
 
 
+def recue(l):
+    """L'œuvre et les tomes d'un téléchargement, dans la langue de la version reçue : le catalogue dit « français », le webtoon pris en anglais ne l'est pas."""
+    d = json.loads(l["oeuvre"])
+    if (langue := json.loads(l["version"]).get("langue")) in PARLEES:
+        d["oeuvre"].update(langue=langue, voulue=langue)
+    return d
+
+
 def fiche_du_depot(l, d):
     """Ce que Tomarr croit que ce fichier est. `l` : sa ligne dans « depots », `d` : l'œuvre et les tomes de son téléchargement."""
     n = l["numero"]  # SQLite rend 7.0 : c'est le tome 7
@@ -522,7 +530,7 @@ def passer():
     for l in base.sql("SELECT nom, message FROM depots WHERE etat='choix'"):
         if not (base.BOOKDROP / l["nom"]).exists():  # rangé juste avant un redémarrage, ou réglé dans Grimmory : plus rien à décider
             _maj(l["nom"], etat="range" if l["message"] == MEME_NOM else "parti", message="")
-    voulus = [dict(l) for l in base.sql("SELECT d.*, t.oeuvre, t.remplace, t.demande, t.signature FROM depots d JOIN telechargements t ON t.id=d.telechargement WHERE d.etat IN ('attente','force') OR d.etat='erreur' AND d.essais<? AND d.maj<?",
+    voulus = [dict(l) for l in base.sql("SELECT d.*, t.oeuvre, t.version, t.remplace, t.demande, t.signature FROM depots d JOIN telechargements t ON t.id=d.telechargement WHERE d.etat IN ('attente','force') OR d.etat='erreur' AND d.essais<? AND d.maj<?",
                                         ESSAIS, time.time() - 10 * MINUTE)]
     voulus = [l for l in voulus if r["auto"] or l["etat"] == "force"]
     if not voulus:
@@ -555,12 +563,12 @@ def passer():
             return 0
         livres, bibs = inventaire(c), c.bibliotheques()
         for l, e in prets:
-            d = json.loads(l["oeuvre"])
+            d = recue(l)
             o = d["oeuvre"]
             try:
                 n, m = l["numero"], fiche_du_depot(l, d)
                 if o["genre"] in DESSINES:
-                    m["editeur"] = _editeur(m.get("editeur"), [t.get("editeur") for t in d["tomes"]])
+                    m["editeur"] = _editeur(m.get("editeur"), [t.get("editeur") for t in d["tomes"] if m["langue"] == "fr" or not francais(t.get("isbn13"))])
                 if o.get("etat") != "Terminée" or o.get("total") == 1:
                     m["total"] = None  # le compte d'une série en cours change tous les trois mois
                 vieux = json.loads(l["remplace"]).get("" if n is None else f"{n:g}") or l["livre"]  # la version que celle-ci remplace, choisie par Tomarr ou par toi
