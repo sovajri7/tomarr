@@ -1,7 +1,7 @@
 import { LOC } from "./langue.js";
 import { S, GENRES, racine, h, api, cadre, couleur, icone, image, majuscule, annoncer, aller, moi, num, pastille, teinteDe, jours, pluriel, mesure, oublierEcrans } from "./outils.js";
 import { piste, derouler, attente, memesRangs } from "./etal.js";
-import { deChezToi, avanceDe } from "./cartes.js";
+import { deChezToi, avanceDe, estLong } from "./cartes.js";
 import { bacListe } from "./liste.js";
 import { vueProfil } from "./profil.js";
 
@@ -36,7 +36,7 @@ export function moment(x, p) {
   const tome = x.serie && x.numero !== null, nom = tome ? x.serie : x.titre;
   const e = h("div", { class: "lecture de-lui" }, h("span", { class: "vignette" }, image(x.image, x.titre, true, "petite", x.auteur)), h("div", { class: "lecture-dit" },
     p && h("button", { type: "button", class: "qui-lit", onclick: () => versLui(p) }, tete(p, "mini"), h("span", { translate: p.id === moi().id ? null : "no" }, toiOu(p))),
-    h("button", { type: "button", class: "lecture-ouvre", onclick: () => aller({ vue: "livre", id: x.id }) }, h("b", { class: /\S{13}/.test(nom) ? "long" : null, translate: "no" }, nom)), h("span", {}, tome ? `${mesure(x.titre)} ${num(x.numero)}` : x.auteur),
+    h("button", { type: "button", class: "lecture-ouvre", onclick: () => aller({ vue: "livre", id: x.id }) }, h("b", { class: estLong(nom) ? "long" : null, translate: "no" }, nom)), h("span", {}, tome ? `${mesure(x.titre)} ${num(x.numero)}` : x.auteur),
     x.fini ? h("em", {}, "Terminé") : h("span", { class: "avancement" }, avanceDe(x.avance), `${x.avance} %`), h("small", {}, majuscule(jours(x.quand)))));
   teinteDe(x.image).then(c => { if (c) { e.style.setProperty("--ct", c.t.toFixed(1)); e.style.setProperty("--ck", c.k.toFixed(3)); } }); return e;
 }
