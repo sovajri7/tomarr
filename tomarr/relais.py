@@ -8,18 +8,19 @@ import hashlib
 import hmac
 import json
 import logging
+import math
 import os
 import re
 import secrets
 import time
 from http.cookiejar import DefaultCookiePolicy
-from urllib.parse import quote, unquote, urlsplit
+from urllib.parse import quote, unquote, urljoin, urlsplit
 
 import anyio
 import httpx
 
 from . import base, couvertures, flux, logos, reseau
-from .sources import IMAGES
+from .sources import IMAGES, autres_images
 
 DOSSIER = base.CONFIG / "images"
 MAXI, MEMOIRE = 1_200_000_000, 60_000_000  # sur le disque, puis sous la main
@@ -81,7 +82,10 @@ def _garder(u, g, b):
 
 
 def menage():
-    """Au-delà de la place prévue, les plus anciennes s'en vont."""
+    """Au-delà de la place prévue, les plus anciennes s'en vont. « Rien à montrer » s'oublie aussi : un livre annoncé reçoit sa couverture plus tard."""
+    if (time.time() // 86400) % 7 == 0 or not _formes.get("revues"):
+        base.executer("DELETE FROM formes WHERE forme=0")
+        _formes.update(l=None, revues=True)
     l = []
     for d in (os.scandir(DOSSIER) if DOSSIER.is_dir() else ()):
         for e in os.scandir(d.path) if d.is_dir() else ():
@@ -127,14 +131,40 @@ def _retenir_forme(u, f):
         base.executer("INSERT INTO formes VALUES(?,?) ON CONFLICT(cle) DO UPDATE SET forme=excluded.forme", k, f)
 
 
-def _mesurer(u, b):
-    l, haut = couvertures.dimensions(b) if b else (0, 0)
+def _mesurer(u, b, montree=None):
+    """`montree` : la même, une fois ses bords coupés. C'est sa forme à elle que la page verra."""
+    l, haut = couvertures.dimensions(montree or b) if b else (0, 0)
     _retenir_forme(u, 0 if not l or couvertures.objet(b) else -haut / l if couvertures.planche(b) else haut / l)
+
+
+def _redresser(u, b):
+    """La forme gardée vient parfois de l'image d'avant la coupe des bords : celle que l'on montre fait foi."""
+    f, (l, haut) = forme(u), couvertures.dimensions(b)
+    if f and l and abs(haut / l - abs(f)) > .012:
+        _retenir_forme(u, math.copysign(haut / l, f))
 
 
 def forme(u):
     """La hauteur pour une largeur de un, 0 quand le catalogue n'a rien de montrable, None tant qu'on ne l'a pas vue. Négative : du noir sur du blanc, comme une page de l'histoire."""
     return _connues().get(_cle(u)) if u else 0
+
+
+def aspect(u):
+    """La hauteur d'une couverture pour une largeur de un, telle que la page la montrera. None tant que personne ne l'a vue."""
+    f = abs(_connues().get(_cle(u)) or 0)
+    return f if .3 < f < 6 else None
+
+
+def avec_aspects(d):
+    """La réponse, où chaque couverture déjà vue dit sa forme : la page lui donne sa place du premier coup, et rien ne bouge quand l'image arrive."""
+    if isinstance(d, (list, tuple)):
+        return [avec_aspects(x) if isinstance(x, (dict, list, tuple)) else x for x in d]
+    if not isinstance(d, dict):
+        return d
+    r = {k: avec_aspects(v) if isinstance(v, (dict, list, tuple)) else v for k, v in d.items()}
+    if isinstance(u := r.get("image"), str) and (f := aspect(u)):
+        r["aspect"] = f
+    return r
 
 
 def presentable(o):
@@ -217,15 +247,20 @@ async def chercher(u):
             return await _ailleurs(u)
         except (httpx.HTTPError, httpx.InvalidURL, ValueError) as e:
             raise PasEncore from e
-    c, repos = _client(), .5
+    c, repos, renvois = _client(), .5, 0
     for k in range(3):
         try:
-            async with c.stream("GET", u, headers=_entetes(h)) as r:
-                b = b""
-                async for x in r.aiter_bytes() if r.status_code == 200 else logos._rien():
-                    b += x
-                    if len(b) > 4_000_000:
-                        break
+            while True:
+                async with c.stream("GET", u, headers=_entetes(h)) as r:
+                    b = b""
+                    async for x in r.aiter_bytes() if r.status_code == 200 else logos._rien():
+                        b += x
+                        if len(b) > 4_000_000:
+                            break
+                    v = r.is_redirect and renvois < 4 and urljoin(u, r.headers.get("location", ""))
+                if not v or not (ailleurs := permise(v)):
+                    break
+                u, h, renvois = v, ailleurs, renvois + 1  # Open Library range ses couvertures chez archive.org : sans suivre ce renvoi, aucune ne s'affichait
             if logos.nature(b):
                 return b
             if r.status_code < 500 and r.status_code != 429:
@@ -242,20 +277,39 @@ async def chercher(u):
     raise PasEncore
 
 
-async def _rapporter(u, g, h):
+def _en_panne(h):
+    l = _rates.get(h, [])
+    return len(l) >= 3 and time.time() - l[-1] < REPOS
+
+
+async def _demander(u, h):
+    """Cette image, b"" quand ce catalogue n'en a pas. Il le dit parfois par un point vide, ou un livre ouvert dessiné."""
     async with _fortes.setdefault(h, asyncio.Semaphore(12 if h.endswith(SOLIDES) else 6)):
         try:
-            b = await chercher(_source(u, g))
+            b = await chercher(u)
         except PasEncore:
             _rates[h] = [t for t in _rates.get(h, []) if time.time() - t < 60] + [time.time()]
             raise
     _rates.pop(h, None)
     l, haut = await asyncio.to_thread(couvertures.dimensions, b)
-    if l < 60 or (l, haut) == (154, 173) and "epagine" in h:  # un point vide, un livre ouvert dessiné : leur façon de dire qu'ils n'ont rien
-        b = b""
-    if permise(u):
-        await asyncio.to_thread(_mesurer, u, b)
+    return b"" if l < 60 or (l, haut) == (154, 173) and "epagine" in h else b
+
+
+async def _rapporter(u, g, h):
+    b, muets = b"", set()
+    for v in dict.fromkeys((_source(u, g), u, *autres_images(u))):  # AniList n'a pas toujours la grande, ni Amazon tous les livres : mieux vaut la petite, ou celle d'à côté, que rien
+        if (chez := permise(v) or h) in muets:
+            continue
+        try:
+            if b := await _demander(v, chez):
+                break
+        except PasEncore:
+            muets.add(chez)
+    if not b and muets:
+        raise PasEncore
     if not b:
+        if permise(u):
+            await asyncio.to_thread(_mesurer, u, b)
         _rien[u] = time.time()
         while len(_rien) > 2000:
             _rien.pop(next(iter(_rien)))
@@ -265,6 +319,8 @@ async def _rapporter(u, g, h):
         x = await anyio.to_thread.run_sync(couvertures.reduire, b, LARGES[k], LEGERES[k], 74 if k in (0, 3) else 80, limiter=_reduire)
         await asyncio.to_thread(_garder, u, k, x)
         r = r or _retenir((u, k), (logos.nature(x), x))
+    if permise(u):
+        await asyncio.to_thread(_mesurer, u, b, r[1])
     return r
 
 
@@ -276,13 +332,12 @@ async def prendre(u, g=0, patience=PATIENCE, signe=False):
     if r := _main.get((u, g)):
         return r
     if r := await asyncio.to_thread(_relire, u, g):
-        if forme(u) is None and permise(u):  # déjà sur le disque, jamais regardée
-            await asyncio.to_thread(_mesurer, u, r[1])
+        if permise(u):  # sur le disque, mais jamais regardée, ou pas depuis que ses bords sont coupés
+            await asyncio.to_thread(_mesurer if forme(u) is None else _redresser, u, r[1])
         return _retenir((u, g), r)
     t = _cours.get((u, g))
     if not t:
-        l = _rates.get(h, [])
-        if len(l) >= 3 and time.time() - l[-1] < REPOS:
+        if _en_panne(h):
             raise PasEncore
         t = _cours[u, g] = asyncio.create_task(_rapporter(u, g, h))
         t.add_done_callback(lambda x: (_cours.pop((u, g), None), x.cancelled() or x.exception()))
