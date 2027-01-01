@@ -1,5 +1,8 @@
 """Recherche sur Jackett, Prowlarr, Nyaa ou n'importe quelle adresse Torznab."""
 import asyncio
+import collections
+import contextlib
+import contextvars
 import json
 import re
 import secrets
@@ -13,14 +16,19 @@ import httpx
 from defusedxml import ElementTree
 
 from . import adultes, autrenom, base, enligne, flux, fonds, homonymie, libres, palmares, regles, reseau, torrent
-from .texte import PARLEES, RE_AILLEURS, RE_NUMEROTE, couverture, dans, lire_version, mots, nom_probable, norm, noms_surs, noter, ordonner, titre_court
+from .texte import courant, PARLEES, RE_AILLEURS, RE_NUMEROTE, couverture, dans, lire_version, mots, nom_probable, norm, noms_surs, noter, ordonner, signataires, titre_court, tome_ecrit
 
 CATEGORIES = {"livre": [7000, 7020], "bd": [7000, 7030, 7020], "comic": [7000, 7030, 7020], "manga": [7000, 7030, 7020], "webtoon": [7000, 7030, 7020], "audio": [3030]}
+RE_RAYON_AUDIO = re.compile(r"(?:livres?|romans?)[ ./_-]*audio|audio[ ./_-]*(?:books?|livres?)|h[öo]e?rb[üu]e?ch|audiolib", re.I)
 VERSIONS = {}  # id -> version trouvée : le navigateur n'envoie jamais d'adresse, seulement cet id
-_places = {}
+_guichets = {"boucle": None, "l": {}}
+fond = contextvars.ContextVar("fond", default=False)  # une recherche que personne n'attend devant son écran
+_posees = contextvars.ContextVar("posees", default=None)  # les questions d'un même passage, pour revenir sur celles restées sans réponse
 _brut = {}  # (source, indexeur, texte, catégories) -> (quand, réponse) : changer de tome ne réinterroge pas les trackers
 NYAA = "https://nyaa.si"
 PANNE = 1800  # après trois échecs de suite, on laisse un indexeur tranquille une demi-heure
+SURSIS = {"limite": 65, "échec": 20}  # combien de secondes souffler avant de reposer une question ratée
+MUET = "ne trouve plus rien, même ce qu'il a"
 _client = None
 
 
@@ -42,23 +50,34 @@ def _masquer(e, src):
 
 # ---------- état de santé ----------
 def sante():
-    return {l["cle"]: json.loads(l["valeur"]) for l in base.sql("SELECT * FROM sante")}
+    return {l["cle"]: {k: x for k, x in json.loads(l["valeur"]).items() if k != "temoins"} for l in base.sql("SELECT * FROM sante")}
 
 
-def _noter_sante(src, idx, ms, nombre=None, erreur=None):
-    cle = f"{src['id']}/{idx['id']}"
-    l = base.sql("SELECT valeur FROM sante WHERE cle=?", cle)
-    v = json.loads(l[0]["valeur"]) if l else {}
-    v = {"ok": not erreur, "quand": time.time(), "ms": ms, "nombre": v.get("nombre") if erreur else nombre, "erreur": erreur,
-         "suite": v.get("suite", 0) + 1 if erreur else 0, "vu": v.get("vu") if erreur else time.time()}
-    base.executer("INSERT INTO sante VALUES(?,?) ON CONFLICT(cle) DO UPDATE SET valeur=excluded.valeur", cle, json.dumps(v, ensure_ascii=False))
+def nom_de(src, idx):
+    return f"{src['id']}/{idx['id']}"
+
+
+def _lire_sante(src, idx):
+    l = base.sql("SELECT valeur FROM sante WHERE cle=?", nom_de(src, idx))
+    return json.loads(l[0]["valeur"]) if l else {}
+
+
+def _noter_sante(src, idx, ms, nombre=None, erreur=None, question=None, suite=1, sur=True):
+    """`question` : ce qu'on vient de lui demander. S'il a su répondre, on lui reposera un jour pour savoir s'il entend encore.
+    `sur` : il vient de répondre lui-même. Jackett rend aussi ses souvenirs, qui ne prouvent rien."""
+    v, t = _lire_sante(src, idx), time.time()
+    temoins = v.get("temoins") or []
+    if question and nombre and nombre < 60 and len(norm(question[0])) > 3:
+        temoins = [[question[0], list(question[1]), t], *(x for x in temoins if x[0] != question[0])][:6]
+    v = {"ok": not erreur, "quand": t, "ms": ms, "nombre": v.get("nombre") if erreur else nombre, "erreur": erreur,
+         "suite": v.get("suite", 0) + suite if erreur else 0, "vu": v.get("vu") if erreur else t, "plein": t if nombre and sur else v.get("plein"), "temoins": temoins}
+    base.executer("INSERT INTO sante VALUES(?,?) ON CONFLICT(cle) DO UPDATE SET valeur=excluded.valeur", nom_de(src, idx), json.dumps(v, ensure_ascii=False))
     return v
 
 
 def en_panne(src, idx):
     """Combien de minutes attendre encore avant de réessayer un indexeur qui ne répond plus."""
-    l = base.sql("SELECT valeur FROM sante WHERE cle=?", f"{src['id']}/{idx['id']}")
-    v = json.loads(l[0]["valeur"]) if l else {}
+    v = _lire_sante(src, idx)
     reste = v.get("quand", 0) + PANNE - time.time()
     return max(1, round(reste / 60)) if v.get("suite", 0) >= 3 and reste > 0 else 0
 
@@ -107,6 +126,21 @@ def _xml(r):
     return x
 
 
+def rayons(l):
+    """Où ce site range chaque genre, d'après les catégories qu'il déclare : [(numéro, nom)]. YggReborn met ses livres audio avec les livres, sous un numéro à lui. None : il n'a rien pour ce genre."""
+    l = [(n, nom or "") for c, nom in l if (n := _entier(c)) is not None]
+    connus, r = {n for n, _ in l}, {}
+    if not l:
+        return None  # il ne dit rien de ses rayons : on lui parle comme à tout le monde
+    for g, voulues in CATEGORIES.items():
+        bons = [n for n in voulues if n in connus]
+        if g == "audio":
+            bons += [n for n, nom in l if n not in bons and n != 3030 and RE_RAYON_AUDIO.search(nom)]
+            bons = bons or [n for n in (3000, 7000) if n in connus]  # pas de rayon à eux : ils sont avec la musique ou avec les livres
+        r[g] = bons
+    return r
+
+
 async def lister(src, essai=False):
     """Les indexeurs configurés derrière une source. `essai` : on vient de l'ajouter, on vérifie qu'elle répond."""
     if essai and src.get("url"):
@@ -114,12 +148,13 @@ async def lister(src, essai=False):
     if src["type"] == "jackett":
         x = _xml(await _get(src, "/api/v2.0/indexers/all/results/torznab/api", t="indexers", configured="true"))
         return [{"id": i.get("id"), "nom": i.findtext("title") or i.get("id"), "langue": i.findtext("language") or "", "acces": i.findtext("type") or "", "lien": i.findtext("link") or "",
-                 "livres": any((c.get("id") or "")[:1] == "7" for c in i.iter("category"))} for i in x.iter("indexer")]
+                 "livres": any((c.get("id") or "")[:1] == "7" for c in i.iter("category")), "rayons": rayons([(c.get("id"), c.get("name")) for c in i.iter() if c.tag in ("category", "subcat")])} for i in x.iter("indexer")]
     if src["type"] == "prowlarr":
         r = await _get(src, "/api/v1/indexer")
         try:
             return [{"id": str(i["id"]), "nom": i["name"], "langue": i.get("language") or "", "acces": i.get("privacy") or "", "lien": next(iter(i.get("indexerUrls") or []), ""),
-                     "livres": any(c.get("id", 0) // 1000 == 7 for c in (i.get("capabilities") or {}).get("categories") or [])}
+                     "livres": any(c.get("id", 0) // 1000 == 7 for c in (i.get("capabilities") or {}).get("categories") or []),
+                     "rayons": rayons([(x.get("id"), x.get("name")) for c in (i.get("capabilities") or {}).get("categories") or [] for x in [c, *(c.get("subCategories") or [])]])}
                     for i in r.json() if i.get("enable") and i.get("protocol") == "torrent"]
         except (ValueError, TypeError, KeyError):
             raise Erreur("réponse illisible, vérifie l'adresse")
@@ -138,7 +173,8 @@ async def lister(src, essai=False):
         return [{"id": "0", "nom": "Nyaa", "langue": "en-US", "acces": "public", "livres": True, "lien": src.get("url") or ""}]
     x = _xml(await _get(src, "", t="caps"))
     s = x.find("server")
-    return [{"id": "0", "nom": (s.get("title") if s is not None else None) or src.get("nom") or "Torznab", "langue": "", "acces": "", "livres": True}]
+    return [{"id": "0", "nom": (s.get("title") if s is not None else None) or src.get("nom") or "Torznab", "langue": "", "acces": "", "livres": True,
+             "rayons": rayons([(c.get("id"), c.get("name")) for c in x.iter() if c.tag in ("category", "subcat")])}]
 
 
 async def reconnaitre(src):
@@ -184,7 +220,8 @@ async def _nyaa(src, texte):
     return l
 
 
-async def interroger(src, idx, texte, cats):
+async def interroger(src, idx, texte, cats, frais=False):
+    """`frais` : sans passer par ce que Jackett a gardé en mémoire, où un faux « rien » peut rester une demi-heure."""
     if src["type"] in ("libre", "ligne", *flux.TYPES):
         try:
             return await (libres.chercher(client(), idx["id"], texte) if src["type"] == "libre" else enligne.chercher(client(), idx["id"], texte) if src["type"] == "ligne" else flux.chercher(client(), src, texte))
@@ -207,7 +244,7 @@ async def interroger(src, idx, texte, cats):
                  "lien": x.get("downloadUrl") or x.get("magnetUrl"), "page": x.get("infoUrl"), "date": x.get("publishDate"), "cats": [n for c in x.get("categories") or [] if (n := _entier(c.get("id")))]}
                 for x in r.json()]
     chemin = f"/api/v2.0/indexers/{idx['id']}/results/torznab/api" if src["type"] == "jackett" else ""
-    params = {"t": "search", "q": texte, "limit": 100}
+    params = {"t": "search", "q": texte, "limit": 100, **({"cache": "false"} if frais and src["type"] == "jackett" else {})}
     if cats:
         params["cat"] = ",".join(map(str, cats))
     x, l = _xml(await _get(src, chemin, **params)), []
@@ -222,15 +259,34 @@ async def interroger(src, idx, texte, cats):
     return l
 
 
+def propre(o, numero=None):
+    """Un livre seul qui fait partie d'une série se cherche sous son titre à lui : « Un palais de colère et de brume », et non tout « Un palais d'épines et de roses ». Rend (l'œuvre, le numéro)."""
+    if len(l := signataires(o.get("auteurs"))) < len(o.get("auteurs") or []):
+        o = {**o, "auteurs": l}
+    if numero is None and not o.get("est_serie") and not o.get("serie") and o.get("tome_livre") is None and o.get("genre") in ("livre", "audio") and (e := tome_ecrit(o.get("titre"))):
+        return {**o, "serie_livre": e[0], "tome_livre": e[1]}, None  # « 1Q84 - Livre 2 Juillet-Septembre »
+    if numero is not None or o.get("est_serie") or not o.get("serie") or not o.get("titre"):
+        return o, numero
+    if norm(sans_precision(o["titre"])) == norm(sans_precision(o["serie"])):
+        return o, o.get("numero")
+    return {**o, "serie": None, "serie_livre": o["serie"], "tome_livre": o.get("numero")}, None
+
+
+def sans_precision(t):
+    """« Un palais d'épines et de roses (ACOTAR) » : ce que le catalogue ajoute entre parenthèses, aucune version ne le porte."""
+    return re.sub(r"\s*[(\[][^()\[\]]*[)\]]\s*$", "", t or "").strip() or t or ""
+
+
 def requetes(o, numero):
     """Le texte à chercher : court, car les trackers exigent que tous les mots soient présents."""
-    t = o.get("serie") or titre_court(o.get("titre"))
+    o = propre(o, numero)[0]
+    t = sans_precision(o.get("serie")) or (e[0] if (e := tome_ecrit(o.get("titre"))) else titre_court(o.get("titre")))  # aucun site n'écrit « tome II » comme toi
     t = re.sub(r"\b(?:[ldjcsnm]|qu)[’'`´](?=\w)", "", t, flags=re.I)
     t = re.sub(r"\s+", " ", re.sub(r"[’'`´\"«»!?:;,()\[\]]|(?<=\s)&(?=\s)", " ", t)).strip()
     if len(mots(t)) > 1:  # « Seven.Deadly.Sins.[INTEGRALE] » : l'article du début manque souvent
         t = re.sub(r"^(?:the|les?|la|une?)\s+(?=\S)", "", t, flags=re.I)
     # Un titre d'un ou deux mots ramène n'importe quoi : le nom de l'auteur aide.
-    if o.get("genre") == "livre" and not o.get("serie") and len(mots(t)) < 3 and o.get("auteurs"):
+    if not o.get("serie") and len(mots(t)) < {"livre": 3, "audio": 2}.get(o.get("genre"), 0) and o.get("auteurs"):
         t += " " + (plume(o).split() or [""])[-1]
     return t.strip()
 
@@ -248,18 +304,23 @@ def secours(o, autres=(), maxi=4):
     """D'autres façons de poser la même question, de la plus sûre à la plus large, quand la première ne ramène rien de bon.
 
     Une question qui contient tous les mots d'une question déjà posée ne peut rien apporter de plus : elle est sautée."""
-    titre, serie = o.get("titre") or "", o.get("serie") or ""
+    o = propre(o)[0]
+    titre, serie = o.get("titre") or "", sans_precision(o.get("serie"))
     ref, noms = serie or titre_court(titre), []
     colle = _simple(re.sub(r"(?<=\w)[’'`´](?=\w)", "", ref))  # « LAutre Moi », « Hells Paradise »
     auteur = plume(o)
     famille = (auteur.split() or [""])[-1]
     if serie:
         noms += [f"{m[1]} N{m[2]}"] if (m := RE_NUMEROTE.match(serie)) else []  # « Kaiju.N8.T14 »
+        if (court := re.split(r"\s*:\s+|\s+[-–]\s+", serie)[0]) != serie and len(mots(court)) == 1 and len(famille) > 2:
+            noms.append(f"{norm(court)} {courant(famille) if o.get('genre') == 'manga' else famille}")  # « Domu Otomo » : le premier mot seul ramènerait tout
         noms += [requetes({"serie": n}, None) for n in [*noms_surs(o)[1:], *autres] if not RE_AILLEURS.search(n)]
         noms += [colle] if colle != _simple(ref) else []
-        if (court := re.split(r"\s*:\s+|\s+[-–]\s+", serie)[0]) != serie and len(mots(court)) > 1:
+        if court != serie and len(mots(court)) > 1:
             noms.append(requetes({"serie": court}, None))
     else:
+        if o.get("serie_livre"):  # « Un palais d'épines et de roses 2 » : rangé sous le nom de sa série
+            noms.append(requetes({"serie": o["serie_livre"]}, None) + (f" {o['tome_livre']:g}" if o.get("tome_livre") is not None else ""))
         noms += [requetes({"serie": n}, None) + (f" {famille}" if len(mots(n)) < 3 else "") for n in autres]
         nu = requetes({"serie": ref}, None)
         noms += [colle if len(mots(colle)) > 2 else f"{colle} {famille}"] if colle != _simple(ref) else []
@@ -288,15 +349,80 @@ def autres_noms(o, combien=2):
     return r[:combien]
 
 
-async def _cache(src, idx, texte, cats):
-    """Une question posée à un indexeur, gardée un quart d'heure, avec le suivi de sa santé."""
+# C411 accepte quinze questions par minute, et d'autres programmes l'interrogent souvent par le même Jackett. YggReborn s'est tu après mille en une heure.
+FENETRE, PAR_MINUTE, AILLEURS = 60, {"c411": 12}, 10
+RELAIS = ("jackett", "prowlarr", "torznab")  # un relais ne dit pas quand le site n'écoute plus : il rend une liste vide
+
+
+class _Guichet:
+    """Un site n'entend qu'une question à la fois, et souffle entre deux. C411 en accepte quinze par minute : au-delà il répond « rien » sans prévenir, et un livre bien présent passait pour introuvable.
+    Ce que quelqu'un attend devant son écran passe devant les recherches de fond, qui lui laissent la place dans le compte de la minute."""
+
+    def __init__(self, maxi=AILLEURS, depart=None):
+        self.porte, self.file, self.libre, self.posees = asyncio.Lock(), asyncio.Lock(), 0.0, collections.deque([depart] * maxi if depart else (), maxlen=maxi)
+
+    def reste(self):
+        """Combien de secondes une recherche de fond doit encore patienter."""
+        return max(self.libre, self.posees[0] + FENETRE if len(self.posees) == self.posees.maxlen else 0) - time.monotonic()
+
+    @contextlib.asynccontextmanager
+    async def tour(self, presse):
+        async with contextlib.nullcontext() if presse else self.file:
+            while not presse and (reste := self.reste()) > 0:
+                await asyncio.sleep(reste)
+            async with self.porte:
+                yield
+
+    def souffler(self, s):
+        self.libre = max(self.libre, time.monotonic() + s)
+
+
+PAUSE = 1.5  # secondes entre deux questions de fond au même site, davantage s'il est lent à répondre
+
+
+def _guichet(src, idx):
+    if _guichets["boucle"] is not (b := asyncio.get_running_loop()):
+        _guichets.update(boucle=b, l={})
+    if (cle := nom_de(src, idx)) not in _guichets["l"]:
+        n = norm(f"{idx['id']} {idx['nom']}")
+        _guichets["l"][cle] = _Guichet(next((v for k, v in PAR_MINUTE.items() if k in n), AILLEURS), _guichets.get("depart"))
+    return _guichets["l"][cle]
+
+
+def partir():
+    """Tomarr démarre : ce qu'il demandait juste avant d'être arrêté compte encore dans la minute des sites, les recherches de fond laissent passer celle-ci."""
+    _guichets["depart"] = time.monotonic()
+
+
+async def _cache(src, idx, texte, cats, frais=False):
+    """Une question posée à un indexeur, gardée un quart d'heure, avec le suivi de sa santé. `frais` : on veut une vraie réponse, pas un souvenir."""
     cle = (src["id"], src["url"], idx["id"], texte, tuple(cats))
-    if cle in _brut and _brut[cle][0] > time.time() - 900:
-        return _brut[cle][1]
-    async with _places.setdefault((src["id"], idx["id"]), asyncio.Semaphore(2)):  # plusieurs demandes cherchent ensemble : jamais plus de deux questions à la fois au même site
-        if cle in _brut and _brut[cle][0] > time.time() - 900:
-            return _brut[cle][1]
-        return await _demander(src, idx, texte, cats, cle)
+
+    def connue():
+        return None if frais or cle not in _brut or _brut[cle][0] <= time.time() - 900 else _brut[cle][1]
+    l = connue()
+    if l is None:
+        presse, g = not fond.get(), _guichet(src, idx)
+        for essai in (1, 2):
+            async with g.tour(presse):
+                if (l := connue()) is not None:  # une autre demande vient de poser la même
+                    break
+                t = time.monotonic()
+                if src["type"] not in ("libre", "ligne"):
+                    g.posees.append(t)
+                try:
+                    l = await _demander(src, idx, texte, cats, cle, frais or presse, dernier=presse or essai == 2)
+                    break
+                except Erreur as e:
+                    if presse or essai == 2 or "clé API" in str(e):
+                        raise
+                    g.souffler(SURSIS["limite" if "limite le nombre" in str(e) else "échec"])  # personne n'attend : on le laisse souffler, puis on redemande une fois
+                finally:
+                    if src["type"] not in ("libre", "ligne"):
+                        g.souffler(max(PAUSE, (time.monotonic() - t) / 2))
+    if (p := _posees.get()) is not None:
+        p.append({"src": src, "idx": idx, "texte": texte, "cats": cats, "nombre": len(l)})
+    return l
 
 
 def _titre_borne(t):
@@ -305,17 +431,76 @@ def _titre_borne(t):
     return " ".join(t[:2000].split())[:400] if len(t) > 400 or re.search(r"\s{4}", t) else t
 
 
-async def _demander(src, idx, texte, cats, cle):
+async def _demander(src, idx, texte, cats, cle, frais=False, dernier=True):
+    """`dernier` : un échec compte pour de bon. Sinon on redemandera, et c'est cette réponse-là qui comptera."""
     t = time.monotonic()
     try:
-        l = [{**v, "titre": _titre_borne(v.get("titre"))} for v in (await interroger(src, idx, texte, cats))[:2000]]
+        l = [{**v, "titre": _titre_borne(v.get("titre"))} for v in (await interroger(src, idx, texte, cats, **({"frais": True} if frais else {})))[:2000]]
     except Exception as e:
         err = str(e) if isinstance(e, Erreur) else "réponse inattendue (" + _masquer(e, src)[:80] + ")"
-        _noter_sante(src, idx, round((time.monotonic() - t) * 1000), erreur=err)
+        if dernier:
+            _noter_sante(src, idx, round((time.monotonic() - t) * 1000), erreur=err)
         raise e if isinstance(e, Erreur) else Erreur(err)
-    _noter_sante(src, idx, round((time.monotonic() - t) * 1000), len(l))
+    _noter_sante(src, idx, round((time.monotonic() - t) * 1000), len(l), question=(texte, cats), sur=frais or src["type"] != "jackett")
     _brut[cle] = (time.time(), l)
     return l
+
+
+@contextlib.contextmanager
+def passage():
+    """Retient les questions posées pendant une recherche de fond, pour pouvoir y revenir."""
+    l = []
+    jeton = _posees.set(l)
+    try:
+        yield l
+    finally:
+        _posees.reset(jeton)
+
+
+async def verifier(posees):
+    """Avant de dire « introuvable ». Un site qui n'a rien rendu est interrogé une seconde fois ; s'il se tait encore, on lui demande une chose qu'il savait.
+    Rend (quelque chose est apparu, {site: nom} de ceux qui n'entendent plus)."""
+    par, du_neuf, muets = {}, False, {}
+    for q in posees:
+        if q["src"]["type"] in RELAIS and q["texte"]:
+            par.setdefault(nom_de(q["src"], q["idx"]), []).append(q)
+
+    async def un(cle, l):
+        nonlocal du_neuf
+        vides, t = [q for q in l if not q["nombre"]], time.time()
+        if not vides:
+            return
+        src, idx = vides[0]["src"], vides[0]["idx"]
+        try:
+            if await _cache(src, idx, vides[0]["texte"], vides[0]["cats"], frais=True):  # la première question est la plus juste
+                du_neuf = True
+                for q in vides[1:]:  # il avait dit « rien » à tort : ses autres « rien » ne valent pas mieux
+                    await _cache(src, idx, q["texte"], q["cats"], frais=True)
+            elif not await _entend(src, idx, t):
+                muets[cle] = idx["nom"]
+        except Erreur:
+            muets[cle] = idx["nom"]
+    await asyncio.gather(*(un(*x) for x in par.items()))
+    return du_neuf, muets
+
+
+async def _entend(src, idx, depuis):
+    """Ce site répond-il encore pour de bon ? S'il ne l'a pas prouvé `depuis` cette heure, on lui repose jusqu'à deux questions dont il connaissait la réponse."""
+    v = _lire_sante(src, idx)
+    if (v.get("plein") or 0) >= depuis or not v.get("temoins"):
+        return True
+    for texte, cats, _ in v["temoins"][:2]:
+        if await _cache(src, idx, texte, cats, frais=True):
+            return True
+    for k in [k for k, (_, l) in _brut.items() if k[:3] == (src["id"], src["url"], idx["id"]) and not l]:
+        del _brut[k]  # ses derniers « rien » ne seront pas répétés
+    _noter_sante(src, idx, v.get("ms") or 0, erreur=MUET, suite=3)  # inutile que les autres demandes l'interrogent pour rien
+    return False
+
+
+async def _sourd(src, idx, rendu):
+    """Devant l'écran : ce site n'a rien rendu du tout. N'a-t-il rien, ou n'écoute-t-il plus ? Les recherches de fond, elles, posent la question avant de conclure."""
+    return not rendu and src["type"] in RELAIS and not fond.get() and not await _entend(src, idx, time.time() - 900)
 
 
 async def _interroger(src, idx, texte, cats, precis=None):
@@ -326,6 +511,21 @@ async def _interroger(src, idx, texte, cats, precis=None):
         l += [v for v in await _cache(src, idx, precis, cats) if (v["titre"], v["taille"]) not in vus]
     nu = "".join(c for c in unicodedata.normalize("NFKD", texte.replace("œ", "oe")) if not unicodedata.combining(c))
     return l if l or nu == texte else await _cache(src, idx, nu, cats)
+
+
+def categories(idx, genre):
+    """Ce qu'il faut demander à ce site pour ce genre, ou None s'il n'a rien de tel."""
+    r = idx.get("rayons")
+    return CATEGORIES.get(genre, [7000]) if r is None else r.get(genre, r["livre"]) or None
+
+
+def _rayon(v, idx):
+    """Ce que le site dit de cette version par l'endroit où il la range : « audio », « ecran » (film, série, jeu, logiciel), ou None pour un livre."""
+    c = set(v.get("cats") or ())
+    if c & ({3030, *((idx.get("rayons") or {}).get("audio") or ())} - {3000, 7000}) or any(3000 <= n < 4000 for n in c):  # un livre lu, ou de la musique
+        return "audio"
+    nets = {n // 1000 for n in c if n < 100000}
+    return "ecran" if nets and nets <= {1, 2, 4, 5} else None
 
 
 _listes = {}  # source -> (quand, indexeurs) : la liste change rarement
@@ -392,14 +592,16 @@ async def fouiller(texte, precis=None, genre=""):
     for nom, err in pannes:
         yield {"nom": nom, "erreur": err, "versions": []}
     yield {"total": len(visees)}
-    cats = CATEGORIES.get(genre) or [7000, 7020, 7030, 3030]
+    visees = [(s, i) for s, i in visees if not genre or categories(i, genre)]
 
     async def un(src, idx):
         r = {"nom": idx["nom"], "source": src, "site": idx, "versions": []}
+        cats = categories(idx, genre) if genre else list(dict.fromkeys(n for g in ("bd", "audio") for n in categories(idx, g) or ()))
         if attente := en_panne(src, idx):
             return {**r, "erreur": f"en panne, nouvel essai dans {attente} min"}
         try:
-            return {**r, "versions": await (_cache(src, idx, texte, []) if src["type"] in ("ligne", "libre", "opds", "site") else _interroger(src, idx, texte, cats, precis))}
+            l = await (_cache(src, idx, texte, []) if src["type"] in ("ligne", "libre", "opds", "site") else _interroger(src, idx, texte, cats, precis))
+            return {**r, "erreur": MUET} if await _sourd(src, idx, l) else {**r, "versions": l}
         except Erreur as e:
             return {**r, "erreur": str(e)}
     taches = [asyncio.ensure_future(un(s, i)) for s, i in visees]
@@ -421,32 +623,34 @@ def presenter(vid, b, src, idx):
     return {**{k: x for k, x in v.items() if k not in ("lien", "cats")}, "date": _date(b["date"])}
 
 
-async def chercher(o, numero, texte, tout, sous_titre="", **plus):
-    """Interroge tous les indexeurs en même temps et rend les réponses au fil de l'eau."""
+async def chercher(o, numero, texte, tout, sous_titre="", seuls=None, **plus):
+    """Interroge tous les indexeurs en même temps et rend les réponses au fil de l'eau. `seuls` : seulement ces sites-là."""
+    auto, demandee = texte == requetes(o, numero), o
+    o, numero = propre(o, numero)
     voulu = {**o, "numero": numero, "sous_titre": sous_titre, **plus}
-    auto = texte == requetes(o, numero)
     if not voulu.get("serie") and voulu.get("auteurs") and o.get("genre") in ("livre", "audio"):  # « La femme de ménage se marie » n'est pas « La femme de ménage » : ses autres livres aident à ne pas confondre
         r = norm(voulu["titre"])
         voulu["freres"] = [t for t in {x["titre"] for x in await asyncio.to_thread(fonds.de, plume(voulu))} if norm(t) != r and couverture(r, t) == 1]
-    precis = f"{texte} T{numero:02}" if isinstance(numero, int) and texte == requetes(o, numero) else None
-    cats = [] if tout else CATEGORIES.get(o.get("genre"), [7000])
+    precis = f"{texte} T{numero:02}" if isinstance(numero, int) and auto else None
     _menage()
     visees, pannes = await cibles()
     visees = [(s, i) for s, i in visees if s["type"] != "libre" or libres.convient(i["id"], o.get("genre"))]
     visees = [(s, i) for s, i in visees if flux.convient(s, o.get("genre")) and (s["type"] != "ligne" or enligne.convient(i["id"], o.get("genre")))]
+    visees = [(s, i) for s, i in visees if (tout or categories(i, o.get("genre"))) and (seuls is None or nom_de(s, i) in seuls)]
     gouts = regles.pour(o.get("genre") or "livre")
-    x, texte_libre = adultes.ouvert(), libres.texte(voulu) if texte == requetes(o, numero) else texte
+    x, texte_libre = adultes.ouvert(), libres.texte(voulu) if auto else texte
     for nom, err in pannes:
         yield {"type": "indexeur", "nom": nom, "erreur": err, "versions": []}
     yield {"type": "debut", "total": len(visees)}
 
     noms = autres_noms(o) if auto else []
     relais = []
-    tous = [n for n in dict.fromkeys([o.get("serie") or o.get("titre"), *(o.get("alias") or [])]) if n][:15] if texte == requetes(o, numero) else [texte]
+    tous = [n for n in dict.fromkeys([o.get("serie") or o.get("titre"), *(o.get("alias") or [])]) if n][:15] if auto else [texte]
 
     async def un(src, idx):
+        cats = [] if tout else categories(idx, o.get("genre"))
         if attente := en_panne(src, idx):
-            return {"type": "indexeur", "nom": idx["nom"], "erreur": f"en panne, nouvel essai dans {attente} min", "versions": []}
+            return {"type": "indexeur", "nom": idx["nom"], "site": nom_de(src, idx), "erreur": f"en panne, nouvel essai dans {attente} min", "versions": []}
         try:
             l = await (_cache(src, idx, "\n".join(tous), []) if src["type"] == "ligne" else _cache(src, idx, texte_libre, []) if src["type"] in ("libre", "opds", "site") else _interroger(src, idx, texte, cats, precis))
             if noms and src["type"] not in ("libre", "ligne", "opds", "site"):
@@ -454,45 +658,58 @@ async def chercher(o, numero, texte, tout, sous_titre="", **plus):
                 for n in noms:
                     l = [*l, *(v for v in await _interroger(src, idx, requetes({"serie": n}, None), cats) if (v["titre"], v["taille"]) not in eus)]
                     eus |= {(v["titre"], v["taille"]) for v in l}
+            if not auto and await _sourd(src, idx, l):
+                raise Erreur(MUET)
         except Erreur as e:
-            return {"type": "indexeur", "nom": idx["nom"], "erreur": str(e), "versions": []}
+            return {"type": "indexeur", "nom": idx["nom"], "site": nom_de(src, idx), "erreur": str(e), "versions": []}
         vus = juger(src, idx, l, voulu)
         large = auto and src["type"] not in ("libre", "ligne", "opds", "site") and not _assez(vus, src, o) and not (src["type"] == "nyaa" and any(v["correspond"] for v in vus))
-        return {"type": "indexeur", "nom": idx["nom"], "versions": vus, "encore": (l, vus) if large else None}
+        return {"type": "indexeur", "nom": idx["nom"], "site": nom_de(src, idx), "versions": vus, "encore": (l, vus) if large else None}
 
     async def insister(src, idx, l, vus):
         """Rien de bon sous le premier nom : le même site, sous les autres noms de l'œuvre, puis avec le seul nom de l'auteur."""
         if not relais:
             relais.append(asyncio.ensure_future(_relais(o)))
         questions, alias = await asyncio.shield(relais[0])
+        cats, rate = [] if tout else categories(idx, o.get("genre")), ""
         deja, plus, aussi = {(v["titre"], v["taille"]) for v in l}, [], {**voulu, "alias": [*(voulu.get("alias") or []), *alias]}
         for q in questions:
             try:
                 neuves = [v for v in await _cache(src, idx, q, cats) if (v["titre"], v["taille"]) not in deja]
-            except Erreur:
+            except Erreur as e:
+                rate = str(e)  # ce site n'a pas entendu toutes les questions : on ne pourra pas dire qu'il n'a rien
                 break
             deja |= {(v["titre"], v["taille"]) for v in neuves}
             # Une question large ramène surtout autre chose : on ne garde que ce qui ressemble à l'œuvre.
             plus += [v for v in juger(src, idx, neuves, aussi) if v["correspond"] or v["doute"]]
             if _assez(plus, src, o):
                 break
-        return {"type": "indexeur", "nom": idx["nom"], "versions": plus, "suite": True}
+        try:
+            muet = MUET if not rate and await _sourd(src, idx, deja) else ""
+        except Erreur as e:
+            muet = str(e)
+        return {"type": "indexeur", "nom": idx["nom"], "site": nom_de(src, idx), "versions": plus, "suite": True, **({"rate": rate} if rate else {}), **({"erreur": muet} if muet else {})}
 
     def juger(src, idx, l, voulu):
         vus = []
+        # le même livre, rangé sous le nom de sa série : il ne compte que si son numéro est écrit
+        sous_sa_serie = {**voulu, "serie": sans_precision(voulu["serie_livre"]), "numero": voulu["tome_livre"], "serie_livre": None, "tome_livre": None} if not voulu.get("serie") and voulu.get("serie_livre") and voulu.get("tome_livre") is not None else None
         for v in l:
             if not v["lien"] or not adultes.version_visible(v["titre"], voulu, x):
                 continue
             if v.get("fiche") and homonymie.autres(voulu, v["fiche"], tous):  # le site a une autre œuvre du même nom
                 continue
             v, vid = dict(v), secrets.token_urlsafe(9)
-            site = v.pop("langue_site", None)
-            v.update(max((noter(v["titre"], v["sources"], v["taille"], w, site, gouts) for w in [voulu, *({**voulu, "serie": n, "titre": n} for n in (tous if v.get("en_ligne") and src["type"] == "ligne" and len(tous) > 1 else noms))]), key=lambda x: (x["correspond"], x["note"])), id=vid, indexeur=idx["nom"], logo=f"{src['id']}/{idx['id']}", fr=(idx.get("langue") or "").startswith("fr"), chez=(idx.get("langue") or "")[:2])
+            site, rayon = v.pop("langue_site", None), _rayon(v, idx)
+            avis = [noter(v["titre"], v["sources"], v["taille"], w, site, gouts, rayon) for w in [voulu, *({**voulu, "serie": n, "titre": n} for n in (tous if v.get("en_ligne") and src["type"] == "ligne" and len(tous) > 1 else noms))]]
+            if sous_sa_serie and not avis[0]["correspond"] and (y := noter(v["titre"], v["sources"], v["taille"], sous_sa_serie, site, gouts, rayon))["correspond"] and y["tome"] == "exact":
+                avis.append(y)
+            v.update(max(avis, key=lambda x: (x["correspond"], x["note"])), id=vid, indexeur=idx["nom"], logo=f"{src['id']}/{idx['id']}", fr=(idx.get("langue") or "").startswith("fr"), chez=(idx.get("langue") or "")[:2])
             if v.get("direct"):
                 v["note"], v["rang"] = min(100, v["note"] + 6), v["rang"] + 6  # toujours disponible, sans attendre de source
             v["rang"] += {"haute": 12, "basse": -12}.get((src.get("priorites") or {}).get(idx["id"]), 0)
             v["page"] = page = page_montrable(v["page"], v["lien"])
-            VERSIONS[vid] = {**v, "quand": time.time(), "source": src, "pour": o}
+            VERSIONS[vid] = {**v, "quand": time.time(), "source": src, "pour": demandee}
             vus.append({**{k: v[k] for k in v if k != "lien"}, "page": page, "date": _date(v["date"])})
         return vus
     attente, dit = {asyncio.ensure_future(un(s, i)): (s, i) for s, i in visees}, False
@@ -522,13 +739,14 @@ def _date(d):
 
 async def derniers():
     """Ce que les trackers français viennent de recevoir côté livres et BD."""
+    fond.set(True)
     visees, _ = await cibles()
 
     async def un(src, idx):
         if src["type"] in ("libre", "ligne", *flux.TYPES) or not (idx.get("langue") or "").startswith("fr") or en_panne(src, idx):
             return []
         try:
-            return [{**v, "quand": _date(v["date"]) or 0} for v in await _cache(src, idx, "", CATEGORIES["bd"])]
+            return [{**v, "quand": _date(v["date"]) or 0} for v in await _cache(src, idx, "", categories(idx, "bd") or CATEGORIES["bd"])]
         except Erreur:
             return []
     return [v for l in await asyncio.gather(*(un(s, i) for s, i in visees)) for v in l]
@@ -539,7 +757,7 @@ async def tester(src, idx):
     for k in [k for k in _brut if k[0] == src["id"] and k[2] == idx["id"]]:
         del _brut[k]
     try:
-        await _cache(src, idx, libres.SITES[idx["id"]]["essai"] if src["type"] == "libre" else enligne.SITES[idx["id"]]["essai"] if src["type"] == "ligne" else "le" if src["type"] == "opds" else src.get("essai") or "victor hugo" if src["type"] == "site" else "" if src["type"] != "nyaa" else "FR", CATEGORIES["bd"])
+        await _cache(src, idx, libres.SITES[idx["id"]]["essai"] if src["type"] == "libre" else enligne.SITES[idx["id"]]["essai"] if src["type"] == "ligne" else "le" if src["type"] == "opds" else src.get("essai") or "victor hugo" if src["type"] == "site" else "" if src["type"] != "nyaa" else "FR", categories(idx, "bd") or [])
     except Erreur:
         pass
     return sante().get(f"{src['id']}/{idx['id']}")
