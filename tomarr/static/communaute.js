@@ -93,7 +93,7 @@ function partagees(l, par) {
   return h("section", { class: "rangee", "aria-label": "Listes partagées" }, h("div", { class: "rangee-tete" }, h("h2", {}, h("span", {}, icone("signet"), "Listes partagées")), e), p);
 }
 const faits = (p, combien = 4) => [p.encours && `${p.encours} en cours`, p.lus && pluriel(p.lus, "terminé"), p.notes && pluriel(p.notes, "note"), p.aimes && pluriel(p.aimes, "coup de cœur", "coups de cœur"), p.listes && pluriel(p.listes, "liste")].filter(Boolean).slice(0, combien).join(", ") || "Rien d'ouvert pour l'instant";
-const lui = p => h("button", { type: "button", class: "lui", onclick: () => versLui(p) }, tete(p, "grande"), h("span", {}, h("b", { translate: p.id === moi().id ? null : "no" }, toiOu(p)), h("small", p.mot && { translate: "no" }, p.mot || faits(p, 2))), h("span", { class: "ses-livres", "aria-hidden": "true" }, p.images.map(i => h("span", {}, image(i, "", false, "mini")))));
+const lui = p => h("button", { type: "button", class: "lui", onclick: () => versLui(p) }, tete(p, "grande"), h("span", {}, h("b", { translate: p.id === moi().id ? null : "no" }, toiOu(p)), h("small", p.mot && { translate: "no" }, p.mot || faits(p, 2))), h("span", { class: "ses-livres", "aria-hidden": "true" }, p.images.map(i => image(i, "", false, "mini"))));
 
 /* des livres vus par la tranche, à la couleur de leur catégorie */
 export function dosDe(genres) {
