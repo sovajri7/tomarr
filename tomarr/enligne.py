@@ -252,9 +252,10 @@ async def _mangadex(client, noms):
     x, r, l = adultes.ouvert(), [], []
     for q in noms[:3]:
         j = await _api(client, "/manga", [("title", q), ("limit", 10), ("order[relevance]", "desc"), ("includes[]", "author"), *_limites(x)])
-        if l := [(m, n) for m in j.get("data") or [] if not interdit(m["attributes"]) and (n := _proche(noms, _noms(m["attributes"])))]:
+        l = [(m, n) for m in j.get("data") or [] if not interdit(m["attributes"]) and (n := _proche(noms, _noms(m["attributes"])))]
+        if l := [y for y in l if not _a_part(y[0])] or [y for y in l if "colo" in y[1].lower()]:  # l'édition en couleurs, seulement quand c'est bien elle qu'on demande
             break
-    l.sort(key=lambda y: (any((t["attributes"]["name"].get("en") or "") == "Doujinshi" for t in y[0]["attributes"]["tags"]), "fr" not in (y[0]["attributes"].get("availableTranslatedLanguages") or [])))
+    l.sort(key=lambda y: "fr" not in (y[0]["attributes"].get("availableTranslatedLanguages") or []))
     fiches = [{"id": f"mangadex:{m['id']}", "genre": "webtoon" if _en_bande(m["attributes"]) else "manga", "auteurs": _auteurs(m), "est_serie": True, "serie": nom, "titre": nom} for m, nom in l]
     homonymie.apprendre(fiches)
     seule = not any(homonymie.autres(fiches[0], f, [f["titre"]]) for f in fiches[1:])
@@ -279,9 +280,17 @@ def _face(m, large=""):
     return f"https://uploads.mangadex.org/covers/{m['id']}/{f}{large}" if f else None
 
 
+A_PART = {"Official Colored", "Fan Colored", "Doujinshi"}
+
+
+def _a_part(m):
+    """Une version mise en couleurs ou un récit d'amateur, rangés sous le même nom que la série : onze tomes de « Blue Exorcist » en couleurs cachaient les trente-quatre vrais."""
+    return any(t["attributes"]["name"].get("en") in A_PART for t in m["attributes"].get("tags") or [])
+
+
 async def _series(client, q, limite=8):
     j = await _api(client, "/manga", [("title", q), ("limit", limite), ("order[relevance]", "desc"), ("includes[]", "cover_art"), ("includes[]", "author"), *_limites(adultes.ouvert())])
-    return [m for m in j.get("data") or [] if not interdit(m["attributes"])]
+    return sorted((m for m in j.get("data") or [] if not interdit(m["attributes"])), key=_a_part)
 
 
 async def affiches(client, noms):
@@ -308,6 +317,8 @@ async def habits(client, noms, auteurs=()):
     qui = {m for a in auteurs for m in mots(a)}
     for q in noms[:2]:
         for m in await _series(client, q):
+            if _a_part(m):
+                continue
             n = _noms(m["attributes"])
             signe = {x for r in m["relationships"] if r["type"] == "author" and r.get("attributes") for x in mots(r["attributes"]["name"])}
             if not _proche(noms, n) or max(couverture(a, b) for a in noms for b in n) < 0.99 or qui and signe and not qui & signe:
@@ -332,7 +343,7 @@ async def oeuvres(client, q, releve_=False):
         a = m["attributes"]
         noms, nom = _noms(a), _nom_vendu(a)
         if releve_:
-            if {t["attributes"]["name"].get("en") for t in a.get("tags") or []} & {"Official Colored", "Fan Colored", "Doujinshi"}:
+            if _a_part(m):
                 continue
             if couverture(q, nom) < 0.99 and (propre := next((v for v in (a.get("title") or {}).values() if couverture(q, v) >= 0.99), None)):
                 nom = propre  # « Avare » est un nom français de « Vagabond », mais personne ne le cherche ainsi
