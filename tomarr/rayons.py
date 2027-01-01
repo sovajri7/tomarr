@@ -17,7 +17,7 @@ PAR_PAGE = 40
 
 # id -> (titre, source, réglage)
 RAYONS = {
-    "pourtoi": ("Pour toi", "toi", None), **{"pourtoi-" + g: ("Pour toi", "toi", g) for g in ("livre", "bd", "comic", "manga", "webtoon")}, "completer": ("Des tomes te manquent", "completer", None), "completer-livre": ("Des tomes te manquent", "completer", ("livre",)),
+    "pourtoi": ("Pour toi", "toi", None), **{"pourtoi-" + g: ("Pour toi", "toi", g) for g in ("livre", "bd", "comic", "manga", "webtoon", "audio")}, "completer": ("Des tomes te manquent", "completer", None), "completer-livre": ("Des tomes te manquent", "completer", ("livre",)),
     "completer-manga": ("Des tomes te manquent", "completer", ("manga", "webtoon")), "completer-bd": ("Des tomes te manquent", "completer", ("bd",)), "completer-comic": ("Des tomes te manquent", "completer", ("comic",)),
     "frais": ("Fraîchement arrivés sur tes sources", "frais", None), "frais-livre": ("Livres fraîchement arrivés sur tes sources", "frais", ("livre",)),
     "frais-bd": ("Fraîchement arrivées sur tes sources", "frais", ("bd",)), "frais-comic": ("Fraîchement arrivés sur tes sources", "frais", ("comic",)), "frais-manga": ("Fraîchement arrivés sur tes sources", "frais", ("manga", "webtoon")),
@@ -315,11 +315,14 @@ async def _pour_toi(genre, page):
     from . import conseils
     u = comptes.moi()
     l = conseils.encore_bons(await conseils.pour(u), u)
-    if u:
-        vues, seul = _changes.pop(u["id"], (0, "")) if page == 1 else (0, "")
-        l = tirage.tirer("conseils", u, l, lambda o: cle_serie(o["serie"] or o["titre"]), lambda o: o["genre"], lambda o: o.get("raison"), vues, 30, seul)
+    vues, seul = _changes.pop(u["id"], (0, "")) if u and page == 1 else (0, "")
+    tirer = lambda ou, l: tirage.tirer(ou, u, l, lambda o: cle_serie(o["serie"] or o["titre"]), lambda o: o["genre"], lambda o: o.get("raison"), vues, 30, seul) if u else l
+    audio = tirer("conseils-audio", [o for o in l if o["genre"] == "audio"]) if genre in (None, "audio") else []
+    l = audio if genre == "audio" else tirer("conseils", [o for o in l if o["genre"] != "audio"])
     if genre:
         l = tirage.varier([o for o in l if o["genre"] == genre], lambda o: o.get("raison"))
+    elif u:
+        l = conseils.glisser(l, audio, u)
     return l[(page - 1) * PAR_PAGE:page * PAR_PAGE], len(l) > page * PAR_PAGE
 
 
