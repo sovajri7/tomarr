@@ -18,6 +18,7 @@ journal = logging.getLogger("tomarr")
 GARDE, VIDE = 45 * JOUR, 12 * JOUR
 PEU = 6  # en dessous, on demande aussi à la librairie américaine
 RE_LIE = re.compile(r'href="https://books\.apple\.com/[a-z]{2}/(?:audio)?book/[^"]*?id(\d+)"')
+RE_ASIN = re.compile(r"[A-Z0-9]{10}")
 RE_NON = re.compile(r"\bchapitres? \d|\bextraits?\b|\bcoffret\b|\bcahier d|\bcoloriages?\b|\bbundle\b|\bpack\b", re.I)
 
 
@@ -243,14 +244,25 @@ def _en_papier(x):
     return max(l, key=lambda y: (y["numero"] in (None, x["numero"] or 1), y["avis"])) if l else None
 
 
+async def chez_audible(o):
+    """Le numéro de ce livre chez Audible, ou rien. Gardé un mois, même quand il n'y est pas."""
+    a = o.get("asin") or (o["id"] or "").removeprefix("audible:") if o["genre"] == "audio" else ""
+    if RE_ASIN.fullmatch(a or "") or not o["auteurs"]:
+        return a if RE_ASIN.fullmatch(a or "") else ""
+    cle, nom = "asin " + ident(o), o.get("serie") or o["titre"]
+    if (v := base.cache_lire(cle)) is not None:
+        return v
+    l = await sources.audible(" ".join([nom, *o["auteurs"][:1]])[:120], limite=10)
+    a = next((x["asin"] for x in l if sources._memes_auteurs(x, o) and (cle_serie(nom) in (cle_serie(x["titre"]), cle_serie(x["serie"] or "")) or couverture(nom, x["titre"]) == 1)), "")
+    base.cache_ecrire(cle, a, 30 * JOUR if a else VIDE)
+    return a
+
+
 async def _ecoutes(o):
-    nom = o.get("serie") or o["titre"]
-    l = await sources.audible(" ".join([nom, *(o["auteurs"] or [])[:1]])[:120], limite=10)
-    a = next((x for x in l if sources._memes_auteurs(x, o) and (cle_serie(nom) in (cle_serie(x["titre"]), cle_serie(x["serie"] or "")) or couverture(nom, x["titre"]) == 1)), None) if o["auteurs"] else None
-    if not a:
+    if not (a := await chez_audible(o)):
         return []
     from . import rayons
-    return rayons._en_series([y for x in await sources.audible_proches(a["asin"]) if (y := _en_papier(x))])
+    return rayons._en_series([y for x in await sources.audible_proches(a) if (y := _en_papier(x))])
 
 
 # ---------- compter ----------
