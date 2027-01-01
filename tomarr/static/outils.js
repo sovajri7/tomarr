@@ -197,26 +197,59 @@ export function apprendre(o) {
   if (Array.isArray(o)) { for (const x of o) if (x && typeof x === "object") apprendre(x); else if (x !== null) break; return o; }
   if (o && typeof o === "object") { if (o.aspect > 0 && o.image) savoir(o.image, o.aspect); for (const k in o) if (o[k] && typeof o[k] === "object") apprendre(o[k]); } return o;
 }
-/* Une couverture garde sa forme, partout. C'est chaque rangée qui prend la hauteur de sa plus haute couverture : rien ne dépasse, et l'écart reste le même d'une rangée à l'autre.
-   Une forme encore inconnue compte pour une haute de son genre ; si l'image arrive sous les yeux, elle se fait à la place prévue. `seule` : une rangée qui défile, sa hauteur ne change plus */
-const HAUTS = { audio: 1, bd: 1.42, webtoon: 1.5, manga: 1.5, comic: 1.54 }, HAUT = 1.72, groupes = new Set(); let prevu = 0;
+/* Une couverture garde sa forme, partout, et entière. Dans une rangée, toutes ont la même hauteur et le même écart : c'est la largeur de chacune qui suit sa forme, comme sur une étagère.
+   Une rangée qui défile (`seule`) n'a qu'une hauteur, celle de la feuille de style. Un mur pose ses livres ligne par ligne, autant qu'il en faut pour tomber juste au bord : l'écart s'ajuste d'abord, la hauteur ensuite, et de très peu.
+   Tant qu'une image n'est pas là, sa forme est supposée. Quand elle arrive, sa ligne se resserre d'un rien avec les mêmes livres : aucun ne change de ligne sous les yeux */
+const SUPPOSEES = { audio: 1, bd: 1.34, webtoon: 1.33, manga: 1.48, comic: 1.53 }, groupes = new Set(), borne = (a, x, b) => Math.max(a, Math.min(b, x)), milieu = l => l.sort((a, b) => a - b)[l.length >> 1]; let prevu = 0;
 const egaliser = g => { groupes.add(g); prevu ||= requestAnimationFrame(() => { prevu = 0; const l = [...groupes]; groupes.clear(); l.map(x => x()).forEach(poser => poser?.()); }); };
-export function niveler(e, seule) {
-  const prevues = new WeakMap(), tard = new Map(); let tete = null;
-  const lire_ = () => {
-    if (!e.isConnected || e.matches(".carres,.peu")) return; const l = [...e.children].filter(c => c.matches(".livre,.tome,.gout") && c.offsetWidth); if (!l.length) return;
-    for (const [c, r] of tard) if (prevues.has(c) && c.getBoundingClientRect().top > innerHeight) { prevues.set(c, r); tete = null; } tard.clear();
-    for (const c of l) if (!prevues.has(c)) prevues.set(c, +c.style.getPropertyValue("--r") || HAUTS[c.dataset.g || document.body.dataset.g] || 1.6);
-    const haut = l => Math.min(HAUT, Math.max(...l.map(c => prevues.get(c)))).toFixed(3);
-    if (seule) { if (tete === l[0]) return; tete = l[0]; const f = haut(l); return () => e.style.setProperty("--f", f); }
-    const lignes = new Map(); for (const c of l) { const y = c.offsetTop; lignes.has(y) ? lignes.get(y).push(c) : lignes.set(y, [c]); }
-    return () => { for (const x of lignes.values()) { const f = haut(x); for (const c of x) if (c.style.getPropertyValue("--f") !== f) c.style.setProperty("--f", f); } };
-  };
-  e.asseoir = (c, r) => { if (prevues.has(c) && Math.abs(prevues.get(c) - r) > .004) tard.set(c, r); egaliser(lire_); };
-  new MutationObserver(() => egaliser(lire_)).observe(e, { childList: true }); new ResizeObserver(() => egaliser(lire_)).observe(e); return e;
+/* la taille de couverture choisie par la personne, et le nombre de livres par ligne qu'elle donne : elle le change toujours, sur un téléphone aussi */
+export const echelle = () => +getComputedStyle(document.documentElement).getPropertyValue("--gr") || 1;
+export function parLigne(L, base, g, gr) {
+  const n = Math.max(2, Math.floor((L + g + .2) / (base + g))), k = Math.round((L + g) / ((L - (n - 1) * g) / n * gr + g));
+  return gr < 1 ? Math.max(n + 1, k) : gr > 1 ? Math.max(2, Math.min(n - 1, k)) : n;
 }
+/* une ligne du mur, à partir du i-ième livre : combien, leur hauteur, leur écart. H et g : ce que l'on vise. L : la place. n : le nombre habituel. tenu : le nombre déjà à l'écran, qui ne change plus */
+function ligne(p, i, H, g, L, n, tenu) {
+  const essai = k => { let s = 0; for (let j = 0; j < k; j++) s += H / p[i + j]; const e = k > 1 ? borne(g * .7, (L - s) / (k - 1), g * 1.5) : g, l = k > 1 ? (L - e * (k - 1)) * H / s : Math.min(H, L * p[i]); return { k, l, e, pleine: true, ecart: Math.abs(l / H - 1) + Math.abs(e / g - 1) * .08 + (k === n ? 0 : .02) + (k > 1 ? 0 : 2 - 2 * l / p[i] / L) }; };  // seul sur sa ligne : seulement s'il la remplit
+  let k = 0, s = 0; while (i + k < p.length && s + H / p[i + k] + k * g <= L) s += H / p[i + k++];
+  let r = essai(tenu || k || 1); if (!tenu && k && i + k < p.length) { const un = essai(k + 1); if (un.ecart < r.ecart) r = un; }
+  return i + r.k === p.length && (r.k < 2 || r.l > H * 1.04) ? { ...r, l: Math.min(H, r.l), e: g, pleine: false } : r;  // la dernière n'est pas pleine : elle garde la hauteur et l'écart des autres
+}
+export function niveler(e, seule) {
+  const prevues = new WeakMap(), mises = new WeakMap(), connue = c => +c.style.getPropertyValue("--r"); let forme = 0, tete = null, rangs = new Map();
+  /* la forme de chaque carte : la vraie, sinon celle que les autres ont ici, sinon l'usage */
+  const formesDe = l => {
+    const ici = e.closest("[data-g]")?.dataset.g || "", audio = e.matches(".carres"), m = {}, g = l.map(c => audio || c.matches(".carre") ? "audio" : c.dataset.g || ici);
+    l.forEach((c, i) => { const r = connue(c); if (r) { (m[g[i]] ||= []).push(r); (m.tous ||= []).push(r); } }); for (const k in m) m[k] = m[k].length > 2 ? milieu(m[k]) : 0;
+    return l.map((c, i) => { const f = borne(.7, connue(c) || prevues.get(c) || m[g[i]] || !c.dataset.g && m.tous || SUPPOSEES[g[i]] || 1.5, 1.9); prevues.set(c, f); return f; });
+  };
+  const lire_ = () => {
+    const mettre = (c, t, f) => mises.get(c) === t ? null : () => { mises.set(c, t); f(c.style); };
+    /* de petites couvertures : tous les titres de la rangée se resserrent, ou aucun. De toutes petites : le titre prend la largeur et le bouton passe sur la couverture */
+    const serrer = l => { e.classList.toggle("menue", l < 128); e.classList.toggle("infime", l < (innerWidth > 820 ? 96 : 108)); };
+    if (seule) {
+      const l = [...e.children].filter(c => c.matches(".livre")), faire = formesDe(l).map((f, i) => mettre(l[i], f.toFixed(3), s => s.setProperty("--f", f.toFixed(3)))), haut = l[0]?.querySelector(".dos")?.offsetHeight;
+      return () => { if (haut) serrer(haut / (e.matches(".carres") ? 1 : 1.5)); faire.forEach(f => f?.()); };
+    }
+    if (!e.isConnected || !e.offsetWidth) return;
+    const l = [...e.children].filter(c => c.offsetWidth), cartes = l.filter(c => c.matches(".livre,.tome,.gout,.fantome")); if (!cartes.length) return;
+    const f = formesDe(cartes), p = new Map(cartes.map((c, i) => [c, f[i]])); if (tete !== cartes[0]) { tete = cartes[0]; forme = borne(1, milieu(f.slice(0, 40)), 1.6); }
+    const st = getComputedStyle(e), v = (k, d = 0) => parseFloat(st.getPropertyValue(k)) || d, g = v("--ecart", 20), L = v("width") - v("padding-left") - v("padding-right") - .1, n = parLigne(L, v("--base", 136), g, v("--gr", 1)), cle = `${n} ${Math.round(L)}`;
+    const lc = (L - (n - 1) * g) / n, H = Math.round(lc * forme), faire = [], suite = new Map(), pc = x => (x / L * 99.99).toFixed(4) + "%", lots = [[]]; for (const c of l) p.has(c) ? lots.at(-1).push(c) : lots.push([]);  // un titre au milieu du mur coupe la ligne
+    const tenue = (lot, i) => { const t = rangs.get(lot[i]); return t?.cle === cle && (t.pleine || i + t.c.length === lot.length) && t.c.every((c, j) => c === lot[i + j]) && lot[i].getBoundingClientRect().top < innerHeight ? t.c.length : 0; };
+    for (const lot of lots) for (let i = 0, q = lot.map(c => p.get(c)); i < lot.length;) {
+      const { k, l: haut, e: ecart, pleine } = ligne(q, i, H, g, L, n, tenue(lot, i)); suite.set(lot[i], { c: lot.slice(i, i + k), cle, pleine });
+      for (let j = 0; j < k; j++) { const r = q[i + j], w = pc(haut / r), m = j ? pc(ecart) : "0", hh = haut.toFixed(2) + "px"; faire.push(mettre(lot[i + j], w + m + hh, s => { s.width = w; s.marginLeft = m; s.setProperty("--l", hh); s.setProperty("--f", r.toFixed(3)); })); } i += k;
+    }
+    rangs = suite; return () => { serrer(lc); e.style.setProperty("--wc", lc.toFixed(2) + "px"); faire.forEach(f => f?.()); };
+  };
+  e.ranger = () => lire_()?.(); e.asseoir = (c, r) => { if (Math.abs((prevues.get(c) || 0) - borne(.7, r, 1.9)) > .004) egaliser(lire_); };
+  new MutationObserver(() => egaliser(lire_)).observe(e, { childList: true }); new ResizeObserver(() => egaliser(lire_)).observe(e); egaliser(lire_); return e;
+}
+/* tout de suite, avant de remettre la page où elle était */
+export const ranger = (ou = document) => ou.querySelectorAll(".mur,.tomes").forEach(e => e.ranger?.());
 export function asseoir(i, r = i.naturalHeight / i.naturalWidth) {
-  if (!(r > 0)) return; const f = Math.max(.5, Math.min(2.4, r)).toFixed(3);
+  if (!(r > 0)) return; const f = borne(.5, r, 2.4).toFixed(3);
   const c = i.closest(".livre,.tome,.gout"); i.style.setProperty("--r", f); if (c) { c.style.setProperty("--r", f); c.parentNode?.asseoir?.(c, +f); } i.parentNode?.former?.(+f);
 }
 /* un livre sans couverture reçoit une reliure de toile, avec son titre et son auteur */
@@ -293,7 +326,7 @@ export function visage(src, nom) {
   const e = h("span", { class: "visage" }, nom.split(/\s+/).map(m => m[0]).filter(c => /\p{L}/u.test(c)).slice(0, 2).join("").toUpperCase());
   if (src) enVue(e, () => charger(vignette(src, "petite")).then(i => { i.className = "visage"; poser(e, i); }, () => {})); return e;
 }
-export const masquer = oui => { S.etat.masquer = oui; document.body.classList.toggle("masquer", !!oui); };
+export const masquer = oui => { S.etat.masquer = oui; document.body.classList.toggle("masquer", !!oui); ranger(); };
 /* clair, sombre, ou comme l'appareil ; retenu ici aussi pour que la page s'ouvre tout de suite dans la bonne teinte */
 export const teinte = t => { document.documentElement.dataset.theme = t; try { localStorage.setItem("tomarr-teinte", t); } catch { /* navigation privée */ } };
 
@@ -311,6 +344,7 @@ export function allure() {
   const r = document.documentElement, e = S.etat?.ecran || {}; S.fond = e.fond in FONDS ? { t: FONDS[e.fond], k: .5, l: .3, fort: 1.1 } : null;
   r.dataset.taille = e.taille || "normale"; r.dataset.sous = e.sous || "tout"; if (!S.teint) teindre(null);
   try { localStorage.setItem("tomarr-ecran", JSON.stringify({ t: S.fond?.t, taille: r.dataset.taille, sous: r.dataset.sous })); } catch { /* navigation privée */ }
+  ranger();
 }
 /* les catégories que la personne lit : les autres ne lui sont ni proposées ni rangées */
 export const lue = g => !S.etat?.ecran?.sans.includes(g);
@@ -505,7 +539,7 @@ export function fixe(f) {
   const la = S.ecran?.noeud; if (!la?.isConnected) return f();
   const vu = e => { const r = e.getBoundingClientRect(); return r.height > 0 && r.bottom > 80 && r.top < innerHeight - 40; };
   const reperes = (S.ecran.doigt || []).filter(e => la.contains(e) && vu(e)); if (scrollY > 80) reperes.push(...[...la.querySelectorAll(".page>*,section")].filter(vu).sort((a, b) => Math.abs(a.getBoundingClientRect().top - 80) - Math.abs(b.getBoundingClientRect().top - 80)).slice(0, 4));
-  const avant = reperes.map(e => e.getBoundingClientRect().top), r = f(), k = reperes.findIndex(e => e.isConnected && e.offsetHeight);
+  const avant = reperes.map(e => e.getBoundingClientRect().top), r = f(); if (reperes.length) ranger(); const k = reperes.findIndex(e => e.isConnected && e.offsetHeight);
   if (k >= 0) { const d = reperes[k].getBoundingClientRect().top - avant[k]; if (Math.abs(d) >= 1) scrollBy({ top: d, behavior: "instant" }); }
   return r;
 }
