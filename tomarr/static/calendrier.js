@@ -2,7 +2,7 @@ import { LOC } from "./langue.js";
 import { S, NOMS, GENRES, doux, h, api, cadre, couleur, icone, image, num, majuscule, aller, pluriel, lue } from "./outils.js";
 import { livre } from "./cartes.js";
 import { piste } from "./etal.js";
-import { ronds, suivreEnvies } from "./envies.js";
+import { gestes, suivreEnvies } from "./envies.js";
 import { demander } from "./demander.js";
 
 /* ---------- ce qui sort : gardé dix minutes, relu quand les goûts changent. Toutes les sorties pèsent six fois plus que les tiennes : elles ne partent que si on les demande ---------- */
@@ -26,7 +26,7 @@ const entiere = x => { x.o ||= x.numero !== null && x.oeuvre.serie && !x.oeuvre.
 export const ouvrirSortie = x => aller({ vue: "fiche", oeuvre: entiere(x), numero: x.numero });
 
 /* ---------- le calendrier : le mois tient dans un coin et reste en vue, les couvertures prennent la place et défilent jour après jour ---------- */
-const VUES = [["toi", "Pour toi", x => x.sorte !== "autre"], ["serie", "Tes séries", x => x.sorte === "serie"], ["auteur", "Tes auteurs", x => x.sorte === "auteur"], ["gout", "Dans tes goûts", x => x.sorte === "gout"], ["tout", "Toutes les sorties", () => true]];
+const VUES = [["toi", "Pour toi", x => x.sorte !== "autre"], ["serie", "Tes séries", x => x.sorte === "serie"], ["tout", "Toutes les sorties", () => true]];
 async function vueCalendrier() {
   const onglets = h("div", { class: "onglets", role: "group", "aria-label": "Quelles sorties ?" }), sortes = h("div", { class: "sortes", role: "group", "aria-label": "Quelle catégorie ?" }), grille = h("div", { class: "mois" }), agenda = h("div", { class: "agenda" }), nom = h("h2", { "aria-live": "polite" }), idees = h("div", { class: "conseils" }), fin = h("div", { class: "mur-pied" });
   const aujourdhui = jourDe(new Date()), ceMois = aujourdhui.slice(0, 7), dire = m => majuscule(enDate(m + "-01").toLocaleDateString(LOC, { month: "long", year: "numeric" }));
@@ -38,9 +38,9 @@ async function vueCalendrier() {
   /* ce qui distingue une sortie d'une autre, et ce qui peut changer sur sa ligne */
   const lignes = new Map(), cleDe = x => [x.date, x.titre, x.numero].join("|"), etatDe = x => [x.eu, x.oeuvre.demande?.id, x.oeuvre.aime, x.oeuvre.liste].join("|");
   function ligne(x) {
-    const o = entiere(x), fait = !!o.demande?.id, e = h("li", { class: "sortie", "data-g": o.genre, "data-sorte": x.sorte }), refaire = () => e.replaceWith(ligne(x)); lignes.set(cleDe(x), { e, etat: etatDe(x) });
-    const agir = !x.eu && h("button", { type: "button", class: "rond" + (fait ? " oui" : ""), title: fait ? "Demandé, modifier" : "Demander", "aria-label": `${fait ? "Demandé, modifier" : "Demander"} : ${nomSortie(x)}`, onclick: () => demander(o, { numero: x.numero, apres: refaire }) }, icone(fait ? "coche" : "plus"));
-    e.append(h("button", { type: "button", class: "sortie-quoi", onclick: () => ouvrirSortie(x) }, h("span", { class: "vignette" + (o.genre === "audio" ? " carree" : "") }, image([x.image, o.image], x.titre, false, "petite", o.auteurs[0])), h("span", {}, h("b", {}, nomSortie(x)), h("small", {}, x.eu ? "Dans ta bibliothèque" : x.mot || o.auteurs.slice(0, 2).join(", ") || NOMS[o.genre]), x.date <= aujourdhui && !x.eu && h("small", { class: "sorti" }, "Déjà sorti"))), h("span", { class: "gestes-ligne" }, agir, ronds({ o }, refaire)));
+    const o = entiere(x), fait = !!o.demande?.id, e = h("li", { class: "sortie", "data-g": o.genre, "data-sorte": x.sorte }), refaire = () => e.replaceWith(ligne(x)), face = h("span", { class: "vignette" + (o.genre === "audio" ? " carree" : "") }, image([x.image, o.image], x.titre, false, "petite", o.auteurs[0])); face.former = r => e.style.setProperty("--r", r.toFixed(3)); lignes.set(cleDe(x), { e, etat: etatDe(x) });
+    const agir = !x.eu && h("button", { type: "button", class: "plus" + (fait ? " fait" : ""), title: fait ? "Demandé, modifier" : "Demander", "aria-label": `${fait ? "Demandé, modifier" : "Demander"} : ${nomSortie(x)}`, onclick: () => demander(o, { numero: x.numero, apres: refaire }) }, icone(fait ? "coche" : "plus"));
+    e.append(h("button", { type: "button", class: "sortie-quoi", onclick: () => ouvrirSortie(x) }, face, h("span", {}, h("b", {}, nomSortie(x)), h("small", {}, x.eu ? "Dans ta bibliothèque" : x.mot || o.auteurs.slice(0, 2).join(", ") || NOMS[o.genre]), (fait || x.date <= aujourdhui) && !x.eu && h("small", { class: "sorti" }, fait ? "Demandé" : "Déjà sorti"))), ...[agir, gestes({ o, apres: refaire })].filter(Boolean));
     return e;
   }
   /* les jours arrivent par paquets, mois après mois */
