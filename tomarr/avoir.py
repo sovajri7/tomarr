@@ -52,7 +52,7 @@ def _tomes_nommes():
     """titre d'un album -> [(série, numéro, auteurs)] : les tomes de ta bibliothèque d'abord, puis ceux des séries demandées."""
     from . import demandes
     e = bibliotheque._etat
-    v = (*bibliotheque.etat(e), base.version("demandes"))
+    v = (*bibliotheque.etat(e), demandes.etat())
     if _nommes["v"] != v:
         par = {}
         for f in e.get("fiches") or []:
@@ -97,7 +97,7 @@ def _chacun(tomes):
 def _connues():
     """Les tomes sortis de chaque série que Tomarr a déjà étudiée : celles de ta bibliothèque, puis celles de tes demandes."""
     from . import demandes
-    cle = (bibliotheque.etat(), base.version("demandes", "complet"), int(time.time() // 900))
+    cle = (bibliotheque.etat(), demandes.etat(), base.version("complet"), int(time.time() // 900))
     if _memo["cle"] != cle:
         r = {}
         for cle_, v in base.cache_tout("complet"):
