@@ -296,13 +296,16 @@ async def _demander(u, h):
 
 
 async def _rapporter(u, g, h):
-    b, muets = b"", set()
-    for v in dict.fromkeys((_source(u, g), u, *autres_images(u))):  # AniList n'a pas toujours la grande, ni Amazon tous les livres : mieux vaut la petite, ou celle d'à côté, que rien
+    b, muets, ailleurs = b"", set(), autres_images(u)
+    for v in dict.fromkeys((_source(u, g), u, *ailleurs)):  # AniList n'a pas toujours la grande, ni Amazon tous les livres : mieux vaut la petite, ou celle d'à côté, que rien
         if (chez := permise(v) or h) in muets:
             continue
         try:
-            if b := await _demander(v, chez):
-                break
+            if x := await _demander(v, chez):
+                l, haut = await asyncio.to_thread(couvertures.dimensions, x) if ailleurs else (0, 1)
+                b = x if l <= haut else b or x
+                if l <= haut:  # un libraire montre parfois deux pages ouvertes à la place de la couverture : celle qui tient debout, chez un autre, vaut mieux
+                    break
         except PasEncore:
             muets.add(chez)
     if not b and muets:
