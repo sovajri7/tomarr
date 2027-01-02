@@ -60,14 +60,20 @@ def couverture(attendu, texte):
 
 
 @functools.lru_cache(40000)
+def sans_et(t):
+    """« Blake & Mortimer », « Blake et Mortimer », « Rick and Morty » : le petit mot du milieu ne distingue personne. Sur un nom déjà passé par `norm`."""
+    return re.sub(r"(?<=[a-z0-9]) (?:et|and) (?=[a-z0-9])", " ", t)
+
+
+@functools.lru_cache(80000)
 def cle_serie(s):
     s = norm(s)
-    s = re.sub(r"^(une? aventures? (de|d) |les aventures (de|d) )", "", s)
-    return re.sub(r"^(le|la|les|l|the) ", "", s)
+    s = re.sub(r"^(?:une?|les) aventures? (?:des?|du|d) ", "", s)  # « Une aventure des Spectaculaires », écrit la BnF
+    return re.sub(r"^(le|la|les|l|the) ", "", sans_et(s))
 
 
 RE_HABIT = re.compile(r"^biblio ?(?:college|lycee) (?=\w)| (?:l |en )?(?:edition |version )?integrales?\b.*$"
-                      r"| (?:classiques? et (?:patrimoine|compagnie)|parcours associe|livres? (?:i|1) (?:a|et) [ivx\d]+|(?:textes?|editions?|versions?) (?:abregee?s?|integral|integraux|illustree?s?|annotee?s?|enrichie?s?|critiques?|scolaires?|prescrites?))\b.*$")
+                      r"| (?:classiques? (?:patrimoine|compagnie)|parcours associe|livres? (?:i|1) (?:a )?[ivx\d]+|(?:textes?|editions?|versions?) (?:abregee?s?|integral|integraux|illustree?s?|annotee?s?|enrichie?s?|critiques?|scolaires?|prescrites?))\b.*$")
 
 
 def sans_habit(cle):
@@ -582,7 +588,7 @@ def ordonner(auteurs, texte):
 
 def _numero_colle(serie, titre):
     """« [Nebular Recueil-01] La base de Triton (Episodes ndeg 1 - 5) » : le numéro qui suit le nom de la série est celui du tome. Pas « One Piece 1-98 », qui est une plage."""
-    m = re.search(rf"\b{re.escape(cle_serie(serie))}\s+0*(\d{{1,3}})\b(?!\s+(?:a\s+|to\s+|et\s+)?\d)", norm(titre)) if mots(serie) else None
+    m = re.search(rf"\b{re.escape(cle_serie(serie))}\s+0*(\d{{1,3}})\b(?!\s+(?:a\s+|to\s+|et\s+)?\d)", sans_et(norm(titre))) if mots(serie) else None
     return int(m[1]) if m else None
 
 
@@ -946,7 +952,7 @@ def noter(titre, sources, taille, voulu, langue=None, gouts=None, rayon=None):
     if (m := RE_GROUPE.match(titre)) and couverture(nom, titre[m.end():]) >= couverture(nom, titre):
         titre = titre[m.end():]
     titre = aligner(re.sub(r"(?<=[\])\w])-[A-Za-z0-9]{2,15}$", "", titre.strip()), noms_surs(voulu), auteur_vu, bool(voulu.get("serie")))  # « -NOTAG » : le nom de l'équipe
-    if voulu.get("serie") and not v["tomes"] and not v["chapitres"] and genre_de(voulu) != "webtoon" and re.search(r"\d", nettoyer(voulu["serie"])) is None and re.search(rf"\b{re.escape(cle_serie(voulu['serie']))}\s+0*[1-9]\d?\s+\D", norm(titre) + " ") and (n := _numero_colle(voulu["serie"], titre)):
+    if voulu.get("serie") and not v["tomes"] and not v["chapitres"] and genre_de(voulu) != "webtoon" and re.search(r"\d", nettoyer(voulu["serie"])) is None and re.search(rf"\b{re.escape(cle_serie(voulu['serie']))}\s+0*[1-9]\d?\s+\D", sans_et(norm(titre)) + " ") and (n := _numero_colle(voulu["serie"], titre)):
         v["tomes"] = [n, n]  # « Nebular Recueil 05 - Panique dans la galaxie »
     if voulu.get("serie") and v["tomes"] and v["tomes"][0] != v["tomes"][1] and not RE_PLAGE.search(nettoyer(brut)) and not RE_PLAGE_COLLEE.search(nettoyer(brut)) and (n := _numero_colle(voulu["serie"], titre)) is not None:
         v["tomes"] = [n, n]
