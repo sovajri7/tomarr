@@ -60,6 +60,8 @@ COLONNES = {
     "souhaits": {"cache": "INTEGER NOT NULL DEFAULT 0"},
     "veilles": {"sur": "INTEGER NOT NULL DEFAULT 1"},
 }
+SOMMAIRES = {"fonds_cle": "fonds(cle, genre)", "fonds_mots": "fonds(texte, genre, avis, date)",  # sans eux, chercher un titre relisait le fonds entier, résumés compris
+             "cache_cle": "cache(cle, expire)", "cache_terme": "cache(expire, cle)"}  # savoir ce qui est gardé, et jusqu'à quand, sans relire ce qui l'est
 
 
 def cx():
@@ -79,7 +81,7 @@ def cx():
             CREATE TABLE IF NOT EXISTS reglages(cle TEXT PRIMARY KEY, valeur TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS sessions(jeton TEXT PRIMARY KEY, expire REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS cache(cle TEXT PRIMARY KEY, valeur TEXT NOT NULL, expire REAL NOT NULL);
-            CREATE INDEX IF NOT EXISTS cache_expire ON cache(expire);
+            DROP INDEX IF EXISTS cache_expire;
             CREATE TABLE IF NOT EXISTS telechargements(
                 id INTEGER PRIMARY KEY AUTOINCREMENT, cree REAL NOT NULL, maj REAL NOT NULL,
                 hash TEXT NOT NULL, etat TEXT NOT NULL, progres REAL NOT NULL DEFAULT 0,
@@ -148,6 +150,8 @@ def cx():
                 if nom not in la:
                     _cx.execute(f"ALTER TABLE {table} ADD COLUMN {nom} {genre}")
                     neuves.add((table, nom))
+        for nom, quoi in SOMMAIRES.items():
+            _cx.execute(f"CREATE INDEX IF NOT EXISTS {nom} ON {quoi}")
         if ("demandes", "par") in neuves:
             _qui_a_demande(_cx)
     return _cx
@@ -310,6 +314,6 @@ _menage = [0]
 def cache_ecrire(cle, valeur, duree):
     if time.time() - _menage[0] > 600:  # sans l'index, chaque ménage relisait toute la base
         _menage[0] = time.time()
-        executer("DELETE FROM cache WHERE expire<? AND (expire<? OR NOT (cle LIKE 'GET http%' OR cle LIKE 'POST http%' OR cle LIKE 'bnf %'))", time.time(), time.time() - GARDE)
+        executer("DELETE FROM cache WHERE rowid IN (SELECT rowid FROM cache WHERE expire<? AND (expire<? OR NOT (cle LIKE 'GET http%' OR cle LIKE 'POST http%' OR cle LIKE 'bnf %')))", time.time(), time.time() - GARDE)
     executer("INSERT INTO cache VALUES(?,?,?) ON CONFLICT(cle) DO UPDATE SET valeur=excluded.valeur, expire=excluded.expire",
              cle, _serrer(json.dumps(valeur, ensure_ascii=False)), time.time() + duree)
