@@ -1,6 +1,6 @@
-import { S, GENRES, h, api, cadre, couleur, icone, image, majuscule, annoncer, aller, fenetre, teinteDe, moi, pastille, pluriel, retour } from "./outils.js";
+import { S, GENRES, h, api, cadre, couleur, icone, image, majuscule, annoncer, aller, fenetre, teinteDe, moi, pastille, pluriel, retour, apresLEcran } from "./outils.js";
 import { livre, mur } from "./cartes.js";
-import { enAttendant } from "./etal.js";
+import { enAttendant, enVueDans, couler } from "./etal.js";
 import { envies, lireEnvies, suivreEnvies, basculer, corpsDe } from "./envies.js";
 import { lireCollection, lireLectures, placeDe, face, unLivre, lectureDe, etatDe } from "./biblio.js";
 import { champ, formulaire, bascule } from "./compte.js";
@@ -52,26 +52,26 @@ async function vueListe(e) {
   let dernier = ""; /* ce que montrent les cartes : au retour d'un livre, la page ne se redessine que s'il y a du neuf */
   const vu = () => JSON.stringify([listes.map(x => [x.id, x.nom, x.n, x.public]), ouverte && [ouverte.mot, ouverte.oeuvres.map(x => x.cle)], envies().map(x => { const { s, v } = placeDe(x, B), l = s && lectureDe(s); return [x.cle, x.aime, x.liste, (v || s?.livres[0])?.image, l ? [l.lus, l.n, etatDe(l.ouvert?.id), s.manque?.length] : v && etatDe(v.id)]; })]);
   function peindre() {
-    if (typeof f === "number" && !listes.some(x => x.id === f)) f = "liste"; dernier = vu(); const l = envies(), une = typeof f === "number" ? ouverte?.id === f && ouverte : null, resume = listes.find(x => x.id === f) || listes[0];
+    if (typeof f === "number" && !listes.some(x => x.id === f)) f = "liste"; place.dataset.liste = f; dernier = vu(); const l = envies(), une = typeof f === "number" ? ouverte?.id === f && ouverte : null, resume = listes.find(x => x.id === f) || listes[0];
     const onglet = (id, t, signe, n, sien) => h("button", { type: "button", "data-l": id, "aria-pressed": String(id === f), onclick: choisir(id) }, signe && icone(signe), h("span", sien && { translate: "no" }, t), n > 0 && h("small", {}, String(n)));
     onglets.replaceChildren(onglet("liste", "À lire", "signet", l.filter(x => x.liste).length), onglet("aime", "J'aime", "coeur", l.filter(x => x.aime).length), ...listes.filter(x => x.id > 0).map(x => onglet(x.id, x.nom, null, x.n, true)));
-    onglets.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    enVueDans(onglets);
     peindreTete(resume, une); if (typeof f === "number" && !une) return place.replaceChildren(enAttendant());
     const mien = (une ? une.oeuvres.map(x => ({ x: { ...x, serie: x.serie, livre: x.livre }, o: x.oeuvre })) : l.filter(x => x[f]).sort((a, b) => b[f] - a[f]).map(x => ({ x, o: { ...x.oeuvre, aime: !!x.aime, liste: !!x.liste } }))).map(m => { const { s, v } = placeDe(m.x, B); return { ...m, s, v, genre: s?.genre || v?.genre || m.o.genre }; });
     const la = GENRES.filter(([id]) => mien.some(m => m.genre === id)); if (!la.some(y => y[0] === g)) g = "";
     sortes.hidden = la.length < 2; sortes.replaceChildren(...[["", "Tout"], ...la].map(([id, t]) => h("button", { type: "button", "data-g": id, "data-id": id, "aria-pressed": String(id === g), onclick: () => { g = id; peindre(); } }, id && icone(id), t)));
     const vus = mien.filter(m => !g || m.genre === g), ici = vus.filter(m => m.s || m.v), dehors = vus.filter(m => !m.s && !m.v), carres = g === "audio", carte = m => m.s ? face(m.s) : m.v ? unLivre(m.v) : livre({ ...m.o });
     if (!vus.length) { const [t, d, signe] = VIDES[f] || ["Cette liste est vide", "Ajoute des livres d'ici ou d'ailleurs, dans l'ordre que tu veux.", "etagere"]; return place.replaceChildren(h("div", { class: "vide liste-vide" }, icone(signe), h("h2", {}, t), h("p", {}, d), une ? h("button", { type: "button", class: "bouton", onclick: () => ajouter(une) }, icone("plus"), "Ajouter des livres") : f === "aime" ? h("button", { type: "button", class: "bouton", onclick: () => direSesGouts() }, "Dire ce que j'ai aimé") : h("button", { type: "button", class: "bouton", onclick: () => aller({ vue: "decouvrir" }) }, "Trouver un livre"))); }
-    if (une) return place.replaceChildren(h("section", { class: "groupe" }, mur(vus.map(m => retirable(carte(m), m, une)), carres)));
-    const peu = Math.max(ici.length, dehors.length) * 156 < place.clientWidth * .62;
-    const bloc = (t, m) => m.length && h("section", { class: "groupe" }, h("div", { class: "groupe-tete" }, h("h2", {}, t), h("span", { class: "nombre" }, String(m.length))), peu ? h("div", { class: "piste peu" }, m.map(carte)) : mur(m.map(carte), carres));
-    place.replaceChildren(...[bloc("Prêts à lire", ici), bloc("Pas encore dans la bibliothèque", dehors)].filter(Boolean));
+    if (une) return place.replaceChildren(h("section", { class: "groupe" }, couler(mur([], carres), vus, m => retirable(carte(m), m, une))));
+    const peu = Math.max(ici.length, dehors.length) * 156 < place.clientWidth * .62, premiere = !!place.querySelector(".fantome");
+    const bloc = (t, m) => m.length && h("section", { class: "groupe" }, h("div", { class: "groupe-tete" }, h("h2", {}, t), h("span", { class: "nombre" }, String(m.length))), peu ? h("div", { class: "piste peu" }, m.map(carte)) : couler(mur([], carres), m, carte));
+    place.replaceChildren(...[bloc("Prêts à lire", ici), bloc("Pas encore dans la bibliothèque", dehors)].filter(Boolean)); if (premiere && ici.length > 12) apresLEcran([...place.children].slice(1));
   }
   /* ce que l'on fait de la liste ouverte : la partager, la remplir, la ranger */
   function peindreTete(x, une) {
     const partager = f !== "aime" && !moi().seul && geste(x.public ? "foule" : "cadenas", x.public ? "Partagée" : "Privée", rater(async () => { await partage(x, !x.public); if (une) une.public = x.public; peindre(); }), { actif: x.public, titre: x.public ? "Tout le monde ici la voit" : "Toi seul la vois" });
     mot.hidden = !une?.mot; mot.textContent = une?.mot || "";
-    tete.replaceChildren(...[une && une.oeuvres.length > 0 && geste("plus", "Ajouter", () => ajouter(une)), f === "aime" && geste("coeur", "Dire ce que j'ai aimé", () => direSesGouts()), partager,
+    tete.replaceChildren(...[une && une.oeuvres.length > 0 && geste("plus", "Ajouter", () => ajouter(une)), f === "aime" && geste("plus", "Ajouter", () => direSesGouts(), { titre: "Dire ce que j'ai aimé" }), partager,
       une && plus(une.nom, () => [{ signe: "corriger", nom: "Nom et description", f: () => corriger(une) }, une.oeuvres.length > 0 && { signe: "glisser", nom: "Ranger la liste", detail: "Changer l'ordre, retirer des titres", f: () => ranger(une) },
         { signe: "corbeille", nom: "Supprimer la liste", sur: "La supprimer ? Les livres restent dans la bibliothèque", f: async () => { await api("listes/" + une.id, "DELETE"); listes = listes.filter(y => y.id !== une.id); annoncer(`${une.nom} est supprimée`); await choisir("liste")(); } }])].filter(Boolean));
   }
@@ -119,7 +119,7 @@ S.vues.laliste = async ({ id }) => {
     const [B, , r] = await Promise.all([lireCollection(), lireEnvies(), api("listes/" + id), lireLectures().catch(() => null)]), c = JSON.stringify(r); if (S.ecran !== ecran || c === vu) return; vu = c;
     if (r.mienne) return aller({ vue: "liste", sorte: r.id < 0 ? "liste" : String(r.id) }, true);
     const p = r.qui; tete.replaceChildren(...[h("h1", r.id > 0 && { translate: "no" }, r.nom), h("p", { class: "auteur-liste" }, h("button", { type: "button", onclick: () => aller({ vue: "communaute", qui: p.id }) }, pastille(p.nom, "mini", p.photo), h("b", { translate: "no" }, p.nom)), h("span", {}, pluriel(r.oeuvres.length, "titre"))), r.mot && h("p", { class: "mot-liste", translate: "no" }, r.mot)].filter(Boolean));
-    place.replaceChildren(r.oeuvres.length ? mur(r.oeuvres.map(x => { const { s, v } = placeDe(x, B); return s ? face(s) : v ? unLivre(v) : livre({ ...x.oeuvre }); })) : h("p", { class: "dit" }, "Cette liste est vide pour l'instant."));
+    place.replaceChildren(r.oeuvres.length ? couler(mur(), r.oeuvres, x => { const { s, v } = placeDe(x, B); return s ? face(s) : v ? unLivre(v) : livre({ ...x.oeuvre }); }) : h("p", { class: "dit" }, "Cette liste est vide pour l'instant."));
   }
   ecran.revenir = () => relire().catch(() => {});
   try { await relire(); } catch (x) { if (j === S.jeton) place.replaceChildren(h("p", { class: "dit" }, majuscule(x.message))); }
