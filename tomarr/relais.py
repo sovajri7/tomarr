@@ -295,8 +295,18 @@ async def _demander(u, h):
     return b"" if l < 60 or (l, haut) == (154, 173) and "epagine" in h else b
 
 
+_redemandees = set()
+
+
+def _couchee(u):
+    """Deux pages ouvertes, gardées du temps où l'on prenait la première image venue : elle se redemande ailleurs, une fois par démarrage."""
+    return u not in _redemandees and (aspect(u) or 1) < .95 and bool(autres_images(u))
+
+
 async def _rapporter(u, g, h):
-    b, muets, ailleurs = b"", set(), autres_images(u)
+    b, muets, ailleurs, couchee = b"", set(), autres_images(u), _couchee(u)
+    if couchee:
+        _redemandees.add(u)
     for v in dict.fromkeys((_source(u, g), u, *ailleurs)):  # AniList n'a pas toujours la grande, ni Amazon tous les livres : mieux vaut la petite, ou celle d'à côté, que rien
         if (chez := permise(v) or h) in muets:
             continue
@@ -317,8 +327,11 @@ async def _rapporter(u, g, h):
         while len(_rien) > 2000:
             _rien.pop(next(iter(_rien)))
         return None
-    r = None
-    for k in dict.fromkeys((g, *((0, 3) if g in (0, 3) else ()))):  # la petite vient avec la moyenne : le catalogue n'est dérangé qu'une fois
+    r, faites = None, dict.fromkeys((g, *((0, 3) if g in (0, 3) else ())))
+    for k in set(LARGES) - set(faites) if couchee else ():
+        _main.pop((u, k), None)
+        await asyncio.to_thread(_chemin(u, k).unlink, True)
+    for k in faites:  # la petite vient avec la moyenne : le catalogue n'est dérangé qu'une fois
         x = await anyio.to_thread.run_sync(couvertures.reduire, b, LARGES[k], LEGERES[k], 74 if k in (0, 3) else 80, limiter=_reduire)
         await asyncio.to_thread(_garder, u, k, x)
         r = r or _retenir((u, k), (logos.nature(x), x))
@@ -334,7 +347,7 @@ async def prendre(u, g=0, patience=PATIENCE, signe=False):
         return None
     if r := _main.get((u, g)):
         return r
-    if r := await asyncio.to_thread(_relire, u, g):
+    if not _couchee(u) and (r := await asyncio.to_thread(_relire, u, g)):
         if permise(u):  # sur le disque, mais jamais regardée, ou pas depuis que ses bords sont coupés
             await asyncio.to_thread(_mesurer if forme(u) is None else _redresser, u, r[1])
         return _retenir((u, g), r)
