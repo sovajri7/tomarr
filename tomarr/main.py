@@ -1218,7 +1218,7 @@ async def enregistrer_source(corps: dict = Body()):
     base.ecrire("indexeurs", l)
     indexeurs.oublier()
     if k is None:
-        demandes.reveiller()  # ce qui était introuvable l'est peut-être chez elle
+        await demandes.ouvertures()  # ce qui était introuvable l'est peut-être chez elle
     return {"id": s["id"], "sites": n, "type": s["type"], "nom": s["nom"], **({"mot": vu["mot"], "lus": vu["lus"]} if vu.get("lus") else {})}
 
 
@@ -1242,7 +1242,7 @@ def activer_site(sid: str, ident: str, actif: bool = Body(embed=True)):
     base.ecrire("indexeurs", l)
     indexeurs.oublier()
     if actif:
-        demandes.reveiller()
+        demandes.reveiller({f"{sid}/{ident}": indexeurs.CATEGORIES})
     return {"ok": True}
 
 
