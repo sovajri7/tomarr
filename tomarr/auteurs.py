@@ -29,7 +29,7 @@ async def _signes(nom, ref=None):
     rep = await asyncio.gather(*q, return_exceptions=True)
     if all(isinstance(r, Exception) for r in rep):
         raise rep[0]
-    l = {o["id"]: o for r in rep if not isinstance(r, Exception) for x in r["results"] if x.get("trackName") and (o := _apple(x))["langue"] == regles.maison() and not o.get("copie") and any(_meme(nom, a) for a in o["auteurs"])}
+    l = await asyncio.to_thread(lambda: {o["id"]: o for r in rep if not isinstance(r, Exception) for x in r["results"] if x.get("trackName") and (o := _apple(x))["langue"] == regles.maison() and not o.get("copie") and any(_meme(nom, a) for a in o["auteurs"])})
     refs = collections.Counter(o["refs"][a] for o in l.values() for a in o["refs"] if _meme(nom, a))
     return ref or (refs.most_common(1)[0][0] if refs else None), numeroter(sorted(l.values(), key=lambda o: o["date"] or "", reverse=True))
 
@@ -69,7 +69,7 @@ async def oeuvres(nom, famille, ref=None, tout=False):
             return None, []
         ref = max(set(c), key=c.count)
     j = await _json("https://itunes.apple.com/lookup", params={"id": ref, "entity": "ebook", "sort": "recent", "limit": 200, **ici()})
-    l = [_apple(r) for r in j["results"] if r.get("trackName")]
+    l = await asyncio.to_thread(lambda: [_apple(r) for r in j["results"] if r.get("trackName")])
     l = [o for o in l if o["langue"] == regles.maison() and not o.get("copie")]
     l.sort(key=lambda o: o["date"] or "", reverse=True)
     return ref, _uniques(l)
