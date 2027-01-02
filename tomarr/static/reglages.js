@@ -4,6 +4,7 @@ import { sources, reglerFlare } from "./sources.js";
 import { champ, dire, formulaire, segments, bascule, porteVers, groupe, enDeux, choixLangues, pageMoi, pagePersonnes } from "./compte.js";
 import { pageAllure, pageAccueil, pageContenu, pageLecture } from "./personnel.js";
 import { reglerCourriel, pageLiseuses } from "./liseuses.js";
+import { pageJournal } from "./carnet.js";
 
 /* chaque choix s'enregistre dès qu'on y touche */
 async function garder(r, cle, valeur) {
@@ -195,7 +196,7 @@ function sondes(r) {
 
 /* ---------- la page : tout au même endroit, ce qui est à soi puis ce qui touche tout le serveur. Sur un téléphone, la liste puis la partie choisie ---------- */
 const TOI = [["moi", "Mon compte", null, pageMoi], ["allure", "Apparence", "palette", pageAllure], ["accueil", "Accueil et menu", "maison", pageAccueil], ["contenu", "Contenu", "boussole", pageContenu], ["lecture", "Lecture", "livre", pageLecture], ["liseuses", "Liseuses", "liseuse", (zone, r, o) => pageLiseuses(zone, o.vivant)]];
-const MAISON = [["sources", "Sources", "sources", (zone, r, o) => sources(zone, o.vivant)], ["prendre", "Ce que Tomarr prend", "filtre", pagePrendre], ["rythme", "Recherche automatique", "horloge", pageRythme], ["bibliotheque", "Bibliothèque", "collection", pageBibliotheque], ["connexions", "Connexions", "prise", pageConnexions], ["personnes", "Personnes", "personnes", (zone, r, o) => pagePersonnes(zone, o.vivant, x => o.compter("personnes", x.attente.length + x.oublis.length))]];
+const MAISON = [["sources", "Sources", "sources", (zone, r, o) => sources(zone, o.vivant)], ["prendre", "Ce que Tomarr prend", "filtre", pagePrendre], ["rythme", "Recherche automatique", "horloge", pageRythme], ["bibliotheque", "Bibliothèque", "collection", pageBibliotheque], ["connexions", "Connexions", "prise", pageConnexions], ["personnes", "Personnes", "personnes", (zone, r, o) => pagePersonnes(zone, o.vivant, x => o.compter("personnes", x.attente.length + x.oublis.length))], ["journal", "Journal", "pouls", pageJournal]];
 /* ce qui se règle là où l'on s'en sert, et que l'on chercherait ici ; puis les anciennes adresses */
 const AILLEURS = { profil: ["Mon profil", "foule", { vue: "profil" }], aime: ["Mes listes", "coeur", { vue: "liste", sorte: "aime" }], hors: ["Téléchargés", "telecharger", { vue: "hors" }] }, ANCIENNES = { gouts: "contenu", rangement: "bibliotheque", grimmory: "bibliotheque" };
 /* ce que l'on peut chercher : le nom affiché, sa partie, et d'autres façons de le dire */
@@ -212,7 +213,7 @@ const INDEX_MAISON = [["Sources", "sources", "jackett prowlarr nyaa torznab site
   ["Ranger tout seul", "bibliotheque", "automatique deplacer rangement"], ["Alléger les volumes trop lourds", "bibliotheque", "compresser poids"], ["Soigner les couvertures", "bibliotheque", "image floue"], ["Contrôler les livres rangés", "bibliotheque", "ronde abime mauvais tome"], ["Où va chaque genre", "bibliotheque", "dossier rangement"],
   ["Où Grimmory cherche les fiches", "bibliotheque", "metadonnees amazon google"], ["Chercher sa fiche", "bibliotheque", "bookdrop nouveaux livres"], ["Relire les dossiers", "bibliotheque", "bibliotheques scan"], ["Kobo", "bibliotheque", "kepub liseuse"],
   ["qBittorrent", "connexions", "torrent telechargement client"], ["Grimmory", "connexions", "bibliotheque livres"], ["FlareSolverr", "connexions", "cloudflare protege"], ["E-mails", "connexions", "smtp mail gmail kindle"], ["Adresse de Tomarr", "connexions", "https domaine url hors ligne"], ["Premiers pas", "connexions", "installation"],
-  ["Inscription", "personnes", "compte inviter ouvert ferme"], ["Personnes", "personnes", "utilisateurs amis roles moderateur admin inviter"]];
+  ["Inscription", "personnes", "compte inviter ouvert ferme"], ["Personnes", "personnes", "utilisateurs amis roles moderateur admin inviter"], ["Journal", "journal", "log logs erreurs lenteurs bug lent panne trace"]];
 const large = () => matchMedia("(min-width:1101px)").matches;
 let ouverte = null;
 function vueReglages(e) {
@@ -247,7 +248,7 @@ function vueReglages(e) {
     const dedans = h("div", { class: "contenu partie-" + p[0] }), nom = h("div", { class: "partie-titre" }, h("h2", { class: "partie-nom" }, p[1])), sienne = ["moi", "sources"].includes(p[0]);
     const poser = () => zone.replaceChildren(h("button", { type: "button", class: "retour", onclick: () => aller({ vue: "reglages" }) }, icone("gauche"), "Réglages"), ...(sienne ? [] : [nom]), dedans);
     const relire = () => vueReglages({ partie: p[0] }); let d;
-    try { if (!["liseuses", "sources", "personnes"].includes(p[0])) d = TOI.includes(p) ? await api("moi") : r ||= await api("reglages"); } catch (x) { if (vivant()) { poser(); dedans.append(h("p", { class: "dit ko" }, majuscule(x.message)), h("button", { type: "button", class: "bouton doux", onclick: relire }, "Réessayer")); } return; }
+    try { if (!["liseuses", "sources", "personnes", "journal"].includes(p[0])) d = TOI.includes(p) ? await api("moi") : r ||= await api("reglages"); } catch (x) { if (vivant()) { poser(); dedans.append(h("p", { class: "dit ko" }, majuscule(x.message)), h("button", { type: "button", class: "bouton doux", onclick: relire }, "Réessayer")); } return; }
     if (!vivant()) return; poser();
     const outil = TOI.includes(p) && p[0] !== "liseuses" ? p[3](dedans, d, relire) : p[3](dedans, d, { vivant, compter, relire, get sonder() { return sonder ||= sondes(r); } });
     if (outil instanceof Node) nom.append(outil); if (vise) montrer(dedans, vise, vivant);
