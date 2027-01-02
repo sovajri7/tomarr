@@ -21,6 +21,7 @@ _verrou = threading.RLock()
 _cx = None
 _lecteurs = threading.local()  # une connexion par fil pour lire : personne n'attend son tour
 _versions, _reglages = {}, {}
+temoin, LENTE = None, .25  # qui prévenir quand la base met plus d'un quart de seconde à répondre
 RE_TABLE = re.compile(r"\b(?:INTO|UPDATE|FROM)\s+(\w+)")
 
 DEFAUTS = {
@@ -203,15 +204,23 @@ def _lecteur():
 
 
 def sql(requete, *args):
+    t = time.perf_counter()
     if requete.startswith("SELECT"):
-        return _lecteur().execute(requete, args).fetchall()
-    with _verrou:
-        return cx().execute(requete, args).fetchall()
+        r = _lecteur().execute(requete, args).fetchall()
+    else:
+        with _verrou:
+            r = cx().execute(requete, args).fetchall()
+    if temoin and (d := time.perf_counter() - t) > LENTE:
+        temoin(requete, d)
+    return r
 
 
 def executer(requete, *args):
+    debut = time.perf_counter()
     with _verrou:
         r = cx().execute(requete, args).lastrowid
+        if temoin and (d := time.perf_counter() - debut) > LENTE:
+            temoin(requete, d)
         t = RE_TABLE.search(requete)[1]
         if t == "reglages":
             _reglages.clear()
@@ -226,17 +235,32 @@ def version(*tables):
     return tuple(_versions.get(t, 0) for t in tables)
 
 
-def lire(cle, defaut=None):
-    if cle not in _reglages:
+def copie(v):
+    """Une copie où chacun écrit sans toucher à celle des autres."""
+    return {k: copie(x) for k, x in v.items()} if type(v) is dict else [copie(x) for x in v] if type(v) in (list, tuple) else v
+
+
+def _reglage(cle):
+    """(sa valeur complétée, celle d'origine, s'il est écrit) : décodé une seule fois, jusqu'au prochain changement."""
+    x, origine = _reglages.get(cle), DEFAUTS.get(cle)
+    if x is None or x[1] is not origine:
         with _verrou:
             l = sql("SELECT valeur FROM reglages WHERE cle=?", cle)
-            _reglages[cle] = l[0]["valeur"] if l else None
-    t = _reglages.get(cle)
-    d = json.loads(json.dumps(DEFAUTS.get(cle, defaut)))
-    if t is not None:
-        v = json.loads(t)
-        return {**d, **v} if isinstance(d, dict) and isinstance(v, dict) else v
-    return d
+            d, v = copie(origine), json.loads(l[0]["valeur"]) if l else None
+            x = _reglages[cle] = (d if not l else {**d, **v} if isinstance(d, dict) and isinstance(v, dict) else v, origine, bool(l))
+    return x
+
+
+def partage(cle):
+    """Un réglage à lire seulement : le même objet pour tous, tant qu'il ne change pas."""
+    return _reglage(cle)[0]
+
+
+def lire(cle, defaut=None):
+    v, _, ecrit = _reglage(cle)
+    if cle in DEFAUTS or ecrit and not (isinstance(defaut, dict) and isinstance(v, dict)):
+        return copie(v)
+    return {**copie(defaut), **copie(v)} if ecrit else copie(defaut)
 
 
 def ecrire(cle, valeur):
