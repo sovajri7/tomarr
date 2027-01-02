@@ -21,9 +21,20 @@ def maison():
     return (langues(base.lire("choix")["langue"]) or ["fr"])[0]
 
 
+_faites = {"de": None}
+
+
 def pour(genre):
-    """La règle d'un genre. Ses mots s'ajoutent à ceux de la règle commune, le reste la remplace."""
-    c = base.lire("choix")
+    """La règle d'un genre. Ses mots s'ajoutent à ceux de la règle commune, le reste la remplace. Refaite quand un réglage change."""
+    global _faites
+    if (d := _faites)["de"] is not (c := base.partage("choix")):
+        d = _faites = {"de": c}
+    if genre not in d:
+        d[genre] = _faire(base.copie(c), genre)
+    return base.copie(d[genre])
+
+
+def _faire(c, genre):
     x = {k: v for k, v in (c["par"].get(genre) or {}).items() if k in CLES}
     r = {k: x.get(k, c[k]) for k in CLES}
     r["formats"] = {**c["formats"], **({groupe(genre): x["formats"]} if x.get("formats") else {})}
