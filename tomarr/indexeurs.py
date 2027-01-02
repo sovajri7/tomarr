@@ -15,7 +15,7 @@ from urllib.parse import urljoin
 import httpx
 from defusedxml import ElementTree
 
-from . import adultes, autrenom, base, enligne, flux, fonds, homonymie, libres, palmares, regles, reseau, torrent
+from . import adultes, autrenom, base, carnet, enligne, flux, fonds, homonymie, libres, palmares, regles, reseau, torrent
 from .texte import courant, PARLEES, RE_AILLEURS, RE_NUMEROTE, couverture, dans, groupe, lire_version, mots, nom_probable, norm, noms_surs, noter, ordonner, prefere, signataires, titre_court, tome_ecrit
 
 CATEGORIES = {"livre": [7000, 7020], "bd": [7000, 7030, 7020], "comic": [7000, 7030, 7020], "manga": [7000, 7030, 7020], "webtoon": [7000, 7030, 7020], "audio": [3030]}
@@ -72,6 +72,7 @@ def _noter_sante(src, idx, ms, nombre=None, erreur=None, question=None, suite=1,
     v = {"ok": not erreur, "quand": t, "ms": ms, "nombre": v.get("nombre") if erreur else nombre, "erreur": erreur,
          "suite": v.get("suite", 0) + suite if erreur else 0, "vu": v.get("vu") if erreur else t, "plein": t if nombre and sur else v.get("plein"), "temoins": temoins}
     base.executer("INSERT INTO sante VALUES(?,?) ON CONFLICT(cle) DO UPDATE SET valeur=excluded.valeur", nom_de(src, idx), json.dumps(v, ensure_ascii=False))
+    carnet.juger(idx.get("nom") or str(idx["id"]), ms / 1000, _masquer(erreur, src) if erreur else "")
     return v
 
 
