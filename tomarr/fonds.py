@@ -1,6 +1,7 @@
 """Le fonds de la librairie : tout ce que les éditeurs français vendent, relevé peu à peu chez Apple et gardé ici, rangé par genre.
 C'est lui qui permet de feuilleter un rayon sans jamais en voir le bout, et de chercher un conseil parmi des milliers de vrais livres."""
 import collections
+import hashlib
 import json
 import logging
 import math
@@ -11,7 +12,7 @@ import time
 from . import adultes, base
 from .texte import RE_AILLEURS, VEDETTES, cle_serie, debut, mots, nommes, norm, ordonner, sans_cris, sans_habit, sans_reclame
 
-PAR = 40
+PAR, MAIN = 40, "Ajouté à la main"
 # En plus des éditeurs du calendrier, relus tous les deux jours : ceux-là le sont toutes les trois semaines, pour la profondeur des rayons.
 EDITEURS = """folio classique;gf flammarion;le livre de poche classiques;points seuil;pocket;j'ai lu;babel actes sud;rivages;gaïa éditions;liana levi;métailié;zulma;minuit;verdier;p.o.l;christian bourgois;l'iconoclaste;julliard;héloïse d'ormesson;anne carrière;phébus;libretto;buchet chastel;le tripode;l'olivier;mercure de france;denoël;fayard;grasset jeunesse
 le masque;série noire;rivages noir;points policier;grands détectives 10-18;jigal polar;hugo thriller;hauteville;city éditions;milady;harlequin;hugo new romance;bmr;addictives;j'ai lu pour elle;charleston;folio sf;lunes d'encre;mnémos;actusf;le bélial;pocket science-fiction;j'ai lu science-fiction;critic;callidor;fleuve noir;de saxus;rageot;pocket jeunesse
@@ -108,6 +109,17 @@ def nettoyer():
                 o.update(k)
                 base.executer("UPDATE fonds SET cle=?, texte=?, oeuvre=? WHERE id=?", cle_serie(o["serie"] or o["titre"]), _texte(o), json.dumps(o, ensure_ascii=False), x["id"])
     base.ecrire("fonds nettoyé", True)
+
+
+def a_la_main(titre, auteurs, genre, isbn=None, garder=True):
+    """Un livre qu'aucun catalogue ne connaît, décrit par quelqu'un d'ici. `garder` : il entre dans le fonds, et la recherche le trouve ensuite comme les autres."""
+    from . import regles, sources
+    serie, n, t = sources.couper_titre(titre) if genre != "audio" else (None, None, titre)
+    cle = hashlib.sha256(norm(" ".join([genre, titre, *auteurs])).encode()).hexdigest()[:16]
+    o = sources.oeuvre(id="main:" + cle, source=MAIN, genre=genre, serie=serie, numero=n, titre=t or f"{serie} - Tome {n}", auteurs=auteurs, isbn13=isbn, image=sources.image_isbn(isbn), langue=regles.maison())
+    if garder:
+        base.executer("INSERT OR REPLACE INTO fonds VALUES(?,?,?,?,?,?,?,?,?,?,?)", o["id"], genre, "", cle_serie(serie or o["titre"]), n, 0, "", "", json.dumps(o, ensure_ascii=False), time.time(), _texte(o))
+    return o
 
 
 def _texte(o):
