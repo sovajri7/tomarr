@@ -17,7 +17,7 @@ from .texte import DESSINES, RE_AILLEURS, RE_ANNEE, RE_CHAP, RE_FACTICE, cle_ser
 
 JOUR = 86400
 _client = None
-_bnf_places = asyncio.Semaphore(4)
+_bnf_places, _bnf_fond = asyncio.Semaphore(4), asyncio.Semaphore(2)  # le travail de fond n'en prend que deux : il reste toujours une place pour qui attend devant son écran
 _pause, _reste = {}, {}  # AniList n'accepte que 30 demandes par minute : on s'arrête quand il le dit
 
 
@@ -29,6 +29,7 @@ async def doucement(hote="graphql.anilist.co", garder=14):
 
 
 _places = {"graphql.anilist.co": asyncio.Semaphore(2), "itunes.apple.com": asyncio.Semaphore(4)}
+tiede = contextvars.ContextVar("tiede", default=None)  # une liste : une réponse d'hier tout de suite vaut mieux que celle du jour dans trois secondes. Elle reçoit le nom des questions à reposer
 rythme = contextvars.ContextVar("rythme", default="")  # « attendu » : quelqu'un est devant son écran. « fond » : rien ne presse
 
 
@@ -67,9 +68,16 @@ def _presser(hote):
         raise TropVite(hote, s)
 
 
+async def _d_hier(cle):
+    if (a_revoir := tiede.get()) is None or not (v := await asyncio.to_thread(base.cache_lire, cle, True)):
+        return None
+    a_revoir.append(cle)
+    return v
+
+
 async def _json(url, duree=JOUR, methode="GET", **kw):
     cle = f"{methode} {url} {kw}"  # tout ce qui s'ouvre et se range ici le fait à côté : une réponse de deux cents livres figeait le serveur une seconde
-    if (v := await asyncio.to_thread(base.cache_lire, cle)) is not None:
+    if (v := await asyncio.to_thread(base.cache_lire, cle)) is not None or (v := await _d_hier(cle)) is not None:
         return v
     try:
         v = await _demander(url, methode, **kw)
@@ -619,7 +627,7 @@ def _fiche_bnf(rec):
 async def _sru(cql, debut, n):
     releve.verifier("catalogue.bnf.fr")
     try:
-        async with _bnf_places:
+        async with _bnf_fond if rythme.get() == "fond" else contextlib.nullcontext(), _bnf_places:
             r = await client().get("https://catalogue.bnf.fr/api/SRU", timeout=45, params={
                 "version": "1.2", "operation": "searchRetrieve", "recordSchema": "unimarcXchange",
                 "maximumRecords": n, "startRecord": debut, "query": cql})
@@ -664,6 +672,8 @@ async def bnf(titre, auteur=None, maxi=450, duree=7 * JOUR, champ="title"):
         return v
     if not duree:
         return await asyncio.to_thread(base.cache_lire, cle, True) or []  # ce qu'elle disait la dernière fois, sans la déranger
+    if v := await _d_hier(cle):
+        return v
     return await _ensemble(cle, lambda: _bnf(cql, cle, maxi, duree))
 
 
