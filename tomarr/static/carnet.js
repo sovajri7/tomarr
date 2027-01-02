@@ -21,6 +21,7 @@ addEventListener("unhandledrejection", e => { const t = String(e.reason?.message
 
 /* une page est finie quand plus rien n'attend dans ce que l'on voit : ni carte grise, ni couverture en chemin */
 const PATIENCE = 1500; let tour = 0;
+const VUES = { accueil: "Accueil", categorie: "Découvrir", collection: "Bibliothèque", fiche: "Page d'un livre", livre: "Livre de la bibliothèque", serie: "Page d'une série", liste: "Mes listes", laliste: "Une liste", chez: "Page d'un auteur", calendrier: "Calendrier", demandes: "Demandes", telechargements: "Téléchargements", communaute: "Communauté", profil: "Profil", reglages: "Réglages", recherche: "Recherche" };
 /* le navigateur dit lui-même ce qui est en vue, à son prochain dessin : mesurer à sa place l'obligerait à remettre la page en forme */
 const manquent = () => {
   const l = [...[...document.querySelectorAll(".fantome,.sans-image.arrive")].slice(0, 60), ...[...document.images].filter(i => !i.complete)]; if (!l.length) return 0;
@@ -31,10 +32,10 @@ S.mesurer = (vue, garde) => {
   const n = ++tour, premiere = n === 1, debut = premiere ? 0 : performance.now(); let avant = performance.now(), fige = 0, calme = 0, tard = false;
   if (!premiere) performance.clearResourceTimings?.();
   const finir = (ms, reste) => {
-    if (premiere) vue = "première page"; (rythme[vue] ||= []).push(ms); if (ms < PATIENCE && !reste) return;
+    vue = premiere ? "Première page" : VUES[vue] || vue; (rythme[vue] ||= []).push(ms); if (ms < PATIENCE && !reste) return;
     const r = performance.getEntriesByType("resource").filter(x => x.startTime >= debut && x.name.includes("/api/") && !x.name.endsWith("/api/journal")), images = r.filter(x => /\/api\/(image|couverture|photo|logo)\b/.test(x.name)), part = x => Math.round(x.serverTiming?.find(y => y.name === "tomarr")?.duration || 0);
     const l = r.filter(x => !images.includes(x)).sort((a, b) => b.duration - a.duration).slice(0, 5), pires = images.sort((a, b) => b.duration - a.duration);
-    const page = premiere ? "Première page" : `Page ${vue}`; raconter("ecran", reste ? `${page} : pas finie après 20 s` : page, { ms: Math.round(ms), ou: reseau(), fige: fige > 300 ? Math.round(fige) : undefined, attend: reste || undefined, images: images.length || undefined,
+    raconter("ecran", reste ? `${vue} : pas finie après 20 s` : vue, { ms: Math.round(ms), ou: reseau(), fige: fige > 300 ? Math.round(fige) : undefined, attend: reste || undefined, images: images.length || undefined,
       demandes: l.map(x => `${chemin(x.name)} : ${Math.round(x.duration)} ms, dont ${part(x)} de serveur`), image: pires[0] && pires[0].duration > 700 ? `la plus longue ${Math.round(pires[0].duration)} ms, dont ${part(pires[0])} de serveur` : undefined });
   };
   const voir = async () => {
@@ -49,7 +50,7 @@ S.mesurer = (vue, garde) => {
 /* ---------- la page de l'admin ---------- */
 const FILTRES = [["", "Tout"], ["erreur", "Erreurs"], ["lent", "Lenteurs"], ["recherche", "Recherches"], ["demande", "Demandes"], ["fichier", "Téléchargements"], ["site", "Sites"]];
 const temps = ms => ms >= 1000 ? `${num((ms / 1000).toFixed(ms < 10000 ? 1 : 0))} s` : `${Math.round(ms)} ms`, CACHES = ["t", "sorte", "quoi", "ms", "trace", "grave", "rien"];
-const NOMS = { dit: "Il dit", raisons: "Écartées", vues: "Versions vues", manque: "Manque", prochain: "Prochain essai", demandes: "Questions", fige: "Figé", ou: "Où", pendant: "Pendant ce temps", sur: "Sur", page: "Page", muets: "Muets", premier: "Premier résultat", categories: "Trouvé", auteurs: "Auteurs", pages: "Pages", les_plus_longues: "Les plus longues", sites: "Sites", image: "Image", images: "Images", etat: "Réponse", depuis: "Depuis", pour: "Pour", avant: "Répété avant" };
+const NOMS = { adresse: "Adresse", requete: "Requête", ko: "Poids en Ko", dit: "Il dit", raisons: "Écartées", vues: "Versions vues", manque: "Manque", prochain: "Prochain essai", demandes: "Questions", fige: "Figé", ou: "Où", pendant: "Pendant ce temps", sur: "Sur", page: "Page", muets: "Muets", premier: "Premier résultat", categories: "Trouvé", auteurs: "Auteurs", pages: "Pages", les_plus_longues: "Les plus longues", sites: "Sites", image: "Image", images: "Images", etat: "Réponse", depuis: "Depuis", pour: "Pour", avant: "Répété avant" };
 const ecrire = (k, v) => Array.isArray(v) ? v.join("\n") : typeof v === "object" ? Object.entries(v).map(([a, b]) => `${a} : ${typeof b === "object" ? Object.entries(b).map(([c, d]) => `${c} ${d}`).join(", ") : b}`).join("\n") : ["fige", "premier", "moitie", "neuf_sur_dix", "maxi"].includes(k) ? temps(v) : String(v);
 function ligne(d) {
   const plus = Object.entries(d).filter(([k]) => !CACHES.includes(k)), genre = d.sorte === "erreur" ? "ko" : d.sorte === "lent" || d.sorte === "ecran" && d.ms ? "tiede" : d.rien ? "vide-trouve" : "";
@@ -58,7 +59,7 @@ function ligne(d) {
 }
 export async function pageJournal(zone, r, { vivant }) {
   let sorte = "", fin = 0, jour = "", occupe = false; const filtres = h("div", { class: "filtres-journal", role: "group", "aria-label": "Que montrer ?" }), liste = h("div", { class: "journal" }), pied = h("div", { class: "pied-journal" });
-  const q = h("input", { type: "search", class: "champ", placeholder: "Un titre, un site, une page", "aria-label": "Chercher dans le journal", autocomplete: "off", spellcheck: "false" }); let attente = null;
+  const q = h("input", { type: "search", class: "champ", placeholder: "Un titre, un site", "aria-label": "Chercher dans le journal", autocomplete: "off", spellcheck: "false" }); let attente = null;
   q.addEventListener("input", () => { clearTimeout(attente); attente = setTimeout(() => charger(true), 300); });
   zone.append(h("div", { class: "tete-journal" }, q, h("a", { class: "bouton doux", href: "/api/journal/fichier", download: "" }, icone("telecharger"), "Télécharger")), filtres, liste, pied);
   const voir = new IntersectionObserver(l => { if (l.some(x => x.isIntersecting) && pied.dataset.suite) charger(); }, { rootMargin: "600px" }); voir.observe(pied);
