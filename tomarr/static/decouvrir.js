@@ -1,5 +1,5 @@
-import { S, GENRES, lue, modere, h, api, annoncer, majuscule, icone, couleur, cadre, aller, cacher, retour, visage } from "./outils.js";
-import { allees, attente, choixGenre } from "./etal.js";
+import { S, GENRES, lue, modere, h, api, annoncer, majuscule, icone, couleur, cadre, aller, cacher, retour, visage, auDebut } from "./outils.js";
+import { attente, colonneGenres, poserOnglets, enVueDans } from "./etal.js";
 import { suivreEnvies } from "./envies.js";
 import { livre, mur, voulue } from "./cartes.js";
 
@@ -20,7 +20,7 @@ const figure = a => h("button", { type: "button", class: "figure", onclick: () =
 function remplir(place, listes, { carres, vide } = {}) {
   const m = mur(attente(), carres), pied = h("div", { class: "mur-pied" }), vus = new Set();
   place.replaceChildren(m, pied);
-  let page = 0, k = 0, pose = 0, occupe = false, fini = false, titre = null, avance = null, feuillette = false; const vides_ = attente(10), oter = () => vides_.forEach(x => x.remove());
+  let page = 0, k = 0, pose = 0, patience = 0, creux = 0, occupe = false, fini = false, titre = null, avance = null, feuillette = false; const vides_ = attente(10), oter = () => vides_.forEach(x => x.remove());
   const lire = () => { const x = avance || listes[k].lire(page + 1); avance = null; return x; };
   const tot = () => { if (feuillette && !occupe && !fini && !avance && m.isConnected && !listes[k].attend) { avance = lire(); avance.catch(() => {}); } };
   addEventListener("scroll", () => { feuillette = true; tot(); }, { passive: true, once: true });  // dès qu'on feuillette, la page suivante se prépare
@@ -29,20 +29,21 @@ function remplir(place, listes, { carres, vide } = {}) {
     if (occupe || fini || !m.isConnected && page) return;
     occupe = true; const lent = setTimeout(() => pose && m.append(...vides_), 120);
     try {
-      for (let vides = 0; vides < 12 && !fini; vides++) {  // des pages déjà vues : on saute plus loin sans attendre qu'on redescende
+      for (let vides = 0, ajout = 0; vides < 12 && !fini; vides++) {  // des pages déjà vues : on saute plus loin sans attendre qu'on redescende
         if (listes[k].attend) pied.replaceChildren(h("span", { class: "dit" }, listes[k].attend));
         const r = await lire(); if (!m.isConnected && place.firstChild !== m) return;
         const neufs = r.oeuvres.filter(o => voulue(o) && !vus.has(o.id) && vus.add(o.id)).map(o => livre({ ...o }));
         if (!pose) m.replaceChildren(); else if (neufs.length) oter();
         if (neufs.length) { if (titre) { m.append(h("h2", { class: "relais" }, titre)); titre = null; } m.append(...neufs); pose += neufs.length; }
-        page++;
-        if (!r.suite) { page = 0; k++; if (k >= listes.length) fini = true; else titre = pose ? listes[k].nom : null; }
-        if (neufs.length && m.lastChild.getBoundingClientRect().top > innerHeight) break;
+        page++; creux = neufs.length ? 0 : creux + 1;
+        if (!r.suite || creux > 5) { page = creux = 0; k++; if (k >= listes.length) fini = true; else titre = pose ? listes[k].nom : null; }
+        if ((ajout += neufs.length) > 11) break;  // de quoi lire : si le bas est encore en vue, le guetteur appelle la suite
       }
       clearTimeout(lent); oter(); if (!pose && fini) m.replaceWith(h("p", { class: "vide" }, vide || "Cette liste est vide pour l'instant."));
       pied.replaceChildren(); occupe = false;
       if (!fini) { guetteur.unobserve(pied); guetteur.observe(pied); tot(); }  // si le bas est encore en vue, la suite arrive aussitôt
     } catch (x) {
+      if (x.code === 503 && ++patience < 16) { pied.replaceChildren(h("span", { class: "dit" }, majuscule(x.message))); occupe = false; await new Promise(f => setTimeout(f, 5000)); clearTimeout(lent); return m.isConnected ? plus() : undefined; }  // le catalogue a demandé une pause : la place reste, et l'on redemande
       clearTimeout(lent); oter(); occupe = false; if (!pose) m.replaceChildren(); guetteur.unobserve(pied);
       pied.replaceChildren(h("span", { class: "dit ko" }, majuscule(x.message)), h("button", { type: "button", class: "bouton doux", onclick: plus }, "Réessayer"));
     }
@@ -52,23 +53,17 @@ function remplir(place, listes, { carres, vide } = {}) {
 const lireRayon = id => p => p === 1 ? lu("rayon/" + id) : api(`rayon/${id}?page=${p}`);
 
 /* ---------- feuilleter une catégorie : ses genres, ses listes, un mur ---------- */
-async function feuilleter(e, { onglets, colonne, choix, place, genre }) {
+async function feuilleter(e, { onglets, colonne, place, genre }) {
   let carte, coin = e.coin || "", liste = e.liste || "";
   try { carte = await lu("parcourir?genre=" + genre); } catch (x) { place.replaceChildren(h("p", { class: "vide" }, majuscule(x.message))); return; }
   const listes = () => carte.coins.find(c => c.id === coin)?.listes || carte.listes;
-  const bouton = (nom, actif, f, signe) => h("button", { type: "button", "aria-pressed": String(actif), onclick: f }, signe && icone(signe), nom);
   function noter() { const s = { ...history.state, coin: coin || undefined, liste: liste || undefined, }; history.replaceState(s, "", "#/" + [genre, coin, liste].filter(Boolean).join("/")); }
-  const prendre = id => { coin = id; montrer(""); if (scrollY > 200) scrollTo({ top: 0 }); };
-  function montrer(id) { liste = id; noter(); peindre(); }
+  colonne.prendre = id => { coin = id; montrer(""); };
+  function montrer(id) { liste = id; noter(); peindre(); auDebut(onglets.parentNode); }
   function peindre() {
     if (!carte.coins.some(c => c.id === coin)) coin = "";
     const l = listes(), ici = l.find(x => x.id === liste) || l[0]; if (!ici) return;
-    if (colonne && !colonne.firstChild) colonne.replaceChildren(...allees(carte.coins, coin, prendre));
-    colonne?.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.coin === coin)));
-    choix?.replaceChildren(choixGenre(carte.coins, coin, prendre));
-    const f = onglets.contains(document.activeElement);
-    onglets.replaceChildren(...l.map(x => bouton(x.nom, x === ici, () => montrer(x.id)))); onglets.dataset.ici = ici.id; onglets.hidden = l.length < 2;
-    if (f) onglets.querySelector("[aria-pressed=true]")?.focus();
+    colonne.poser(carte.coins, coin); poserOnglets(onglets, l, ici.id, montrer); onglets.dataset.ici = ici.id;
     if (ici.id === "visages") {
       place.replaceChildren(h("div", { class: "visages" }, attente(12)));
       return lu("galerie?genre=" + genre).then(r => { if (onglets.dataset.ici === ici.id) place.replaceChildren(h("div", { class: "visages" }, r.auteurs.map(figure))); }).catch(x => place.replaceChildren(h("p", { class: "vide" }, majuscule(x.message))));
@@ -87,10 +82,9 @@ function vueCategorie(e) {
   const g = GENRES.find(x => x[0] === e.genre && x[0] !== "tout"); if (!g) return S.vues.accueil({});
   S.genre = g[0]; try { localStorage.setItem("tomarr-decouvrir", g[0]); } catch { /* navigation privée */ }
   const portes = h("div", { class: "sortes grandes", role: "group", "aria-label": "Catégorie" }, GENRES.slice(1).filter(([id]) => lue(id) || id === e.genre).map(([id, nom]) => h("button", { type: "button", "data-g": id, "data-id": id, "aria-pressed": String(id === g[0]), onclick: () => id !== g[0] && aller({ vue: "categorie", genre: id }) }, icone(id), nom)));
-  const colonne = h("nav", { class: "allees", "aria-label": "Genres" }), choix = h("div", { class: "choix" }), onglets = h("div", { class: "onglets", role: "group", "aria-label": "Que montrer ?" }), place = h("div", {}, mur(attente(), g[0] === "audio"));
-  cadre("categorie", h("div", { class: "enseigne" }, h("div", { class: "titre" }, h("h1", {}, "Découvrir"), cacher()), portes), h("div", { class: "page rayonnages" }, colonne, h("div", { class: "contenu-rayon" }, choix, onglets, place))); couleur(g[0]);
-  portes.querySelector("[aria-pressed=true]").scrollIntoView({ block: "nearest", inline: "center" });
-  feuilleter(e, { onglets, colonne, choix, place, genre: g[0] });
+  const colonne = colonneGenres(id => colonne.prendre?.(id)), onglets = h("div", { class: "onglets", role: "group", "aria-label": "Que montrer ?" }), place = h("div", {}, mur(attente(), g[0] === "audio"));
+  cadre("categorie", h("div", { class: "enseigne" }, h("div", { class: "titre" }, h("h1", {}, "Découvrir"), cacher()), portes), h("div", { class: "page rayonnages" }, colonne, h("div", { class: "contenu-rayon" }, onglets, place))); couleur(g[0]);
+  enVueDans(portes); feuilleter(e, { onglets, colonne, place, genre: g[0] });
 }
 
 /* ---------- un auteur ---------- */
