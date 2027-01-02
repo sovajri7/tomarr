@@ -207,7 +207,7 @@ async def chercher(texte, genre="", oeuvre=None):
     if oeuvre:
         ajouter([oeuvre])
         epinglee = next(iter(connues.values()))[0] if connues else None
-    demandees.update(k for k, _ in ajouter([d["oeuvre"] for d in demandes.partagees() if ressemble(nom, d["oeuvre"]) >= 1]))
+    demandees.update(k for k, _ in ajouter([{**d["oeuvre"]} for d in demandes.partagees() if ressemble(nom, d["oeuvre"]) >= 1]))
     question = indexeurs.requetes({"serie": nom}, None) or nom
     taches = [asyncio.create_task(ecouter("sites", indexeurs.fouiller(question, precis, genre))), asyncio.create_task(ecouter("catalogues", _catalogue(nom, genre)))]
     try:
