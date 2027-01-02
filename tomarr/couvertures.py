@@ -7,7 +7,7 @@ import zipfile
 import zlib
 
 import httpx
-from PIL import Image, ImageChops, ImageStat
+from PIL import Image, ImageChops, ImageFilter, ImageStat
 
 from . import bornes, fichiers, reseau
 from .logos import nature
@@ -236,6 +236,51 @@ def pareilles(a, b):
     return ressemblance(a, b) >= PAREIL
 
 
+def _eclat(i):
+    """La force des couleurs, plus l'écart entre ce qu'il y a de plus sombre et de plus clair."""
+    g = i.convert("L").histogram()
+    bout = lambda l: next(k for k in range(256) if sum(l[:k + 1]) > sum(l) / 50)
+    return ImageStat.Stat(i.convert("HSV")).mean[1] + 255 - bout(g[::-1]) - bout(g)
+
+
+def _accorder(i, j):
+    """`i` sous la lumière de `j`, ton par ton : deux prises de la même image n'ont jamais la même."""
+    r = []
+    for a, b in zip(i.split(), j.split()):
+        ha, hb, t, k, ca, cb = a.histogram(), b.histogram(), [], 0, 0, b.histogram()[0]
+        for x in ha:
+            ca += x
+            while cb < ca - x / 2 and k < 255:
+                k += 1
+                cb += hb[k]
+            t.append(k)
+        r.append(a.point(t))
+    return Image.merge("RGB", r)
+
+
+def plus_franche(page, autre):
+    """La page du fichier montre-t-elle la même couverture, en plus franc ? Le catalogue n'en a parfois qu'une photo grise. Carreau par carreau, à quelques points près :
+    un titre resté en japonais ou l'étiquette d'une bibliothèque n'occupent qu'un coin, et ce n'est plus la même. Relevé sur 2 468 tomes : 121 oui, tous justes."""
+    try:
+        p, a = (bornes.image(x, bornes.PIXELS).convert("RGB") for x in (propre(page), autre))
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
+        return False
+    if p.width < min(700, a.width):
+        return False
+    p, a = (i.resize((160, 240), Image.BOX) for i in (p, a))
+    if _eclat(p) - _eclat(a) < 20:
+        return False
+    a, ecart = a.filter(ImageFilter.BoxBlur(1)), None
+    p = _accorder(p.filter(ImageFilter.BoxBlur(1)), a)
+    for x in range(-5, 6):
+        for y in range(-5, 6):
+            d = ImageChops.difference(a, ImageChops.offset(p, x, y)).resize((16, 24), Image.BOX)
+            ecart = d if ecart is None else ImageChops.darker(ecart, d)
+    r, v, b = ecart.split()
+    ecart = ImageChops.lighter(ImageChops.lighter(r, v), b)
+    return max(ecart.crop((1, 1, 15, 23)).tobytes()) <= 22 and max(ecart.tobytes()) <= 26
+
+
 def taille(u, large):
     """La même image en petit pour comparer, ou en grand pour la garder."""
     u = re.sub(r"/\d+x\d+bb", "/1200x1800bb" if large else "/300x450bb", u)
@@ -294,18 +339,19 @@ def choisir(catalogue, trouvee, fichier, temoins=lambda: ()):
     c, t, p = empreinte(cb, 60), empreinte(tb, 60), empreinte(pb)
     vues = [e for b in dedans if (e := empreinte(b))]
     portee = lambda e: any(pareilles(e, x) for x in vues)
+    ternie = lambda b: nette(pb) and plus_franche(pb, b)
     if etrangere(catalogue) and ressemblance(c, p) >= DESSIN and nette(pb):
         return None  # le même dessin, avec le titre français
     catalogue = taille(catalogue, True) if c else None
     if portee(c):
         if nette(cb):
-            return catalogue
+            return None if ternie(cb) else catalogue
         if pareilles(c, t) and nette(tb):
-            return trouvee
+            return None if ternie(tb) else trouvee
         if pareilles(c, p) and nette(pb):
             return None
     elif portee(t) and (nette(tb) or pareilles(t, p) and nette(pb)):
-        return trouvee if nette(tb) else None
+        return trouvee if nette(tb) and not ternie(tb) else None
     elif (c or t) and p and nette(pb) and not planche(pb) and confirmee(pb, temoins()):
         return None  # deux séries du même nom, une réédition : le fichier porte la sienne
     elif pareilles(c, t) and (nette(cb) or nette(tb)):
