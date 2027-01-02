@@ -193,6 +193,9 @@ def _webtoons_de_france():
     return palmares.meler(listes)
 
 
+AU_BOUT = 10  # ce catalogue s'arrête à sa dixième page : au-delà, il la répète sans le dire
+
+
 async def _de_audible(r, page):
     """Trois pages du catalogue par page affichée : le tamis en écarte beaucoup."""
     neuf = r.get("neuf")
@@ -202,9 +205,9 @@ async def _de_audible(r, page):
         l = sorted((o for x in lots for o in x if bornes[0] <= (o["date"] or "") <= bornes[1] and digne(o, True)), key=lambda o: o["date"], reverse=True)
         fin = True
     else:
-        lots = await asyncio.gather(*(audible(limite=50, page=p, **r) for p in range(page * 3 - 2, page * 3 + 1)))
-        l, fin = [o for x in lots for o in x if digne(o)], len(lots[-1]) < 5
-    return _uniques(l), not fin and page < 40
+        lots = await asyncio.gather(*(audible(limite=50, page=p, **r) for p in range(page * 3 - 2, min(page * 3, AU_BOUT) + 1)))
+        l, fin = [o for x in lots for o in x if digne(o)], page * 3 >= AU_BOUT or len(lots[-1]) < 5
+    return _uniques(l), not fin
 
 
 def _uniques(l):
@@ -261,8 +264,8 @@ def _la_bonne(nom, auteur, medias):
         sien = bool(auteur) and _meme(auteur, o["auteurs"])
         if not sien and homonymie.autres({"genre": "manga", "auteurs": [auteur] if auteur else []}, o, [nom]):
             continue
-        # un nom approchant ne suffit pas quand l'auteur dit autre chose
-        if note >= 0.99 or debut and note >= 0.6 or note >= 0.3 and sien or not auteur and (note >= 0.6 or debut and note >= 0.3):
+        # un nom approchant ne suffit ni quand l'auteur dit autre chose, ni quand il n'est pas connu : le magazine « Player One » n'est pas « The Number One Player »
+        if note >= 0.99 or debut and note >= (0.3 if sien or not auteur else 0.6) or note >= 0.3 and sien:
             l.append(((sien, round(note, 1) >= 1 or debut, m.get("popularity") or 0), m, o))
     return max(l, key=lambda x: x[0])[1:] if l else (None, None)
 
@@ -314,8 +317,14 @@ def changer(u, vues, genre=""):
 async def _pour_toi(genre, page):
     from . import conseils
     u = comptes.moi()
-    l = conseils.encore_bons(await conseils.pour(u), u)
+    l = await conseils.pour(u)
     vues, seul = _changes.pop(u["id"], (0, "")) if u and page == 1 else (0, "")
+    return await asyncio.to_thread(_tirage, u, l, genre, page, vues, seul)
+
+
+def _tirage(u, l, genre, page, vues, seul):
+    from . import conseils
+    l = conseils.encore_bons(l, u)
     tirer = lambda ou, l: tirage.tirer(ou, u, l, lambda o: cle_serie(o["serie"] or o["titre"]), lambda o: o["genre"], lambda o: o.get("raison"), vues, 30, seul) if u else l
     audio = tirer("conseils-audio", [o for o in l if o["genre"] == "audio"]) if genre in (None, "audio") else []
     l = audio if genre == "audio" else tirer("conseils", [o for o in l if o["genre"] != "audio"])
@@ -411,7 +420,8 @@ async def preparer_frais():
 
 
 # ---------- ce que voit le navigateur ----------
-_refaits, _perimes = set(), {}
+_refaits, _perimes, _essais = set(), {}, {}
+GARDE, FRAIS = 45 * JOUR, 3 * JOUR  # une liste d'hier vaut mieux qu'une attente : elle sert jusqu'à six semaines, et se refait au repos tous les trois jours
 A_SOI = ("toi", "auteurs")  # ces rayons-là dépendent de qui regarde
 
 
@@ -440,11 +450,17 @@ async def rayon(ident, page=1):
         connus.retenir(r["oeuvres"] if source in ("liste", "fonds") else [])
         return r
     cle = _cle(ident, page)
-    v = base.cache_lire(cle)
+    v = await asyncio.to_thread(base.cache_lire, cle)
     if not v:
-        return await asyncio.shield(_une_fois(cle, ident, page))
+        avant = sources.rythme.set("attendu")
+        try:
+            t = _une_fois(cle, ident, page)
+        finally:
+            sources.rythme.reset(avant)
+        return await asyncio.shield(t)
     if v["quand"] < _perime(ident) and cle not in _refaits:
         async def refaire():
+            sources.rythme.set("fond")
             try:
                 await _garder(cle, ident, page)
             except Exception as e:
@@ -468,13 +484,46 @@ def _une_fois(cle, ident, page):
     return t
 
 
-async def _garder(cle, ident, page):
+async def _garder(cle, ident, page, devant=40):
+    """`devant` : combien de ses livres se préparent jusqu'à leur couverture."""
     v = {**await _fabriquer(ident, page), "quand": time.time()}
-    base.cache_ecrire(cle, v, 5 * JOUR if v["oeuvres"] else 1800)
-    vf.prevoir(v["oeuvres"][:40])
-    relais.prevoir([o["image"] for o in vf.habiller(v["oeuvres"][:40])])
+    await asyncio.to_thread(base.cache_ecrire, cle, v, GARDE if v["oeuvres"] else 1800)
+    vf.prevoir(v["oeuvres"][:devant])
+    relais.prevoir([o["image"] for o in vf.habiller(v["oeuvres"][:devant])])
     connus.retenir(v["oeuvres"])
     return v
+
+
+FILES = (("ventes", "comics"), ("anilist", "moment", "originaux"), ("audible", "voix"))  # une par catalogue : celui qui demande une pause n'arrête pas les autres
+
+
+def _a_preparer(sortes):
+    """Le rayon qui manque, sinon le plus ancien de ceux qui ont plus de trois jours : (son nom, s'il manque), ou None."""
+    t = time.time()
+    la = {l["cle"]: t + GARDE - l["expire"] for l in base.sql("SELECT cle, expire FROM cache WHERE cle>='rayon4 ' AND cle<'rayon4!' AND expire>?", t)}
+    genres = [d[3].split() for l in DEPARTEMENTS.values() for d in l] + [[i for i, _ in l] for l in departements.LISTES.values()]
+    tous = dict.fromkeys(l[k] for k in range(max(map(len, genres))) for l in genres if k < len(l))  # le premier de chaque genre d'abord, puis les seconds
+    l = [(i, la.get(f"rayon4 {i} 1")) for i in tous if i in RAYONS and RAYONS[i][1] in sortes and t - _essais.get(i, 0) > JOUR / 2]
+    return next(((i, True) for i, age in l if age is None), None) or max(((i, False) for i, age in l if age > FRAIS), key=lambda x: la[f"rayon4 {x[0]} 1"], default=None)
+
+
+async def etageres():
+    """Tous les rayons de toutes les catégories se préparent d'avance, un à la fois et sans gêner personne : en ouvrir un ne fait plus attendre les catalogues."""
+    sources.rythme.set("fond")
+    await asyncio.sleep(90)
+    await asyncio.gather(*map(_etagere, FILES))
+
+
+async def _etagere(sortes):
+    while True:
+        x = None
+        try:
+            if x := await asyncio.to_thread(_a_preparer, sortes):
+                _essais[x[0]] = time.time()
+                await _garder(f"rayon4 {x[0]} 1", x[0], 1, 14)
+        except Exception as e:
+            journal.info("rayon %s, d'avance : %s", x and x[0], type(e).__name__)
+        await asyncio.sleep(900 if not x else 10 if x[1] else 60)
 
 
 async def _fabriquer(ident, page):
@@ -516,6 +565,7 @@ async def _fabriquer(ident, page):
 
 async def boucle():
     """En arrière-plan, sans se presser : derniers arrivages, puis une série de la bibliothèque à la fois."""
+    sources.rythme.set("fond")
     await asyncio.sleep(20)
     try:
         await fonds.purger()
@@ -541,7 +591,7 @@ async def boucle():
                             except Exception as e:
                                 journal.warning("rayon %s : %s", ident, type(e).__name__)
                             continue
-                        v = base.cache_lire(_cle(ident, 1))
+                        v = await asyncio.to_thread(base.cache_lire, _cle(ident, 1))
                         if not v or v["quand"] < _perime(ident):
                             await doucement()
                             try:
@@ -553,7 +603,7 @@ async def boucle():
             for l in DEPARTEMENTS.values():  # le premier rayon de chaque genre s'ouvre ainsi sans attendre
                 for d in l:
                     i = d[3].split()[0]
-                    if RAYONS[i][1] not in ("liste", "completer", "frais", "fonds") and (not (v := base.cache_lire(f"rayon4 {i} 1")) or v["quand"] < _perime(i)):
+                    if RAYONS[i][1] not in ("liste", "completer", "frais", "fonds") and (not (v := await asyncio.to_thread(base.cache_lire, f"rayon4 {i} 1")) or v["quand"] < _perime(i)):
                         await doucement()
                         try:
                             await _garder(f"rayon4 {i} 1", i, 1)
@@ -565,7 +615,7 @@ async def boucle():
                 await preparer_frais()
             for famille in ("dessin", "texte"):
                 for nom, auteur, n in mes_series(famille):
-                    if "dates" not in (base.cache_lire(f"complet {famille} {cle_serie(nom)}") or {}):
+                    if "dates" not in (await asyncio.to_thread(base.cache_lire, f"complet {famille} {cle_serie(nom)}") or {}):
                         try:
                             await verifier_serie(nom, auteur, n, famille)
                         except Exception as e:
