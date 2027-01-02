@@ -4,7 +4,7 @@ import re
 
 import httpx
 
-from . import base
+from . import base, carnet
 
 
 class Erreur(Exception):
@@ -39,7 +39,9 @@ class Client:
 
     async def _appel(self, methode, chemin, accepter=(), **kw):
         try:
-            r = await self.c.request(methode, self.url + "/api/v2" + chemin, **kw)
+            with carnet.appel("qBittorrent") as mesure:
+                r = await self.c.request(methode, self.url + "/api/v2" + chemin, **kw)
+                mesure["etat"] = r.status_code
         except httpx.HTTPError:
             raise Erreur("qBittorrent ne répond plus")
         if r.status_code >= 400 and r.status_code not in accepter:
