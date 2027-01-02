@@ -1,4 +1,5 @@
 """Prépare les fichiers pour Grimmory : format, fiche d'infos à l'intérieur, nom propre, dépôt en une fois."""
+import collections
 import hashlib
 import json
 import logging
@@ -530,12 +531,13 @@ def infos_pour(o, tomes, numero, chapitre=False, fichier=""):
         m.update(serie=o["serie"], numero=numero)
         t = None if chapitre else next((t for t in tomes if t["numero"] == numero), None)
         if t:
-            m.update(isbn13=t["isbn13"], editeur=t["editeur"] or m["editeur"], annee=t["annee"] or m["annee"], date=t["date"],
+            m.update(isbn13=t["isbn13"], editeur=t["editeur"] or m["editeur"], annee=t["annee"] or (m["annee"] if len(tomes) < 2 else None), date=t["date"],
                      image=t["image"] or m["image"], resume=t["resume"] or "")
             if (m["langue"] or "fr") == "fr" and t["isbn13"] and not francais(t["isbn13"]):
                 m.update(isbn13=None, date=None, annee=None, resume="")  # pas encore paru ici : le catalogue a comblé avec l'édition américaine
         elif o.get("est_serie") or numero != o.get("numero"):
-            m.update(isbn13=None, date=None, annee=None, resume=(o.get("resume") or "") if chapitre else "", asin=None)
+            maison = collections.Counter(t["editeur"] for t in tomes if t.get("editeur")).most_common(1)
+            m.update(isbn13=None, editeur=maison[0][0] if maison and not chapitre else m["editeur"], date=None, annee=None, resume=(o.get("resume") or "") if chapitre else "", asin=None)
         titre = (t or {}).get("titre") or (o["titre"] if not o.get("est_serie") and numero == o.get("numero") else "")
         if not titre and numero is not None and (numero != int(numero) or RE_TOME_CHAPITRES.match(fichier)):  # le catalogue ne connaît pas ce hors-série : le nom du fichier, si
             titre = titre_du_fichier(fichier)
@@ -684,12 +686,19 @@ def deposer(temp, nom, e):
     return cible.name
 
 
-def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depose=lambda d: None, juge=None, exigeant=0):
+def images_de(src, e):
+    """Combien d'images compte ce volume. Une double page en est une seule : de quoi comparer, pas de quoi jurer."""
+    return len(src) if e == "images" else sum(utile(n) and ext(n) in EXT_IMAGE for n in sommaire(src[0])) if e in ARCHIVES else 0
+
+
+def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depose=lambda d: None, juge=None, exigeant=0, suite=None, edition=None):
     """Prépare tous les fichiers d'un téléchargement et les dépose. Rend (déposés, problèmes).
 
     `deja` : ce qu'un essai précédent a déposé, à ne pas refaire. `depose` est prévenu à chaque fichier déposé.
     `juge` reçoit ce qui cloche dans un fichier : s'il répond vrai, le fichier n'est pas rangé.
-    `exigeant` : 0 pour une version que tu as choisie, 1 pour une que Tomarr a choisie, 2 quand son nom ne prouve rien. Là, il faut qu'un de ses volumes se fasse reconnaître, sinon ils attendent ta réponse."""
+    `exigeant` : 0 pour une version que tu as choisie, 1 pour une que Tomarr a choisie, 2 quand son nom ne prouve rien. Là, il faut qu'un de ses volumes se fasse reconnaître, sinon ils attendent ta réponse.
+    `suite` : reçoit les chemins d'un lot pris pour un seul album, et rend la série dont ce sont les tomes, s'il la trouve.
+    `edition` : reçoit {tome: nombre d'images} d'un lot de la série, et rend la liste des tomes de cette édition-là quand ce n'est pas celle qu'on attendait."""
     from . import ronde
     deja = {d["source"]: d for d in deja}
     chemins = [Path(p) for p in chemins]
@@ -700,6 +709,12 @@ def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depos
         lots = grouper([p for p in chemins if utile(p)], o, tomes)
         if not lots:
             raise Erreur("aucun livre reconnu dans ce téléchargement")
+        if suite and len(lots) > 1 and (x := suite(["/".join((src[0].parent if e == "images" else src[0]).parts[-3:]) for _, _, e, src in lots])):
+            (o, tomes), numero = x, None
+            lots = grouper([p for p in chemins if utile(p)], o, tomes)
+        if edition and o.get("est_serie") and len(pages := {n: p for n, chap, e, src in lots if n is not None and not chap and (p := images_de(src, e))}) > 2 and (x := edition(pages)):
+            o, tomes = x
+            lots = grouper([p for p in chemins if utile(p)], o, tomes)
         faits, soucis = [], []
         sur = exigeant < 2 or any(controle.preuve(src, e, o, tomes, infos_pour(o, tomes, numero if len(lots) == 1 and n is None else n, chap, src[0].name), chap)[0] == "oui" for n, chap, e, src in lots[:8])
         for k, (n, chap, e, src) in enumerate(lots):
@@ -729,7 +744,7 @@ def preparer(chemins, o, tomes, numero, avance=lambda f, t: None, deja=(), depos
                 doute = controle.autre_tome(src[0], e, o, tomes, m)
             if juge and not tort and not m.get("neutre") and ronde.refuse(src, e, o, m):
                 tort = "c'est le fichier que tu as déjà refusé"
-            if juge and not tort and dit != "oui" and not m.get("neutre") and (x := ronde.jumeau(src, e, o, m, chap)):
+            if juge and not tort and not m.get("neutre") and (x := ronde.jumeau(src, e, o, m, chap, dit == "oui")):
                 tort, doute = (x[0], doute) if x[1] else (None, doute or x[0])
             if tort:
                 if juge(tort):
