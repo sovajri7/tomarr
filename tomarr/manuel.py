@@ -8,7 +8,7 @@ import secrets
 
 from . import adultes, avoir, bibliotheque, demandes, homonymie, indexeurs, lots, pistes, regles, sources
 from .fichiers import ext, utile
-from .texte import au_titre, DESSINES, EXT_AUDIO, EXT_BD, EXT_LIVRE, ILLUSTRE, TEXTE_SEUL, cle_serie, couverture, est_chapitre, est_roman, lire_version, mots, nom_probable, nombre, norm, noter, numero_fichier, titre_court
+from .texte import au_titre, titres_propres, tome_nomme, DESSINES, EXT_AUDIO, EXT_BD, EXT_LIVRE, ILLUSTRE, TEXTE_SEUL, cle_serie, couverture, est_chapitre, est_roman, lire_version, memes_plumes, mots, nom_probable, nombre, norm, noter, numero_fichier, titre_court
 
 journal = logging.getLogger("tomarr")
 RE_TOME_FIN = re.compile(r"(?<!\s)\s++(?P<mot>(?:tomes?|volumes?|vol\.?|t|#|n[°º])\s*+)?0*(?P<n>\d{1,3}(?:[.,]5)?)\s*+$", re.I)
@@ -344,20 +344,47 @@ def ailleurs(v, o, tomes=()):
 async def _serie_nommee(nom, o, place):
     """L'œuvre d'une autre série du lot : celle que tu demandes déjà, celle d'un catalogue, à défaut le nom qu'écrit le fichier."""
     nom = " ".join(RE_SORTE.sub(" ", nom).split()).strip(" -–:") or nom
-    c, f = lots.cles(nom), avoir.famille(o["genre"])
-    if c & lots.cles(o.get("serie") or o["titre"]):
+    if lots.cles(nom) & lots.cles(o.get("serie") or o["titre"]):
         return o  # « Overlord light novel », à côté du manga
+    return await _serie_connue(nom, o, place)
+
+
+async def _serie_connue(nom, o, place, attente=8):
+    c, f = lots.cles(nom), avoir.famille(o["genre"])
     est = lambda x: x.get("est_serie") and avoir.famille(x["genre"]) == f and c & lots.cles(x.get("serie") or x["titre"])
     if d := next((d for d in demandes.partagees() if est(d["oeuvre"])), None):
         return dict(d["oeuvre"])
     chez = next((x for k, x in _rangees(o["genre"]).items() if k in c), None)
     with contextlib.suppress(Exception):
-        async with place, asyncio.timeout(8):
+        async with place, asyncio.timeout(attente):
             async for l in _catalogue(nom, o["genre"]):
                 if x := next((y for y in (demandes.en_serie(sources.nom_appris(x))[0] for x in l) if est(y)), None):
                     return {**x, "alias": [*(x.get("alias") or []), chez[0]]} if chez and chez[0] not in (x.get("alias") or []) else x
     nom, auteurs = chez or (nom, [])
     return sources.oeuvre(id="lot:" + norm(nom), source="Tomarr", genre=o["genre"], titre=nom, serie=nom, est_serie=True, auteurs=auteurs, langue=o.get("langue"))
+
+
+async def suite_du_lot(o, noms, version=""):
+    """« Les aventures de Tintin - L'intégrale », prise depuis la page d'un seul album, arrive en vingt-quatre fichiers numérotés : ce sont les tomes de sa série.
+    `noms` : leurs chemins dans le lot. Rend (la série, ses tomes), ou None si rien ne le prouve : il faut son nom dans chaque chemin, des numéros qui se suivent sous son nom, ou des titres que le catalogue connaît."""
+    if o["genre"] not in DESSINES or o.get("est_serie") or o.get("serie") or len(noms) < 2:
+        return None
+    for nom in dict.fromkeys(n for n in (sources.RE_ENTIER.sub("", o["titre"]).strip(), nom_probable(version)) if cle_serie(n)):
+        nums = [n for n in numeros(noms, {**o, "serie": nom}).values() if n is not None]
+        if len(set(nums)) < 2 or len(nums) < .8 * len(noms):
+            continue
+        s = await _serie_connue(nom, o, asyncio.Semaphore(1), 25)
+        if s["id"].startswith("lot:"):  # aucun catalogue ne la connaît : elle garde la signature et le visage de l'album
+            s = suite_de(s["serie"], {**o, "auteurs": s["auteurs"] or o["auteurs"]})
+        if not memes_plumes(o["auteurs"], s["auteurs"]):
+            continue
+        tomes = await tomes_de(s, 30)
+        titres = titres_propres(tomes, s["serie"] or s["titre"], s["auteurs"])
+        dits = numeros(noms, s, tomes)
+        justes = sum(dits[k] is not None and dits[k] == tome_nomme(n.split("/")[-1].rsplit(".", 1)[0], tomes, s["serie"] or s["titre"], s["auteurs"], titres) for k, n in enumerate(noms)) if titres else 0
+        if all(couverture(nom, n) == 1 for n in noms) or couverture(nom, version) == 1 and sorted(nums) == list(range(1, len(nums) + 1)) or justes > 1 and 2 * justes >= len(noms):
+            return s, tomes
+    return None
 
 
 async def _partager(v, o, indices, tomes):
@@ -415,11 +442,11 @@ def attendus(d, numero, dedans):
     return sorted({n for n in d["voulus"] if n in dedans} | ({numero} if numero is not None else set()))
 
 
-async def tomes_de(o):
-    """Les tomes qu'un catalogue donne à cette série, s'il répond vite : leur titre dit parfois mieux que leur numéro quel tome c'est."""
+async def tomes_de(o, attente=6):
+    """Les tomes qu'un catalogue donne à cette série, s'il répond dans ce temps : leur titre dit parfois mieux que leur numéro quel tome c'est."""
     if o and o.get("est_serie") and o["genre"] != "audio":
         with contextlib.suppress(Exception):
-            return (await asyncio.wait_for(sources.fiche(o, patience=3), 6))[1]
+            return (await asyncio.wait_for(sources.fiche(o, patience=attente / 2), attente))[1]
     return []
 
 
