@@ -23,7 +23,8 @@
 
 ## Fonctionnalités
 
-* **Recherche** par titre, série, auteur, ISBN, EAN ou lien. Fiches : Apple Books, AniList, Audible, BnF, MangaDex, Open Library.
+* **Recherche** par titre, série, auteur, ISBN, EAN ou lien. Fiches : Apple Books, AniList, Audible, BnF, MangaDex, Open Library. Ajout à la main d'un livre absent des catalogues.
+* **Découverte** par catégorie et par genre : meilleures ventes, nouveautés, mieux notés, prix littéraires.
 * **Téléchargement** par torrent (qBittorrent avec Prowlarr, Jackett ou Torznab), catalogue OPDS, flux RSS ou site web.
 * **Choix de la version** selon la langue, le format, la qualité, la taille, les seeds, des mots-clés et les points donnés à chaque source. Remplacement possible par une meilleure version.
 * **Recherche manuelle** : versions disponibles sur toutes les sources, contenu de chaque lot, choix des tomes à télécharger.
@@ -36,6 +37,7 @@
 * **Comptes** : trois rôles, invitations, demandes avec validation, limite par personne.
 * **Listes de lecture** : privées ou partagées avec le serveur.
 * **Communauté** : profils, lectures, notes et classements du serveur. Chacun choisit d'y paraître ou non.
+* **Journal** : erreurs, lenteurs, recherches, téléchargements et réponses de chaque site.
 * **Interface** en français et en anglais.
 
 ## Prérequis
@@ -319,6 +321,7 @@ Partie **Ce que Tomarr prend**. Les réglages valent pour toutes les catégories
 | Liseuses | Liseuses et applications OPDS |
 | Bibliothèque | Rangement automatique, allègement des fichiers trop lourds, couvertures, contrôle des fichiers, dossier de chaque catégorie, sources des fiches |
 | Personnes | Comptes, rôles, invitations, inscriptions, limites |
+| Journal | Erreurs, lenteurs, recherches, demandes, téléchargements et sites. Filtre, détail de chaque ligne, téléchargement du fichier |
 
 ## Utilisation
 
@@ -327,6 +330,12 @@ Partie **Ce que Tomarr prend**. Les réglages valent pour toutes les catégories
 ### Recherche
 
 La barre de recherche accepte un titre, une série, un auteur, un ISBN, un EAN, l'adresse d'une page ou d'un torrent et un lien magnet. Dans **Bibliothèque**, elle cherche parmi les livres présents. Ailleurs, dans les catalogues.
+
+Un livre absent des catalogues s'ajoute sous les résultats : **Ajoute-le à la main**, avec son titre, son auteur, sa catégorie et son ISBN. Il se demande ensuite comme les autres.
+
+### Découverte
+
+**Découvrir** classe les livres par catégorie, puis par genre : meilleures ventes, nouveautés, mieux notés, prix littéraires. L'accueil reprend ces choix au-dessus de chaque rangée. Son contenu et son ordre se règlent dans **Réglages > Accueil et menu**.
 
 ### Demandes
 
@@ -530,6 +539,8 @@ Ne pas exposer qBittorrent ni Prowlarr.
 
 ## Dépannage
 
+**Réglages > Journal** affiche les erreurs, les lenteurs et les réponses des sites. Si l'interface ne s'ouvre pas :
+
 ```bash
 docker logs --tail 50 tomarr
 ```
@@ -541,6 +552,7 @@ docker logs --tail 50 tomarr
 | « Tomarr ne trouve pas le fichier de ce livre » | Monter sur `/bibliotheque` le même dossier que Grimmory |
 | Un livre reste « à ranger » plus de 12 minutes | Vérifier que `/bookdrop` est le même dossier dans Tomarr et Grimmory, et qu'une bibliothèque existe pour la catégorie |
 | Une application OPDS refuse la connexion | Vérifier que l'adresse finit par `/opds` et utiliser le compte Tomarr |
+| Une page ou une recherche est lente | **Réglages > Journal > Lenteurs** : la ligne donne la durée et le site en cause |
 | Une source demande une vérification Cloudflare | Installer FlareSolverr : `./installer.sh flaresolverr` |
 | Un code est demandé à la création du premier compte | `docker logs tomarr` l'affiche. Il n'est pas demandé depuis le réseau local |
 | Mot de passe oublié | Lien **Mot de passe oublié ?** sur la page de connexion |
@@ -550,7 +562,7 @@ docker logs --tail 50 tomarr
 
 ## Support
 
-[Ouvrir un ticket](https://github.com/sovajri7/tomarr/issues) avec le journal et le numéro de version, affiché en bas du menu des réglages. Retirer les mots de passe, les clés API et les adresses.
+[Ouvrir un ticket](https://github.com/sovajri7/tomarr/issues) avec le journal (**Réglages > Journal > Télécharger**) et le numéro de version, affiché en bas du menu des réglages. Le journal masque les clés et les mots de passe. Relire le fichier avant de le publier.
 
 ## Développement
 
