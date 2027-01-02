@@ -247,7 +247,7 @@ def _des_genres(u, l):
 def _miens():
     """Ce qu'il y a dans la bibliothèque, par nom : (les séries dessinées, sans espaces), {famille d'auteur: les noms de ses livres}, (les séries dessinées)."""
     i = bibliotheque.index()
-    v = (i["quand"], i.get("retouche"))
+    v = bibliotheque.etat(i)
     if _memo.get("v") != v:
         colles, par, dessins = {c.replace(" ", "") for c, f in i["series"] if f == "dessin" and len(c) > 3}, collections.defaultdict(set), {c for c, f in i["series"] if f == "dessin" and len(c) > 4}
         for f in i.get("fiches") or []:
@@ -416,9 +416,19 @@ async def pour(u):
     return v["liste"]
 
 
+_tris = {}  # personne -> (de quoi dépend le tri, les places de ceux qui restent)
+
+
 def encore_bons(l, u):
-    """Entre-temps un livre a pu arriver, être demandé ou mis de côté."""
-    sans = set(comptes.ecran(u)["sans"]) if u else ()
+    """Entre-temps un livre a pu arriver, être demandé ou mis de côté. Le tri se garde tant que rien de tout cela ne bouge."""
+    i, sans = u["id"] if u else 0, set(comptes.ecran(u)["sans"]) if u else ()
+    cle = (hash(tuple(o["id"] for o in l)), parcourir.etat_collection(), base.version("envies"), gouts.signature(u) if u else 0, frozenset(sans))
+    if _tris.get(i, (None,))[0] != cle:
+        _tris[i] = (cle, _restent(l, u, sans))
+    return [l[k] for k in _tris[i][1]]
+
+
+def _restent(l, u, sans):
     connues = {c for x in envies.toutes(u) for c in envies.cles(x["oeuvre"])} if u else set()
     lus = _lus(u)
-    return [o for o in l if o["genre"] not in sans and not connues & set(envies.cles(o)) and not (o["genre"] == "audio" and ecoutes.connue(o, lus)) and not demandes.trouver(o) and not _deja(o)]
+    return [k for k, o in enumerate(l) if o["genre"] not in sans and not connues & set(envies.cles(o)) and not (o["genre"] == "audio" and ecoutes.connue(o, lus)) and not demandes.trouver(o) and not _deja(o)]
