@@ -19,6 +19,7 @@ from . import adultes, autrenom, base, carnet, enligne, flux, fonds, homonymie, 
 from .texte import courant, PARLEES, RE_AILLEURS, RE_NUMEROTE, couverture, dans, groupe, lire_version, mots, nom_probable, norm, noms_surs, noter, ordonner, prefere, signataires, titre_court, tome_ecrit
 
 CATEGORIES = {"livre": [7000, 7020], "bd": [7000, 7030, 7020], "comic": [7000, 7030, 7020], "manga": [7000, 7030, 7020], "webtoon": [7000, 7030, 7020], "audio": [3030]}
+RE_RAYON_LIVRE = re.compile(r"livre|book|\bbds?\b|bandes? dessin|comic|manga|roman|presse|\bmags?\b", re.I)
 RE_RAYON_AUDIO = re.compile(r"(?:livres?|romans?)[ ./_-]*audio|audio[ ./_-]*(?:books?|livres?)|h[öo]e?rb[üu]e?ch|audiolib", re.I)
 VERSIONS = {}  # id -> version trouvée : le navigateur n'envoie jamais d'adresse, seulement cet id
 _guichets = {"boucle": None, "l": {}}
@@ -28,6 +29,8 @@ _brut = {}  # (source, indexeur, texte, catégories) -> (quand, réponse) : chan
 NYAA = "https://nyaa.si"
 PANNE = 1800  # après trois échecs de suite, on laisse un indexeur tranquille une demi-heure
 SURSIS = {"limite": 65, "échec": 20}  # combien de secondes souffler avant de reposer une question ratée
+MOTS, LONGUEUR = 8, 96  # un site refuse parfois une question de plus de cent caractères. Huit mots suffisent : chaque site les veut tous, en demander plus ne fait que cacher des versions
+ILLISIBLE, AUTRE = "le site a rendu une page illisible", "le site a répondu par une erreur"  # la faute peut venir de la question, pas du site
 MUET = "ne trouve plus rien, même ce qu'il a"
 _client = None
 
@@ -57,6 +60,11 @@ def nom_de(src, idx):
     return f"{src['id']}/{idx['id']}"
 
 
+def borner(t, maxi=LONGUEUR):
+    """Une question tenue à cette longueur, sans couper un mot."""
+    return t if len(t) <= maxi else t[:maxi + 1].rsplit(" ", 1)[0][:maxi].strip()
+
+
 def _lire_sante(src, idx):
     l = base.sql("SELECT valeur FROM sante WHERE cle=?", nom_de(src, idx))
     return json.loads(l[0]["valeur"]) if l else {}
@@ -69,6 +77,8 @@ def _noter_sante(src, idx, ms, nombre=None, erreur=None, question=None, suite=1,
     temoins = v.get("temoins") or []
     if question and nombre and nombre < 60 and len(norm(question[0])) > 3:
         temoins = [[question[0], list(question[1]), t], *(x for x in temoins if x[0] != question[0])][:6]
+    if erreur in (ILLISIBLE, AUTRE) and (v.get("vu") or 0) > t - 600:
+        suite = 0  # il vient de répondre à autre chose : cette question-là lui déplaît, il n'est pas en panne
     v = {"ok": not erreur, "quand": t, "ms": ms, "nombre": v.get("nombre") if erreur else nombre, "erreur": erreur,
          "suite": v.get("suite", 0) + suite if erreur else 0, "vu": v.get("vu") if erreur else t, "plein": t if nombre and sur else v.get("plein"), "temoins": temoins}
     base.executer("INSERT INTO sante VALUES(?,?) ON CONFLICT(cle) DO UPDATE SET valeur=excluded.valeur", nom_de(src, idx), json.dumps(v, ensure_ascii=False))
@@ -103,8 +113,8 @@ def expliquer(e):
     if re.search(r"too many|rate.?limit|429", e, re.I):
         return "le site limite le nombre de recherches, il faut patienter"
     if re.search(r"pars(e|ing)\b|unexpected (character|token|end)", e, re.I):
-        return "le site a rendu une page illisible"
-    return "le site a répondu par une erreur" if re.search(r"<|[\w-]{24,}", e) else e
+        return ILLISIBLE
+    return AUTRE if re.search(r"<|[\w-]{24,}", e) else e
 
 
 async def _get(src, chemin, _liste=None, **params):
@@ -139,17 +149,19 @@ def _xml(r):
 
 
 def rayons(l):
-    """Où ce site range chaque genre, d'après les catégories qu'il déclare : [(numéro, nom)]. YggReborn met ses livres audio avec les livres, sous un numéro à lui. None : il n'a rien pour ce genre."""
+    """Où ce site range chaque genre, d'après les catégories qu'il déclare : [(numéro, nom)]. Un site met parfois ses livres audio avec les livres, sous un numéro à lui. None : il n'a rien pour ce genre."""
     l = [(n, nom or "") for c, nom in l if (n := _entier(c)) is not None]
     connus, r = {n for n, _ in l}, {}
     if not l:
         return None  # il ne dit rien de ses rayons : on lui parle comme à tout le monde
+    # Un seul rayon pour tous les livres, et un « Autres » : c'est souvent là que sont les BD et une partie des EPUB
+    vrac = [8000] if 8000 in connus and not any(n not in (7000, 107000) and (7000 < n < 8000 or n >= 100000 and RE_RAYON_LIVRE.search(nom)) for n, nom in l) else []
     for g, voulues in CATEGORIES.items():
         bons = [n for n in voulues if n in connus]
         if g == "audio":
             bons += [n for n, nom in l if n not in bons and n != 3030 and RE_RAYON_AUDIO.search(nom)]
             bons = bons or [n for n in (3000, 7000) if n in connus]  # pas de rayon à eux : ils sont avec la musique ou avec les livres
-        r[g] = bons
+        r[g] = [*bons, *vrac] if bons else []
     return r
 
 
@@ -294,13 +306,13 @@ def requetes(o, numero):
     o = propre(o, numero)[0]
     t = sans_precision(o.get("serie")) or (e[0] if (e := tome_ecrit(o.get("titre"))) else titre_court(o.get("titre")))  # aucun site n'écrit « tome II » comme toi
     t = re.sub(r"\b(?:[ldjcsnm]|qu)[’'`´](?=\w)", "", t, flags=re.I)
-    t = re.sub(r"\s+", " ", re.sub(r"[’'`´\"«»!?:;,()\[\]]|(?<=\s)&(?=\s)", " ", t)).strip()
+    t = re.sub(r"\s+", " ", re.sub(r"[’'`´\"«»!?:;,()\[\]]|(?<=\s)&(?=\s)|…|\.{2,}", " ", t)).strip()
     if len(mots(t)) > 1:  # « Seven.Deadly.Sins.[INTEGRALE] » : l'article du début manque souvent
         t = re.sub(r"^(?:the|les?|la|une?)\s+(?=\S)", "", t, flags=re.I)
     # Un titre d'un ou deux mots ramène n'importe quoi : le nom de l'auteur aide.
     if not o.get("serie") and len(mots(t)) < {"livre": 3, "audio": 2}.get(o.get("genre"), 0) and o.get("auteurs"):
         t += " " + (plume(o).split() or [""])[-1]
-    return t.strip()
+    return borner(" ".join(t.split()[:MOTS]), LONGUEUR - 8)  # « T07 » s'ajoute parfois au bout
 
 
 def plume(o):
@@ -309,7 +321,7 @@ def plume(o):
 
 
 def _simple(t):
-    return re.sub(r"\s+", " ", re.sub(r"[’'`´\"«»!?:;,()\[\]/|]", " ", t or "")).strip()
+    return borner(" ".join(re.sub(r"[’'`´\"«»!?:;,()\[\]/|…]|\.{2,}", " ", t or "").split()[:MOTS]), LONGUEUR - 8)
 
 
 def secours(o, autres=(), maxi=4):
@@ -361,7 +373,7 @@ def autres_noms(o, combien=2):
     return r[:combien]
 
 
-# C411 accepte quinze questions par minute, et d'autres programmes l'interrogent souvent par le même Jackett. YggReborn s'est tu après mille en une heure.
+# C411 accepte quinze questions par minute, et d'autres programmes l'interrogent souvent par le même Jackett. D'autres se taisent après mille en une heure.
 FENETRE, PAR_MINUTE, AILLEURS = 60, {"c411": 12}, 10
 RELAIS = ("jackett", "prowlarr", "torznab")  # un relais ne dit pas quand le site n'écoute plus : il rend une liste vide
 
@@ -408,6 +420,8 @@ def partir():
 
 async def _cache(src, idx, texte, cats, frais=False):
     """Une question posée à un indexeur, gardée un quart d'heure, avec le suivi de sa santé. `frais` : on veut une vraie réponse, pas un souvenir."""
+    if src["type"] in (*RELAIS, "nyaa"):
+        texte = borner(texte)
     cle = (src["id"], src["url"], idx["id"], texte, tuple(cats))
 
     def connue():
@@ -428,7 +442,7 @@ async def _cache(src, idx, texte, cats, frais=False):
                 except Erreur as e:
                     if presse or essai == 2 or "clé API" in str(e):
                         raise
-                    g.souffler(SURSIS["limite" if "limite le nombre" in str(e) else "échec"])  # personne n'attend : on le laisse souffler, puis on redemande une fois
+                    g.souffler(SURSIS["limite" if "limite le nombre" in str(e) or str(e) == ILLISIBLE else "échec"])  # personne n'attend : on le laisse souffler, puis on redemande une fois
                 finally:
                     if src["type"] not in ("libre", "ligne"):
                         g.souffler(max(PAUSE, (time.monotonic() - t) / 2))
@@ -534,7 +548,7 @@ def categories(idx, genre):
 def _rayon(v, idx):
     """Ce que le site dit de cette version par l'endroit où il la range : « audio », « ecran » (film, série, jeu, logiciel), ou None pour un livre."""
     c = set(v.get("cats") or ())
-    if c & ({3030, *((idx.get("rayons") or {}).get("audio") or ())} - {3000, 7000}) or any(3000 <= n < 4000 for n in c):  # un livre lu, ou de la musique
+    if c & ({3030, *((idx.get("rayons") or {}).get("audio") or ())} - {3000, 7000, 8000}) or any(3000 <= n < 4000 for n in c):  # un livre lu, ou de la musique
         return "audio"
     nets = {n // 1000 for n in c if n < 100000}
     return "ecran" if nets and nets <= {1, 2, 4, 5} else None
