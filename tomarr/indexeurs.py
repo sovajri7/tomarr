@@ -84,10 +84,17 @@ def en_panne(src, idx):
 
 
 def expliquer(e):
-    """Les messages de Jackett en clair."""
+    """Les messages de Jackett en clair. Une page entière peut s'y trouver, et l'adresse du site avec ta clé : rien n'en est recopié."""
+    e = re.sub(r"https?://\S+", "<adresse>", e).strip()
+    if re.search(r"maintenance", e, re.I):
+        return "le site est en maintenance"
+    if re.search(r"BadGateway|GatewayTimeout|InternalServerError", e):
+        return "le site est en panne"
     if re.search(r"flaresolverr|cloudflare|challenge", e, re.I):
         return "site protégé par Cloudflare, et FlareSolverr n'arrive pas à passer"
-    if re.search(r"login|credential|unauthorized|invalid (api|pass|user)|api ?key|passkey|cookie", e, re.I):
+    if re.search(r"ServiceUnavailable|\b50[0-4]\b", e):
+        return "le site est en panne"
+    if re.search(r"^[^<]*(login|credential|unauthorized|forbidden|invalid (api|pass|user)|api ?key|passkey|cookie)", e, re.I):
         return "le site refuse tes identifiants, vérifie-les dans ses réglages"
     if re.search(r"name or service|resolve|refused|unreachable|no such host", e, re.I):
         return "le site est injoignable à cette adresse"
@@ -95,7 +102,9 @@ def expliquer(e):
         return "le site ne répond pas à temps"
     if re.search(r"too many|rate.?limit|429", e, re.I):
         return "le site limite le nombre de recherches, il faut patienter"
-    return e
+    if re.search(r"pars(e|ing)\b|unexpected (character|token|end)", e, re.I):
+        return "le site a rendu une page illisible"
+    return "le site a répondu par une erreur" if re.search(r"<|[\w-]{24,}", e) else e
 
 
 async def _get(src, chemin, _liste=None, **params):
@@ -112,6 +121,8 @@ async def _get(src, chemin, _liste=None, **params):
     if r.status_code in (301, 302, 303, 307, 308) or r.status_code in (401, 403):
         raise Erreur("clé API refusée")
     if r.status_code >= 400:
+        if b"<error" in r.content[:300]:
+            _xml(r)  # Jackett dit ce qui s'est passé
         raise Erreur(f"erreur {r.status_code}")
     return r
 
