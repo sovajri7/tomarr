@@ -113,7 +113,8 @@ def maj(i, **k):
     base.executer(f"UPDATE demandes SET {','.join(c + '=?' for c in k)} WHERE id=?", *v, i)
 
 
-_index = {"cle": None, "toutes": [], "listes": {}}
+_index = {"cle": None, "toutes": [], "listes": {}, "lues": {}, "fois": 0}
+CUISINE = {"maj", "prochain", "essais", "vus", "vus_mieux", "muets", "connu", "mieux", "fiche"}  # ce que la recherche note pour elle : rien de ce que l'on voit n'en dépend
 
 
 def homonymes(a, b):
@@ -121,16 +122,30 @@ def homonymes(a, b):
     return homonymie.autres(a, b, avoir.noms_de(a) if a.get("est_serie") else (), bibliotheque.signatures()["avec"])
 
 
+def _visible(l):
+    return [l[k] for k in l.keys() if k not in CUISINE], l["prochain"] is None
+
+
 def _partager():
-    cle = base.version("demandes")
-    if _index["cle"] != cle:
-        l = toutes()
-        listes = {}
-        for d in l:
-            for c in cles(d["oeuvre"]):
-                listes.setdefault(c, []).append(d)
-        _index.update(toutes=l, listes=listes, cle=cle)
+    """Ne rouvre que les demandes qui ont changé, et une seule fois même quand dix rangées les veulent ensemble."""
+    if _index["cle"] != base.version("demandes"):
+        with base.ensemble():
+            if _index["cle"] != (cle := base.version("demandes")):
+                avant, lues, listes = _index["lues"], {}, {}
+                for l in base.sql("SELECT * FROM demandes ORDER BY id DESC"):
+                    x = avant.get(l["id"])
+                    lues[l["id"]] = x if x and tuple(x[0]) == tuple(l) else (l, d := _ligne(l), cles(d["oeuvre"]))
+                for _, d, c in lues.values():
+                    for k in c:
+                        listes.setdefault(k, []).append(d)
+                autre = lues.keys() != avant.keys() or any(x is not avant[i] and _visible(x[0]) != _visible(avant[i][0]) for i, x in lues.items())
+                _index.update(toutes=[x[1] for x in lues.values()], listes=listes, lues=lues, fois=_index["fois"] + autre, cle=cle)
     return _index
+
+
+def etat():
+    """Change quand ce que l'on voit d'une demande change, et non chaque fois que la recherche y repasse."""
+    return _partager()["fois"]
 
 
 def trouver(o):
@@ -155,10 +170,14 @@ def depots(o):
 
 def _relire_depots():
     e = bibliotheque._etat
-    vu = (base.version("telechargements"), e["quand"])
-    if _depots["vu"] == vu:
-        return
-    l = base.sql("SELECT count(*) n, max(maj) m FROM telechargements")[0]
+    if _depots["vu"] != (base.version("telechargements"), e["quand"]):
+        with base.ensemble():
+            if _depots["vu"] != (vu := (base.version("telechargements"), e["quand"])):
+                _livres(e, vu)
+
+
+def _livres(e, vu):
+    l = base.sql("SELECT count(*) n, max(maj) m FROM telechargements WHERE detail<>'[]'")[0]  # un téléchargement qui avance n'a encore rien livré
     cle = (l["n"], l["m"], e["quand"])
     if _depots["cle"] != cle:
         par, ici = {}, e.get("attente")
