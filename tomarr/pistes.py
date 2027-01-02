@@ -2,7 +2,7 @@
 import re
 from pathlib import Path
 
-from .texte import RE_ANNEE, RE_COUPE, RE_TOME, TECHNIQUES, apostrophes, cle_serie, nettoyer, norm, nombre
+from .texte import RE_ANNEE, RE_COUPE, RE_TOME, TECHNIQUES, apostrophes, cle_serie, nettoyer, norm, nombre, sans_et
 
 RE_DISQUE = re.compile(r"^(?:(?:cd|dis[ck]|disque|dvd|k7|face|piste|track) ?\d*|(?:parties?|part) ?(?:\d+|[ivx]+)\b.*|(?:premiere|deuxieme|seconde|troisieme|quatrieme|cinquieme|sixieme|\d{1,2}(?:e|er|ere|eme)) partie\b.*|livre (?:premier|second|deuxieme|troisieme|quatrieme)\b.*)$")
 RE_SEPARE = re.compile(r"\s+[-–—|]\s+|\s*:\s+|,\s+")
@@ -15,7 +15,7 @@ def _chiffre(nom, serie):
     m = RE_TOME.search(s)
     tete = re.match(r"0*(\d{1,3})\b", n)
     abrege = re.search(rf"\b{re.escape(sigle)} ?0*(\d{{1,3}})\b", n) if len(sigle) > 1 else None
-    apres = re.search(rf"\b{re.escape(cle)} 0*(\d{{1,3}})\b", n) if cle else None
+    apres = re.search(rf"\b{re.escape(cle)} 0*(\d{{1,3}})\b", sans_et(n)) if cle else None
     return [nombre(x[1]) if x else None for x in (m, tete, abrege, apres)]
 
 
