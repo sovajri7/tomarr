@@ -215,7 +215,7 @@ def _famille_de(genre):
 
 def _ici(ms):
     """{clé: fiche} de ceux que la bibliothèque et le fonds connaissent à ce nom, sans demander à personne."""
-    from . import adultes, bibliotheque, connus, parcourir
+    from . import adultes, bibliotheque, connus, fonds, parcourir
     r = {}
 
     def voir(nom, famille, chez, ident, ref=None):
@@ -232,7 +232,7 @@ def _ici(ms):
     ouvert = adultes.ouvert()
     l = [o for t, o in list(connus._l.values()) if all(" " + m in t for m in ms)]
     if len(ms) > 1 or len(ms[0]) > 3:
-        l += [json.loads(x["oeuvre"]) for x in base.sql(f"SELECT oeuvre FROM fonds WHERE {' AND '.join(['texte LIKE ?'] * len(ms))} ORDER BY avis DESC LIMIT 200", *(f"% {m}%" for m in ms))]
+        l += fonds.sous([f"% {m}%" for m in ms], maxi=200)
     for o in l:
         if adultes.visible(o, ouvert):
             for a in o["auteurs"]:
