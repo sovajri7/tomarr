@@ -265,6 +265,8 @@ def _le_faux(f, p, o, tomes, x):
     if _meme_livre(f, x):
         return copie
     a, b = _valeur(f, p, o, tomes), _valeur_rangee(x)
+    if a == b == 1:  # les deux noms sont justes : un album rangé seul, et le tome de sa série
+        return {**copie, "deux": 1}
     if a < 0 or a < b:
         return {"mal": "faux", "dit": _c_est(x) if a < b else juger(f, p, o, tomes)}
     v, r = _lire(x["id"])
@@ -307,8 +309,18 @@ def refuse(src, e, o, m):
     return any(_semblables((t["n"], frozenset(t["s"])), (x["n"], frozenset(x["s"]))) and _meme_livre(_attendu(o, m, x), x) for x in l)
 
 
-def jumeau(src, e, o, m, chapitre=False):
-    """(pourquoi, sûr) quand ce fichier qui arrive est déjà rangé sous le nom d'un autre livre : « Nausicaä » ne peut pas être aussi « Daydream Note ». None : rien de tel."""
+def lier(x, o, m):
+    """L'album rangé et celui qui arrive sont le même, sous deux noms justes : sa fiche apprend l'autre nom, et la demande est satisfaite au lieu d'en chercher un second."""
+    k = {"subtitle": o["titre"]} if not o.get("est_serie") and x["serie"] and x["numero"] is not None else {"seriesName": o["serie"], "seriesNumber": m["numero"]} if o.get("est_serie") and m.get("numero") is not None and not x["serie"] else None
+    if k:
+        with contextlib.suppress(grimmory.Erreur), grimmory.Client() as c:
+            c.corriger(x["id"], k)
+            bibliotheque.remettre(c.livre(x["id"]))
+
+
+def jumeau(src, e, o, m, chapitre=False, prouve=False):
+    """(pourquoi, sûr) quand ce fichier qui arrive est déjà rangé sous le nom d'un autre livre : « Nausicaä » ne peut pas être aussi « Daydream Note ». None : rien de tel.
+    `prouve` : il montre bien le livre voulu. Si celui de la bibliothèque aussi, c'est le même album sous deux noms."""
     if e == "images" or chapitre or e == "audio" and len(src) > 1:
         return None
     try:
@@ -316,6 +328,10 @@ def jumeau(src, e, o, m, chapitre=False):
             return None
         if _meme_livre(_attendu(o, m, x), x) or (v := _valeur_rangee(x)) < 0:
             return None  # le même livre une seconde fois, ou celui de la bibliothèque est le faux
+        if prouve:
+            if not v:  # rien ne dit que l'autre soit le bon : la ronde en parlera
+                return None
+            lier(x, o, m)
         return _c_est(x), v > 0
     except Exception:  # une comparaison impossible n'accuse personne
         return None
@@ -347,15 +363,15 @@ def a_voir():
             if (paire := frozenset((f["id"], autre["id"]))) in deja or la.get("garde") and la.get("autre") == f["id"]:
                 continue
             deja.add(paire)
-        meme = d["mal"] == "copie" and _meme_livre(f, autre)
+        meme = d["mal"] == "copie" and (bool(d.get("deux")) or _meme_livre(f, autre))
         r.append({**_carte(f), "mal": d["mal"], "dit": d.get("dit") or "", "pages": len(d.get("pages") or ()), "autre": _carte(autre) if autre else None, "meme": meme, "meilleur": max((f, autre), key=_merite)["id"] if meme else None})
     return r
 
 
 def _merite(f):
-    """De deux exemplaires du même livre, celui qui reste : celui qu'on lit, puis celui dont la couverture et la fiche sont les bonnes, puis le plus ancien."""
+    """De deux exemplaires du même livre, celui qui reste : celui qu'on lit, puis celui qui a sa place dans une série, puis celui dont la couverture et la fiche sont les bonnes, puis le plus ancien."""
     a = relais.aspect(parcourir.image(f)) or 1.5
-    return bool(base.sql("SELECT 1 FROM lectures WHERE livre=? LIMIT 1", f["id"])), f["sorte"] == "audio" or a > 1.15, bool(f.get("isbn")), -f["id"]
+    return bool(base.sql("SELECT 1 FROM lectures WHERE livre=? LIMIT 1", f["id"])), bool(f["serie"]) and f["numero"] is not None, f["sorte"] == "audio" or a > 1.15, bool(f.get("isbn")), -f["id"]
 
 
 def _carte(f):
