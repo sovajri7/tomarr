@@ -14,7 +14,7 @@ VIDE = {"quand": 0, "series": {}, "livres": [], "nombre": 0, "noms": {}, "auteur
 _etat = dict(VIDE)
 _verrou = threading.Lock()
 journal = logging.getLogger("tomarr")
-CLE = "bibliotheque 8"
+CLE = "bibliotheque 9"
 RE_PREFIXE = re.compile(r"^\s*!?(\d{1,3}(?:\.\d)?)\.\s+(?=\S)")  # « 16. The Promised Neverland T6 » : Grimmory met le vrai numéro devant
 RE_EDITION = re.compile(r"\b(int[ée]grale|deluxe|de luxe|perfect|prestige|kanzenban|ultimate|double|omnibus|star edition|[ée]dition (?:originale|collector|grand format))\b", re.I)
 RE_SANS_EDITION = re.compile(RE_EDITION.pattern + r"|\b[ée]dition\b", re.I)
@@ -52,7 +52,7 @@ def fiche(x):
     from .grimmory import est_dessin, famille, numero, serie_du_titre
     nom = serie_du_titre(x)
     serie, ext = x["serie"] or nom or "", x["fichier"].rsplit(".", 1)[-1].lower() if "." in x["fichier"] else {"CBX": "cbz"}.get(x["type"], x["type"].lower())
-    return {"id": x["id"], "bib": x.get("bib_id"), "lieu": x.get("bib"), "dessin": est_dessin(x), "sorte": famille(x), "serie": cle_serie(serie), "nom_serie": serie, "nom": cle_serie(nom or ""), "numero": numero(x), "titre": x["titre"], "auteurs": x["auteurs"], "langue": x["langue"], "format": JUMEAUX.get(ext, ext),
+    return {"id": x["id"], "bib": x.get("bib_id"), "lieu": x.get("bib"), "dessin": est_dessin(x), "sorte": famille(x), "serie": cle_serie(serie), "nom_serie": serie, "nom": cle_serie(nom or ""), "numero": numero(x), "titre": x["titre"], "sous": x.get("sous") or "", "auteurs": x["auteurs"], "langue": x["langue"], "format": JUMEAUX.get(ext, ext),
             "couv": (habits.get(x["id"]) or (x.get("couv") or "",))[0], **{k: x.get(k) for k in ("chemin", "fid", "ko", "type", "ajout", "genres", "pages", "paru", "isbn")}, "avis": list(x.get("avis") or (0, 0))}
 
 
@@ -124,13 +124,19 @@ def _depuis_grimmory(l):
     return {"quand": time.time(), "series": series, "livres": titres, "nombre": len(l), "noms": noms, "auteurs": auteurs, "editions": _editions(series, editions), "attente": _attente(), "exact": True, "fiches": fiches}
 
 
+_lu = {"brut": None, "etat": None}  # la dernière liste reçue de Grimmory, et ce que l'on en a fait
+
+
 def _inventorier():
     """Grimmory s'il est relié, sinon les dossiers."""
     from . import grimmory
     if grimmory.actif():
         try:
             with grimmory.Client() as c:
-                return _depuis_grimmory(grimmory.inventaire(c))
+                brut = grimmory.inventaire(c)
+            if brut != _lu["brut"] or not _lu["etat"]:
+                _lu.update(brut=brut, etat=_depuis_grimmory(brut))
+            return {**_lu["etat"], "quand": time.time(), "attente": _attente(), "fiches": [{**f, "couv": x.get("couv") or ""} for x, f in zip(brut, _lu["etat"]["fiches"])]}
         except grimmory.Erreur as e:
             journal.warning("bibliothèque lue dans les dossiers : %s", e)
             if _etat.get("exact"):  # mieux vaut l'inventaire exact d'il y a dix minutes
@@ -180,6 +186,16 @@ def _parcourir():
     return {"quand": time.time(), "series": series, "livres": livres, "nombre": n, "noms": noms, "auteurs": auteurs, "editions": _editions(series, editions), "attente": _attente(), "exact": False}
 
 
+def etat(i=None):
+    """Change dès qu'un livre arrive, part ou se corrige, et seulement alors : de quoi garder un calcul tant que la bibliothèque n'a pas bougé."""
+    i = i or _etat
+    depuis, relue = i.get("vu") or (0, None)
+    return depuis if relue == i.get("quand") else i.get("quand"), i.get("retouche")
+
+
+STABLES = ("series", "livres", "nombre", "noms", "auteurs", "editions", "exact", "fiches")
+
+
 def _relire(max_age=0):
     """Reparcourt les dossiers. Les disques du serveur dorment : ça peut prendre trente secondes, donc jamais pendant qu'une page attend."""
     global _etat
@@ -191,14 +207,23 @@ def _relire(max_age=0):
         except OSError:
             neuf = None
         if neuf and (neuf["nombre"] or not _etat["nombre"]):  # un disque absent ne vide pas la bibliothèque
-            _indexer(neuf)
-            with _plume:
+            def poser():
                 for f in neuf.get("fiches") or []:  # choisie pendant la relecture
                     f["couv"] = (habits.get(f["id"]) or (f["couv"],))[0]
-                _etat = neuf
-            _garder()
+            with _plume:
+                poser()
+                if pareille := all(neuf.get(k) == _etat.get(k) for k in STABLES):
+                    _etat = {**_etat, "vu": (etat()[0], neuf["quand"]), "quand": neuf["quand"], "attente": neuf["attente"]}
+            if not pareille:
+                _indexer(neuf)
+                with _plume:
+                    poser()
+                    _etat = neuf
+                _garder()
         else:
-            _etat["quand"] = time.time()
+            with _plume:
+                t = time.time()
+                _etat = {**_etat, "vu": (etat()[0], t), "quand": t}
 
 
 def _garder():
@@ -220,11 +245,19 @@ _relecture = threading.Lock()
 _encore = threading.Event()
 
 
+ESPACE = 12  # secondes entre deux relectures : quarante albums rangés d'affilée en demandaient quarante, et le serveur ne faisait plus que ça
+_derniere = 0
+
+
 def rafraichir(max_age=0):
     """Relit en arrière-plan. Un changement arrivé pendant une relecture en demande une autre juste après, sinon il attendrait dix minutes."""
     def f():
+        global _derniere
         with _relecture:
+            time.sleep(max(0, min(ESPACE, _derniere + ESPACE - time.time())))
+            _encore.clear()
             _relire(max_age)
+            _derniere = time.time()
         if _encore.is_set():
             _encore.clear()
             rafraichir()
@@ -255,7 +288,7 @@ _sans = {"v": None, "e": None}
 def _sans_reserves():
     """L'inventaire de ceux qui n'ont pas droit aux œuvres pour adultes."""
     e = _etat
-    v = (e["quand"], e.get("retouche"), len(e.get("fiches") or []), base.version("reglages"))
+    v = (*etat(e), len(e.get("fiches") or []), base.version("reglages"))
     if _sans["v"] != v:
         _sans.update(v=v, e={**e, "retouche": f"{e.get('retouche')} sans", "fiches": [f for f in e.get("fiches") or [] if not adultes.reserve(f)],
                         "series": {k: x for k, x in (e.get("series") or {}).items() if k[0] not in base.lire("reserves", [])}})
@@ -268,7 +301,7 @@ _signees = {"v": None, "series": {}, "avec": {}}
 
 def signatures():
     """Qui signe chaque série rangée, et qui travaille avec qui : « Kid Paddle » est de Midam ici, de Patelin ailleurs. Refait quand la bibliothèque change."""
-    v = (_etat["quand"], _etat.get("retouche"))
+    v = etat()
     if _signees["v"] != v:
         series, avec = {}, {}
         for f in _etat.get("fiches") or []:
@@ -305,7 +338,7 @@ def premier(noms, genre, o=None, numero=1):
     """Le tome 1 rangé de cette série : c'est lui qui la représente. Ou celui dont on donne le numéro."""
     from .avoir import famille
     i, f = index(), famille(genre)
-    l, v = i.get("fiches") or [], (i.get("quand"), i.get("retouche"))
+    l, v = i.get("fiches") or [], etat(i)
     if _premiers["de"] is not l or _premiers["v"] != v:
         par = {}
         for x in l:
@@ -320,7 +353,7 @@ _rangees = {"v": None, "de": None, "par": {}}
 
 def _par_titre(i):
     """(support, titre simplifié) -> les livres rangés, dans l'ordre. Refait quand la bibliothèque change : chercher un titre ne la relit plus en entier."""
-    l, v = i.get("fiches") or [], (i.get("quand"), i.get("retouche"))
+    l, v = i.get("fiches") or [], etat(i)
     if _rangees["de"] is not l or _rangees["v"] != v:
         par = {}
         for n, f in enumerate(l):
