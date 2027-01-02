@@ -1,9 +1,10 @@
 """Ce que tu as d'une œuvre : quels tomes, s'il en manque, si tout y est."""
+import functools
 import math
 import time
 
 from . import base, bibliotheque, homonymie, sources
-from .texte import DESSINES, cle_serie
+from .texte import DESSINES, cle_serie, memes_plumes, mots
 
 _memo = {"cle": None, "connues": {}}
 
@@ -39,6 +40,42 @@ def famille(genre):
     return "audio" if genre == "audio" else "dessin" if genre in DESSINES else "texte"
 
 
+@functools.lru_cache(20000)
+def _nom_de_tome(t):
+    return " ".join(mots(t))
+
+
+_nommes = {"v": None, "par": {}}
+
+
+def _tomes_nommes():
+    """titre d'un album -> [(série, numéro, auteurs)] : les tomes de ta bibliothèque d'abord, puis ceux des séries demandées."""
+    from . import demandes
+    e = bibliotheque._etat
+    v = (*bibliotheque.etat(e), base.version("demandes"))
+    if _nommes["v"] != v:
+        par = {}
+        for f in e.get("fiches") or []:
+            if f.get("sous") and f["sorte"] == "dessin" and f["serie"] and f["numero"] is not None:
+                par.setdefault(_nom_de_tome(f["sous"]), []).append((f["nom_serie"], f["numero"], f["auteurs"]))
+        for d in demandes.partagees():
+            o = d["oeuvre"]
+            for t in d["tomes"] if o["est_serie"] and o["genre"] in DESSINES else ():
+                if t.get("titre"):
+                    par.setdefault(_nom_de_tome(t["titre"]), []).append((o["serie"] or o["titre"], t["numero"], o["auteurs"]))
+        _nommes.update(v=v, par=par)
+    return _nommes["par"]
+
+
+def situer(o):
+    """« Les Spectaculaires prennent l'eau », trouvé seul, est le tome 3 d'une série que l'on a ou que l'on a demandée. Rend l'album avec sa série et son numéro, ou None.
+    Il faut le titre exact, et quelqu'un qui signe des deux côtés : « La cabane » est aussi un roman."""
+    if o.get("est_serie") or o.get("serie") or o["genre"] not in DESSINES or not o.get("auteurs") or not (k := _nom_de_tome(o.get("titre") or "")):
+        return None
+    l = [(s, n) for s, n, qui in _tomes_nommes().get(k, ()) if qui and memes_plumes(o["auteurs"], qui) and cle_serie(s) != cle_serie(o["titre"])]
+    return {**o, "serie": l[0][0], "numero": l[0][1]} if l else None
+
+
 def connue(nom, genre="manga"):
     """La série rangée sous ce nom, telle que les catalogues la connaissent : ses autres noms, son nombre de tomes. None si c'est plutôt une autre de tes séries :
     « Dragon Ball Z » retrouvée sous « Dragon Ball » n'a pas les mêmes tomes."""
@@ -60,7 +97,7 @@ def _chacun(tomes):
 def _connues():
     """Les tomes sortis de chaque série que Tomarr a déjà étudiée : celles de ta bibliothèque, puis celles de tes demandes."""
     from . import demandes
-    cle = (bibliotheque._etat["quand"], int(time.time() // 60))
+    cle = (bibliotheque.etat(), base.version("demandes", "complet"), int(time.time() // 900))
     if _memo["cle"] != cle:
         r = {}
         for cle_, v in base.cache_tout("complet"):
@@ -100,7 +137,7 @@ def utiles(tomes, total, eus=()):
     t = sorted(x for x in tomes if x > 0)
     if total and sum(x <= total for x in t) >= total * 0.6:
         t = [x for x in t if x <= total]
-    return [x for i, x in enumerate(t) if i == 0 or x - t[i - 1] <= 3 or x <= max(eus, default=0)]
+    return [x for i, x in enumerate(t) if i == 0 or x - t[i - 1] <= max(3, .02 * x) or x <= max(eus, default=0)]  # après le 600e, le 605e d'une revue n'est pas perdu
 
 
 def manquants(o, eus, tomes=None):
@@ -151,7 +188,9 @@ def marquer(o):
     elif o["serie"] and o["numero"] is not None:
         o["possede"], o["depose"] = o["numero"] in eus(o), o["numero"] in depot
     else:
-        o["possede"], o["depose"] = bibliotheque.possede(o["titre"], o["auteurs"], o["genre"]), bool(depot)
+        s = situer(o)
+        o["possede"] = bibliotheque.possede(o["titre"], o["auteurs"], o["genre"]) or bool(s) and s["numero"] in eus(s)
+        o["depose"] = bool(depot) or bool(s) and s["numero"] in demandes.depots(s)
     choix = reperer(o)
     o["complet"] = choix if choix is not None else bool(o["possede"] or o["depose"])
     return o
