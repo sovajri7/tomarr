@@ -1,5 +1,6 @@
 """Suit les téléchargements et range ce qui est terminé."""
 import asyncio
+import functools
 import json
 import logging
 import os
@@ -9,8 +10,8 @@ from pathlib import Path
 
 import httpx
 
-from . import adultes, base, bibliotheque, controle, fichiers, grimmory, indexeurs, libres, planches, qbit, soin
-from .texte import DESSINES, PARLEES
+from . import adultes, base, bibliotheque, carnet, controle, fichiers, grimmory, indexeurs, libres, planches, qbit, soin
+from .texte import DESSINES
 
 journal = logging.getLogger("tomarr")
 _en_cours = set()
@@ -55,7 +56,14 @@ def ajouter(h, o, tomes, numero, version, indices, demande=None, attendus=(), si
     return ident
 
 
+DITS = {"telechargement": "en route", "preparation": "arrivé, en préparation", "termine": "terminé", "erreur": "en échec"}
+
+
 def maj(i, **k):
+    if k.get("etat"):
+        v = base.sql("SELECT json_extract(version, '$.titre') t, json_extract(oeuvre, '$.oeuvre.titre') o, cree FROM telechargements WHERE id=?", i)
+        if v:
+            carnet.noter("fichier", f"{v[0]['t'] or v[0]['o']} : {DITS.get(k['etat'], k['etat'])}", pour=v[0]["o"], dit=k.get("message"), depuis=f"{round((time.time() - v[0]['cree']) / 60)} min", telechargement=i)
     k["maj"] = time.time()
     base.executer(f"UPDATE telechargements SET {','.join(c + '=?' for c in k)} WHERE id=?", *k.values(), i)
 
@@ -88,12 +96,30 @@ def _image(l, o, t, arrives):
     return next((par[n] for n in rangs if par.get(n)), None) or t.get("image") or x.get("image")
 
 
+@functools.lru_cache(600)
+def livree(texte):
+    """L'œuvre et les tomes d'un téléchargement, tels qu'ils sont écrits. À lire seulement : tout le monde se les partage."""
+    return json.loads(texte)
+
+
+_liste = {"cle": None, "r": []}
+
+
 def liste():
+    """Les téléchargements, tels que la page et l'accueil les montrent. À lire seulement : la même liste sert à tous tant que rien n'a bougé."""
+    from . import comparer, parcourir
+    cle = (*base.version("telechargements", "depots", "colis"), parcourir.etat_collection(), comparer.prets())
+    if _liste["cle"] != cle:
+        _liste.update(r=_lister(), cle=cle)
+    return _liste["r"]
+
+
+def _lister():
     from . import comparer
     r, depots = [], grimmory.par_telechargement()
     manque = {l["telechargement"]: l["n"] for l in base.sql("SELECT telechargement, count(*) n FROM colis WHERE fait=0 GROUP BY telechargement")}
     for l in base.sql("SELECT * FROM telechargements WHERE NOT vide ORDER BY id DESC LIMIT 200"):
-        o = json.loads(l["oeuvre"])
+        o = livree(l["oeuvre"])
         t = next((t for t in o["tomes"] if t.get("numero") == o["numero"]), {}) if o["numero"] is not None else {}
         v = json.loads(l["version"])
         v["direct"] = bool(v.pop("direct", None))  # une adresse de flux peut porter une clé : elle reste ici
@@ -178,14 +204,58 @@ async def _en_roman(l, o):
     return l, o
 
 
+async def _suite(o, noms, v):
+    """La série dont ces fichiers sont les tomes, ou None. Un catalogue en panne ne retient pas un rangement."""
+    from . import manuel
+    try:
+        return await asyncio.wait_for(manuel.suite_du_lot(o, noms, v.get("titre") or ""), 60)
+    except Exception as e:
+        journal.info("lot de « %s » : %s", o["titre"], type(e).__name__)
+
+
+async def _edition(o, tomes, pages):
+    """(l'œuvre, ses tomes) quand ces volumes sont d'une autre édition que celle qu'on attendait, avec ses propres numéros : six livres de quatre cents pages au lieu de neuf tomes de deux cent cinquante. Sinon None."""
+    from . import sources
+    m = {"pages": pages, "sur": False}
+    try:
+        if bibliotheque.epaisseurs(o)["pages"] or not sources._autre_edition({t["numero"]: t for t in tomes}, m):  # ceux que l'on a déjà décident, s'il y en a
+            return None
+        neuf, l = await asyncio.wait_for(sources.fiche(o, miens=m), 60)
+        return (neuf, l) if neuf.get("mienne") and set(pages) <= {t["numero"] for t in l} else None
+    except Exception as e:
+        journal.info("édition de « %s » : %s", o["titre"], type(e).__name__)
+
+
+def _en_serie(i, x, detail=None):
+    """Ce téléchargement était celui d'un album : c'est celui de sa série. Rend l'œuvre telle que la version reçue la donne."""
+    base.executer("UPDATE telechargements SET oeuvre=? WHERE id=?", json.dumps({"oeuvre": x[0], "tomes": x[1], "numero": None}, ensure_ascii=False), i)
+    if detail is not None:
+        base.executer("UPDATE telechargements SET detail=? WHERE id=?", json.dumps(detail, ensure_ascii=False), i)
+    return grimmory.recue(base.sql("SELECT * FROM telechargements WHERE id=?", i)[0])
+
+
+async def reprendre_lots():
+    """Au démarrage : des fichiers que Tomarr n'avait pas su reconnaître attendent une réponse. Ce qu'il a appris depuis évite peut-être de te la demander."""
+    from . import manuel
+    for l in base.sql("SELECT * FROM telechargements WHERE id IN (SELECT telechargement FROM depots WHERE nature='neutre' AND etat IN ('attente','choix','erreur'))"):
+        detail = json.loads(l["detail"])
+        if not (x := await _suite(grimmory.recue(l)["oeuvre"], [d["source"] for d in detail], json.loads(l["version"]))):
+            continue
+        for k, n in manuel.numeros([d["source"] for d in detail], x[0], x[1]).items():
+            d = detail[k]
+            if n is not None and d.get("neutre"):
+                base.executer("UPDATE depots SET numero=?, nature='tome', etat='attente', message='', essais=0, maj=? WHERE nom=? AND telechargement=? AND etat IN ('attente','choix','erreur')", n, time.time(), d["nom"], l["id"])
+                d.update(numero=n)
+                del d["neutre"]
+        _en_serie(l["id"], x, detail)
+        journal.info("« %s » : %s fichiers reconnus, ce sont les tomes de « %s »", json.loads(l["oeuvre"])["oeuvre"]["titre"], sum(not d.get("neutre") for d in detail), x[0]["titre"])
+
+
 async def ranger(l, torrent, liste_fichiers):
     from . import demandes
-    i, o, reussi, v, torts = l["id"], json.loads(l["oeuvre"]), False, json.loads(l["version"]), []
-    detail = json.loads(l["detail"])
+    i, o, reussi, v, torts = l["id"], grimmory.recue(l), False, json.loads(l["version"]), []
+    detail, demande = json.loads(l["detail"]), o["oeuvre"]
     boucle = asyncio.get_running_loop()
-    if (langue := json.loads(l["version"]).get("langue")) in PARLEES:
-        o["oeuvre"].update(langue=langue, voulue=langue)  # la langue du fichier, pas celle de la fiche
-
     adultes.retenir(o["oeuvre"])
 
     def depose(d):  # noté tout de suite : si la suite échoue, on ne refera pas ce livre
@@ -212,8 +282,22 @@ async def ranger(l, torrent, liste_fichiers):
             boucle.call_soon_threadsafe(lambda: maj(i, progres=round(f, 3), message=nom))
         if v.get("choisie") and o["oeuvre"]["genre"] in DESSINES and await asyncio.to_thread(controle.du_texte, chemins):
             l, o = await _en_roman(l, o)
+
+        def suite(noms):  # appelé du fil qui prépare, une fois les archives ouvertes : c'est là qu'on voit vingt-quatre tomes à la place d'un
+            nonlocal o
+            if x := asyncio.run_coroutine_threadsafe(_suite(o["oeuvre"], noms, v), boucle).result():
+                o = _en_serie(i, x)
+            return x
+
+        def edition(pages):
+            nonlocal o
+            if x := asyncio.run_coroutine_threadsafe(_edition(o["oeuvre"], o["tomes"], pages), boucle).result():
+                o = _en_serie(i, x)
+                demandes.autre_edition(l["demande"], *x)
+            return x
         async with _places:
-            faits, soucis = await asyncio.to_thread(fichiers.preparer, chemins, o["oeuvre"], o["tomes"], o["numero"], avance, list(detail), depose, _juge(l, v, torts), _exigeant(l, v, o["oeuvre"]))
+            faits, soucis = await asyncio.to_thread(fichiers.preparer, chemins, o["oeuvre"], o["tomes"], o["numero"], avance, list(detail), depose, _juge(l, v, torts), _exigeant(l, v, o["oeuvre"]),
+                                                    suite if o["oeuvre"]["genre"] in DESSINES and not o["oeuvre"].get("est_serie") else None, edition if o["oeuvre"]["genre"] in DESSINES else None)
         await asyncio.sleep(0)
         attendus = json.loads(l["attendus"])
         reussi = not attendus or set(attendus) <= {d["numero"] for d in detail} or attendus == [None]
@@ -231,6 +315,8 @@ async def ranger(l, torrent, liste_fichiers):
             _oublier_faux(l, v, torts)
             if detail:
                 demandes.depose(o["oeuvre"], {d["numero"] for d in detail})
+                if o["oeuvre"].get("est_serie") and not demande.get("est_serie"):  # demandé comme un seul album, arrivé en vingt-quatre tomes : c'est fait
+                    demandes.depose(demande, {None})
             if not reussi:
                 _rate(l)
         except Exception:
@@ -250,9 +336,7 @@ def source(ident):
 async def recevoir_colis(l):
     """Une série prise pièce par pièce. Chaque lot est rangé dès qu'il est complet, et un redémarrage reprend où l'on en était."""
     from . import demandes
-    i, o, v = l["id"], json.loads(l["oeuvre"]), json.loads(l["version"])
-    if v.get("langue") in PARLEES:
-        o["oeuvre"].update(langue=v["langue"], voulue=v["langue"])
+    i, o, v = l["id"], grimmory.recue(l), json.loads(l["version"])
     detail, sortie, soucis, torts = json.loads(l["detail"]), json.loads(l["sortie"]), [], []
     dossier, boucle, dernier, suite = fichiers.dossier_temp() / f"direct-{i}", asyncio.get_running_loop(), [0.0], 0
     vivant = lambda: bool(base.sql("SELECT 1 FROM telechargements WHERE id=? AND etat='telechargement'", i))
