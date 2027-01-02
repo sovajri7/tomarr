@@ -39,7 +39,7 @@ def _noter(i, version, r):
 
 def _traces():
     if _etat["traces"] is None:
-        _etat["traces"] = {l["cle"][6:]: (d["n"], frozenset(d["s"])) for l in base.sql("SELECT cle, dit FROM soins WHERE cle LIKE 'ronde %'") if (d := json.loads(l["dit"] or "{}")).get("s")}
+        _etat["traces"] = {l["cle"][6:]: (d["n"], frozenset(d["s"])) for l in base.sql("SELECT cle, dit FROM soins WHERE cle>='ronde ' AND cle<'ronde!'") if (d := json.loads(l["dit"] or "{}")).get("s")}
     return _etat["traces"]
 
 
@@ -353,7 +353,7 @@ def regarder(f, p, o, tomes, souffler=lambda: None):
 def a_voir():
     """Les livres à remplacer, tant que leur fichier n'a pas changé et que personne n'a dit de les garder."""
     fiches, r, deja = {str(f["id"]): f for f in bibliotheque._etat.get("fiches") or []}, [], set()
-    dits = {l["cle"][6:]: json.loads(l["dit"]) for l in base.sql("SELECT cle, dit FROM soins WHERE cle LIKE 'ronde %' AND dit LIKE '%\"mal\"%' ORDER BY quand")}
+    dits = {l["cle"][6:]: json.loads(l["dit"]) for l in base.sql("SELECT cle, dit FROM soins WHERE cle>='ronde ' AND cle<'ronde!' AND dit LIKE '%\"mal\"%' ORDER BY quand")}
     for i, d in dits.items():
         f, autre = fiches.get(i), fiches.get(str(d.get("autre")))
         if not f or d.get("garde") or d["mal"] == "copie" and not (autre and _encore(f["id"], autre["id"])):
@@ -396,7 +396,7 @@ def garder(i):
 # ---------- faire la ronde ----------
 def _a_faire():
     """Les livres jamais ouverts, ou dont le fichier a changé, série par série."""
-    connus = {l["cle"][6:]: l["version"] for l in base.sql("SELECT cle, version FROM soins WHERE cle LIKE 'ronde %'")}
+    connus = {l["cle"][6:]: l["version"] for l in base.sql("SELECT cle, version FROM soins WHERE cle>='ronde ' AND cle<'ronde!'")}
     r = collections.defaultdict(list)
     for f in bibliotheque._etat.get("fiches") or []:
         try:
