@@ -262,7 +262,8 @@ async def _ecoutes(o):
     if not (a := await chez_audible(o)):
         return []
     from . import rayons
-    return rayons._en_series([y for x in await sources.audible_proches(a) if (y := _en_papier(x))])
+    l = await sources.audible_proches(a)
+    return await asyncio.to_thread(lambda: rayons._en_series([y for x in l if (y := _en_papier(x))]))  # vingt recherches au fonds : le serveur se figeait le temps qu'elles durent
 
 
 # ---------- compter ----------
