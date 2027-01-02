@@ -47,7 +47,7 @@ def _nom(f):
 
 
 def _version(u):
-    return (bibliotheque.index()["quand"], gouts.signature(u), affinites.version(), int(time.time() // JOUR))
+    return (bibliotheque.etat(bibliotheque.index()), gouts.signature(u), affinites.version(), int(time.time() // JOUR))
 
 
 def candidats(u):
@@ -167,12 +167,17 @@ def idees(u, autre=0, seul=""):
 
 
 # ---------- les autres rangées de l'accueil ----------
-def comme(u, autre=False):
-    """Une œuvre qu'elle aime, et ce qui s'en rapproche dans la bibliothèque. L'œuvre change d'une visite à l'autre."""
+def preparer(u):
+    """Ce qui lui ressemble, et ce qui ressemble à ce qu'elle aime : gardé tant que ses lectures et la bibliothèque ne bougent pas."""
     v = _version(u)
     if _bons.get(u["id"], (None,))[0] != v:
         _bons[u["id"]] = (v, _rapprocher(u))
-    bons = _bons[u["id"]][1]
+    return _bons[u["id"]][1]
+
+
+def comme(u, autre=False):
+    """Une œuvre qu'elle aime, et ce qui s'en rapproche dans la bibliothèque. L'œuvre change d'une visite à l'autre."""
+    bons = preparer(u)
     if not bons:
         return None
     c, t = f"comme {u['id']}", time.time()
@@ -269,9 +274,9 @@ def que_lire(u, genre="", humeur="", temps="", sauf=(), tete=()):
     return {"livres": [carte(x["lot"], x["raison"], False) for x in r[:3]], "large": large, "reste": max(0, len(r) - 3)}
 
 
-def bacs(u):
-    """« Que lire ? » sur l'accueil : pour chaque envie, trois couvertures d'ici qui y répondent. Elles changent chaque jour, et aucune ne sert deux fois."""
-    l, pris, r = [x for x in candidats(u) if x["genre"] != "audio" and x["lot"][0].get("couv")], set(), []
+def bacs(u, genre=""):
+    """« Que lire ? » sur l'accueil : pour chaque envie, trois couvertures d'ici qui y répondent, de toutes les catégories ou d'une seule. Elles changent chaque jour, et aucune ne sert deux fois."""
+    l, pris, r = [x for x in candidats(u) if (x["genre"] == genre if genre else x["genre"] != "audio") and x["lot"][0].get("couv")], set(), []
     for k, (nom, *_) in HUMEURS.items():
         envie, voulus = _de_cette_envie(l, k)
         envie.sort(key=lambda x: -x["points"] - .6 * _part(x, voulus))
