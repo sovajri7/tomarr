@@ -3,6 +3,7 @@ import asyncio
 import bisect
 import collections
 import contextlib
+import contextvars
 import html
 import re
 import time
@@ -28,6 +29,16 @@ async def doucement(hote="graphql.anilist.co", garder=14):
 
 
 _places = {"graphql.anilist.co": asyncio.Semaphore(2), "itunes.apple.com": asyncio.Semaphore(4)}
+rythme = contextvars.ContextVar("rythme", default="")  # « attendu » : quelqu'un est devant son écran. « fond » : rien ne presse
+
+
+class TropVite(httpx.HTTPError):
+    """Ce catalogue demande une pause, et quelqu'un attend : mieux vaut le lui dire que le faire patienter une minute."""
+    response = None
+
+    def __init__(self, hote, secondes):
+        super().__init__(f"{hote} demande une pause")
+        self.secondes = secondes
 
 
 def client():
@@ -51,17 +62,22 @@ async def calme(hote="itunes.apple.com", maxi=12):
         await asyncio.sleep(2)
 
 
+def _presser(hote):
+    if (s := _pause.get(hote, 0) - time.time()) > 3:
+        raise TropVite(hote, s)
+
+
 async def _json(url, duree=JOUR, methode="GET", **kw):
-    cle = f"{methode} {url} {kw}"
-    if (v := base.cache_lire(cle)) is not None:
+    cle = f"{methode} {url} {kw}"  # tout ce qui s'ouvre et se range ici le fait à côté : une réponse de deux cents livres figeait le serveur une seconde
+    if (v := await asyncio.to_thread(base.cache_lire, cle)) is not None:
         return v
     try:
         v = await _demander(url, methode, **kw)
     except (httpx.HTTPError, ValueError) as x:
-        if not releve.panne(x) and getattr(getattr(x, "response", None), "status_code", 0) != 429 or (v := base.cache_lire(cle, True)) is None:
+        if not isinstance(x, TropVite) and not releve.panne(x) and getattr(getattr(x, "response", None), "status_code", 0) != 429 or (v := await asyncio.to_thread(base.cache_lire, cle, True)) is None:
             raise
         return v  # un peu vieille, mais elle vaut mieux que rien
-    base.cache_ecrire(cle, v, duree)
+    await asyncio.to_thread(base.cache_ecrire, cle, v, duree)
     return v
 
 
@@ -71,7 +87,9 @@ async def _demander(url, methode="GET", **kw):
     try:
         r = await _patiemment(hote, methode, url, **kw)
         r.raise_for_status()
-        v = r.json()
+        v = await asyncio.to_thread(r.json)
+    except TropVite:
+        raise
     except (httpx.HTTPError, ValueError) as x:
         if releve.panne(x):
             releve.noter(hote, False)
@@ -81,8 +99,15 @@ async def _demander(url, methode="GET", **kw):
 
 
 async def _patiemment(hote, methode, url, **kw):
+    r = rythme.get()
+    if r == "attendu":
+        _presser(hote)
+    elif r == "fond" and hote in _places:
+        await (doucement if "anilist" in hote else calme)(hote)
     async with _places.get(hote) or contextlib.nullcontext():
         for essai in range(3):
+            if r == "attendu":
+                _presser(hote)
             await asyncio.sleep(max(0, _pause.get(hote, 0) - time.time()))
             _recents[hote].append(time.time())
             try:
@@ -263,6 +288,9 @@ RE_VARIANTE = re.compile(r"(?:(?<!\s)\s++)?[-–:,(]\s*+(?:enhanced edition|édi
 RE_NUMERO_NU = re.compile(r"^(?P<s>\D{3,60}?)\s+(?P<n>\d{1,2})\s*(?:[-–:]\s+)(?P<t>\D.*)$")
 
 
+EN_LETTRES = {"two": 2, "deux": 2, "three": 3, "trois": 3, "four": 4, "quatre": 4, "five": 5, "cinq": 5, "six": 6}
+
+
 def numeroter(l):
     """« Millénium 1 - Les hommes qui n'aimaient pas les femmes » : le mot « tome » manque, mais trois numéros du même nom font une série."""
     vus, deja = collections.defaultdict(dict), collections.defaultdict(set)
@@ -277,6 +305,9 @@ def numeroter(l):
             for n, x in numeros.items():
                 for o, m in x:
                     o.update(serie=nom, numero=n, titre=m["t"].strip())
+    for o in l:
+        if o["genre"] == "livre" and o["serie"] and (n := EN_LETTRES.get(norm(o["serie"]).split(" ")[-1])) and n == o["numero"] and deja[cle_serie(o["serie"])] == {n}:
+            o.update(titre=o["serie"], serie=None, numero=None)  # « Ready Player Two - Tome 2 » : c'est le nom du livre, aucun tome 1 ne le porte
     return l
 
 
@@ -351,8 +382,12 @@ def _du_pays(isbn, langue):
 async def apple(q, media="ebook", limite=50):
     j = await _json("https://itunes.apple.com/search", params={**ici(), "media": media,
                                                               "limit": limite, "term": q})
-    l = [o for r in j["results"] if not ((o := _apple(r, media == "audiobook"))["genre"] in DESSINES and RE_CHAPITRE_SEUL.search(o["titre"]))]
-    return l if media == "audiobook" else numeroter(l)
+    return await asyncio.to_thread(_lire_apple, j["results"], media == "audiobook")
+
+
+def _lire_apple(res, audio):
+    l = [o for r in res if not ((o := _apple(r, audio))["genre"] in DESSINES and RE_CHAPITRE_SEUL.search(o["titre"]))]
+    return l if audio else numeroter(l)
 
 
 # ---------- Audible ----------
@@ -419,7 +454,7 @@ async def audible(q=None, limite=20, tri=None, categorie=None, page=1, auteur=No
     if page > 1:
         p["page"] = page
     j = await _json(f"https://api.audible.{'fr' if categorie else PAYS[regles.maison()][2]}/1.0/catalog/products", params=p)
-    return [_audible(x) for x in j.get("products") or [] if _a_ecouter(x) and x.get("language") in langues]
+    return await asyncio.to_thread(lambda: [_audible(x) for x in j.get("products") or [] if _a_ecouter(x) and x.get("language") in langues])
 
 
 async def audible_proches(asin):
@@ -548,11 +583,14 @@ def _dessin_de(f, nom, noms):
     return {"jpn": "manga", "kor": "webtoon", "chi": "webtoon"}.get(f.get("origine")) or ("comic" if comics.est_comic(nom + " " + (f["titre"] or ""), noms, f["resume"] or "") else "bd")
 
 
+RE_CLASSEMENT = re.compile("[\x88\x89\x98\x9c]")  # invisibles, autour des mots que la BnF ne classe pas : « Une », « Les »
+
+
 def _fiche_bnf(rec):
     d = collections.defaultdict(list)
     for f in rec:
         if f.tag.endswith("}datafield"):
-            d[f.get("tag")].append([(s.get("code"), s.text or "") for s in f])
+            d[f.get("tag")].append([(s.get("code"), RE_CLASSEMENT.sub("", s.text or "")) for s in f])
     un = lambda t, c: next((v.strip() for f in d.get(t, []) for k, v in f if k == c and v.strip()), None)
     serie, num = un("461", "t"), un("461", "v") or un("200", "h")
     a, i = un("200", "a") or "", un("200", "i")
@@ -586,13 +624,17 @@ async def _sru(cql, debut, n):
                 "version": "1.2", "operation": "searchRetrieve", "recordSchema": "unimarcXchange",
                 "maximumRecords": n, "startRecord": debut, "query": cql})
         r.raise_for_status()
-        x = ElementTree.fromstring(r.content)
+        v = await asyncio.to_thread(_lire_bnf, r.content)
     except (httpx.HTTPError, ElementTree.ParseError):
         releve.noter("catalogue.bnf.fr", False)
         raise
     releve.noter("catalogue.bnf.fr", True)
-    total = next((int(e.text) for e in x.iter() if e.tag.endswith("numberOfRecords")), 0)
-    return total, [_fiche_bnf(e) for e in x.iter() if e.tag.endswith("}record") and any(c.tag.endswith("}datafield") for c in e)]
+    return v
+
+
+def _lire_bnf(b):
+    x = ElementTree.fromstring(b)
+    return next((int(e.text) for e in x.iter() if e.tag.endswith("numberOfRecords")), 0), [_fiche_bnf(e) for e in x.iter() if e.tag.endswith("}record") and any(c.tag.endswith("}datafield") for c in e)]
 
 
 _vols = {}  # ce que la BnF est déjà en train de chercher
@@ -618,10 +660,10 @@ async def bnf(titre, auteur=None, maxi=450, duree=7 * JOUR, champ="title"):
     if auteur:
         cql += " and " + _parmi("author", [norm(a) for a in ([auteur] if isinstance(auteur, str) else auteur)])
     cle = "bnf 4 " + cql
-    if (v := base.cache_lire(cle)) is not None:
+    if (v := await asyncio.to_thread(base.cache_lire, cle)) is not None:
         return v
     if not duree:
-        return base.cache_lire(cle, True) or []  # ce qu'elle disait la dernière fois, sans la déranger
+        return await asyncio.to_thread(base.cache_lire, cle, True) or []  # ce qu'elle disait la dernière fois, sans la déranger
     return await _ensemble(cle, lambda: _bnf(cql, cle, maxi, duree))
 
 
@@ -641,7 +683,7 @@ async def _bnf(cql, cle, maxi, duree):
             l += s[1]
     if not l:  # certaines nuits, la BnF répond « aucune notice » pour des séries qu'elle décrit : ce zéro-là n'efface rien, et se vérifie le lendemain
         l, duree = base.cache_lire(cle, True) or [], min(duree, JOUR)
-    base.cache_ecrire(cle, l, duree if entier else 600)
+    await asyncio.to_thread(base.cache_ecrire, cle, l, duree if entier else 600)
     return l
 
 
@@ -771,11 +813,17 @@ def _par_edition(l, noms, dessin, siens, miens=None):
     # « A letter from Keisuke Baji » porte à la BnF le nom et les numéros de « Tokyo Revengers », en un tiers moins épais : ce n'est pas le volume que l'on a
     habituelle = sorted(miens["pages"].values())[len(miens["pages"]) // 2] if miens else None
     etranger = lambda f: bool(miens) and _loin(_rapport(f, miens, habituelle), miens)
+    # « La menace universelle » est le tome 16 de « Blake et Mortimer » ; un tirage de club en a fait son tome 1. Une histoire en deux parties, elle, se suit
+    ou = collections.defaultdict(collections.Counter)
+    for f in l:
+        if f["titre"]:
+            ou[norm(f["titre"])][f["numero"]] += 1
+    deplace = lambda f: bool(f["titre"]) and len(p := ou[norm(f["titre"])]) == 2 and abs(min(p) - max(p)) > 1 and p[f["numero"]] < max(p.values())
     tomes = {}
     for f in l:
         poids = (bool(f["isbn13"]), not derive(f), not _a_part(f), not etranger(f),
                  not dessin or f.get("bd") is True,  # une notice qui dit « bande dessinée » passe avant celle qui n'en dit rien
-                 signe(f), "loisirs" not in norm(f["editeur"]), edit[norm(f["editeur"])], not f["pages"] or not milieu or 0.55 < f["pages"] / milieu < 1.5,
+                 not deplace(f), signe(f), "loisirs" not in norm(f["editeur"]), edit[norm(f["editeur"])], not f["pages"] or not milieu or 0.55 < f["pages"] / milieu < 1.5,
                  dessin is None or f.get("bd") in (None, dessin),  # « Solo Leveling » existe aussi en roman, sous le même nom et les mêmes numéros
                  titres[f["numero"], norm(f["editeur"]), norm(f["titre"])], bool(f["pages"]), suit(f), mentions[norm(f["mention"])] if siens else 0, f["annee"] or 0)
         if f["numero"] not in tomes or poids > tomes[f["numero"]][0]:
@@ -784,7 +832,10 @@ def _par_edition(l, noms, dessin, siens, miens=None):
     plus, moins = (collections.Counter(norm(f["editeur"]) for f in l if derive(f) == d) for d in (True, False))
     a_cote = lambda f: derive(f) or plus[e := norm(f["editeur"])] > 3 * moins[e] > 0
     nets = [n for n, (_, f) in tomes.items() if not a_cote(f)]
-    return {n: f for n, (_, f) in tomes.items() if len(nets) < .6 * len(tomes) or n <= max(nets) or not a_cote(f)}
+    # une notice ne dit pas toujours l'épaisseur du volume : un autre tirage de la même maison la donne. C'est elle qui distingue « Preacher » en neuf tomes de « Preacher » en six gros livres
+    nom = lambda f: (f["numero"], norm(f["editeur"]), norm(f["titre"]), en_plus(f), f["titre"] or f.get("bd"))  # sans titre, le roman tiré de la série porte les mêmes nom et numéro
+    epais = {nom(f): f["pages"] for f in l if (f["pages"] or 0) > 20 and not _a_part(f)}
+    return {n: f if f["pages"] or nom(f) not in epais else {**f, "pages": epais[nom(f)]} for n, (_, f) in tomes.items() if len(nets) < .6 * len(tomes) or n <= max(nets) or not a_cote(f)}
 
 
 def noms_famille(auteurs):
@@ -1031,8 +1082,8 @@ async def resume_entier(o):
         o["resume"] = t
 
 
-async def fiche(o, frais=False, patience=None):
-    """Complète une œuvre : tomes pour une série, ISBN et résumé pour un titre seul. `frais` : on guette un nouveau tome.
+async def fiche(o, frais=False, patience=None, miens=None):
+    """Complète une œuvre : tomes pour une série, ISBN et résumé pour un titre seul. `frais` : on guette un nouveau tome. `miens` : l'épaisseur de volumes qui viennent d'arriver, à la place de ceux de la bibliothèque.
     `patience` : au bout de ce délai on rend ce que l'on sait déjà (o["partiel"]) et la BnF finit de répondre dans son coin."""
     o = {**oeuvre(), **o, "partiel": False}
     if o["genre"] == "audio":
@@ -1068,7 +1119,7 @@ async def fiche(o, frais=False, patience=None):
     noms = [o["serie"]] + (o["alias"] or [])
     anglais = o["langue"] == "en"
     from . import bibliotheque
-    miens = bibliotheque.epaisseurs(o) if o["genre"] in DESSINES and not anglais else None
+    miens = miens or bibliotheque.epaisseurs(o) if o["genre"] in DESSINES and not anglais else None
     pannes = set()  # un catalogue muet : ce qu'on en tire est à revoir bientôt
     long = asyncio.create_task(tomes_serie([] if anglais else noms, o["auteurs"], JOUR if frais else 7 * JOUR, o["total"], o["genre"] in DESSINES, miens, pannes, o))
     _fonds.add(long)
@@ -1126,6 +1177,10 @@ async def fiche(o, frais=False, patience=None):
         tomes = [t for t in tomes if t["numero"] <= o["total"]]  # « Akira » en couleur compte 14 tomes, « Akira » en compte 6
     if o["mienne"] or o["coupee"]:  # « Hellsing » en cinq volumes doubles, dont la BnF n'a reçu que trois
         tomes += [tome(int(n)) for n in miens["pages"] if n == int(n) and n not in {t["numero"] for t in tomes}]
+    if o["genre"] not in DESSINES and len(tomes) > 3:  # « Overlord » compte sept romans, et le seizième, chez un autre éditeur, est un manga
+        maison = collections.Counter(norm(t["editeur"]) for t in tomes if t["editeur"]).most_common(1)
+        siens = [t for i, t in enumerate(tomes) if not i or t["numero"] - tomes[i - 1]["numero"] <= 3 or not maison or norm(t["editeur"]) == maison[0][0]]
+        o["etrangers"], tomes = [t["numero"] for t in tomes if t not in siens], siens
     tomes = sorted([*tomes, *map(tome, trous(t["numero"] for t in tomes))], key=lambda t: t["numero"])
     jour = time.strftime("%Y-%m-%d")
     dernier = max((t["numero"] for t in tomes if t["date"] and t["date"] <= jour), default=0)
@@ -1191,20 +1246,23 @@ _MOTS = {"fr": "le la les des une est dans qui pour avec et du son sa ses au aux
          "ro": "si de la cu pentru nu este din care sa mai un o pe sau cum prin", "cs": "a v na se ze je do ktery jeho pro pri jako ale byl si to jsou po", "eu": "eta da bat ere du dira baina zuen izan den dute zen bere", "ast": "el los les una por con pa que y ye nun so como na dende tolos cola", "no": "og det en av som er til pa med han den ikke et fra har de", "sv": "och att det som ar av pa med den inte till en ett", "fi": "ja on ei se han oli etta kun mutta",
          "hu": "a az es egy nem hogy is meg volt ez de", "tr": "ve bir bu icin ile de da olan cok", "pl": "i w z na nie sie to jest ktory jak do od przez"}
 _MOTS = {k: set(v.split()) for k, v in _MOTS.items()}
+# deux langues voisines partagent « la », « il », « que » : seuls comptent les mots que l'autre n'a pas
+_PROPRES = {k: (v - _MOTS["fr"], _MOTS["fr"] - v) for k, v in _MOTS.items() if k != "fr"}
+_CONNUS = frozenset().union(*_MOTS.values())
+RE_LOIN = re.compile("[^\x00-\u024f]")
 
 
 def langue_de(texte):
-    lettres = [c for c in texte if c.isalpha()]
-    if sum(c > "\u024f" for c in lettres) > len(lettres) * 0.3:
+    loin = sum(map(str.isalpha, RE_LOIN.findall(texte)))
+    if loin and loin > sum(map(str.isalpha, texte)) * 0.3:
         return "autre"  # grec, russe, japonais…
     m = norm(texte).split()
-    fr = _MOTS["fr"]
-    # deux langues voisines partagent « la », « il », « que » : seuls comptent les mots que l'autre n'a pas
-    n = {k: (sum(x in v and x not in fr for x in m), sum(x in fr and x not in v for x in m)) for k, v in _MOTS.items() if k != "fr"}
+    vus = collections.Counter(filter(_CONNUS.__contains__, m))
+    n = {k: tuple(sum(vus[x] for x in mots_ if x in vus) for mots_ in siens) for k, siens in _PROPRES.items()}
     k = max(n, key=lambda k: n[k][0] - n[k][1])
     if n[k][0] > n[k][1] and n[k][0] > 2:
         return k
-    return "autre" if len(m) > 13 and sum(x in fr for x in m) < max(2, len(m) * 0.12) else "fr"
+    return "autre" if len(m) > 13 and sum(c for x, c in vus.items() if x in _MOTS["fr"]) < max(2, len(m) * 0.12) else "fr"
 
 
 RE_ETUDE = re.compile(r"\"|\bfiches? de lecture|\banalyse|\bétude (sur|de)|\bcommentaire|\bdissertation|\brésumé|\bprofil d|\bbac\b|lepetitlittéraire", re.I)
@@ -1351,17 +1409,39 @@ def _releves(nom, q, genre, deja):
 
 
 def _dernier_recours(rayons, q, genre, deja):
-    """Aucun livre ne porte tous les mots demandés : le catalogue le plus complet, trop lent pour être interrogé à chaque fois, connaît aussi les petits éditeurs et les livres épuisés."""
-    if genre not in ("tout", "livre", "bd", "comic") or len(q) < 4 or any(couverture(q, " ".join([o["titre"], o["serie"] or "", *o["auteurs"], *o["alias"]])) >= 1 for g, l in rayons.items() if g != "audio" for o in l):
+    """Aucun livre ne porte tous les mots demandés, ou ceux qui les portent parlent de quelqu'un sans être de lui : le catalogue le plus complet,
+    trop lent pour être interrogé à chaque fois, connaît aussi les petits éditeurs, les livres épuisés et ceux qui n'existent qu'en papier."""
+    if genre not in ("tout", "livre", "bd", "comic") or len(q) < 4:
         return None
+    vu = [o for g, l in rayons.items() if g != "audio" for o in l if couverture(q, " ".join([o["titre"], o["serie"] or "", *o["auteurs"], *o["alias"]])) >= 1]
     if regles.maison() == "fr":
-        return "bnf", asyncio.wait_for(_bnf_large(q), 12)
-    return ("livres", asyncio.wait_for(releve.livres(q), 12)) if "livres" not in deja else None
+        if not vu:
+            return "bnf", asyncio.wait_for(_bnf_large(q), 12)
+        juste = any(norm(q) in map(norm, [o["titre"], o["serie"] or "", *o["alias"]]) or set(norm(q).split()) & set(norm(" ".join(o["auteurs"])).split()) for o in vu)  # c'est son titre, ou son auteur est dans la question
+        return ("bnf", asyncio.wait_for(_bnf_plume(q), 8)) if _un_nom(q) and not juste else None
+    return ("livres", asyncio.wait_for(releve.livres(q), 12)) if not vu and "livres" not in deja else None
+
+
+def _un_nom(q):
+    """Ce que l'on cherche pourrait être le nom de quelqu'un."""
+    return len(norm(q).split()) <= 3 and not re.search(r"\d", q)
+
+
+def _signe(q, nom):
+    """Ce nom est celui que l'on cherche. Un seul mot : un nom de plume ou de famille, pas un prénom."""
+    m, l = norm(q).split(), norm(nom).split()
+    return l in (m, m[::-1]) or bool(l) and (m[0] in (l[-1], norm(nom.split(", ")[0])) if len(m) == 1 else set(m) <= set(l))
+
+
+async def _bnf_plume(q):
+    """Ce qu'a écrit cette personne : « Squeezie » n'est dans le titre d'aucun de ses albums."""
+    return [f for f in await bnf(q, None, 50, champ="author") if any(_signe(q, a) for a in f["auteurs"])] if _un_nom(q) else []
 
 
 async def _bnf_large(q):
-    """Par le titre, sinon par tous les mots de la notice : « obsolescence homme anders » mêle le titre et l'auteur."""
-    return await bnf(q, None, 50) or (await bnf(q, None, 50, champ="anywhere") if len(mots(q)) > 1 else [])
+    """Par le titre et par l'auteur, sinon par tous les mots de la notice : « obsolescence homme anders » mêle les deux."""
+    titres, plume = await asyncio.gather(bnf(q, None, 50), _bnf_plume(q))
+    return titres + plume or (await bnf(q, None, 50, champ="anywhere") if len(mots(q)) > 1 else [])
 
 
 async def _en_ligne(q):
@@ -1469,10 +1549,14 @@ def _assembler(qs, num, genre, rep, fini):
             vus.add(k)
             audio.append(o)
     if rep.get("bnf"):
-        vus = {cle_serie(o["serie"] or o["titre"]) for o in ap}
+        vus, premiers = {cle_serie(o["serie"] or o["titre"]) for o in ap}, {}
         for f in rep["bnf"]:
             if f["langue"] not in (None, "fre") or "imprimé" not in f["support"].lower() and f["support"] or not f["isbn13"]:
                 continue
+            k = cle_serie(f["serie"] or f["titre"])
+            if k not in premiers or f["serie"] and premiers[k]["serie"] and (f["numero"] or 999) < (premiers[k]["numero"] or 999):  # une série se montre par son premier tome
+                premiers[k] = f
+        for f in premiers.values():
             nom = f["serie"] or f["titre"]
             if cle_serie(nom) in vus or couverture(qs, nom + " " + " ".join(f["auteurs"])) < 0.7:
                 continue
