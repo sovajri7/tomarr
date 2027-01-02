@@ -42,7 +42,7 @@ DROITS = {
                      "GET /api/rayon/{ident}", "GET /api/auteur", "GET /api/recherche", "POST /api/fiche", "POST /api/autour", "GET /api/liens", "POST /api/ecarter", "GET /api/compte"), TOUS),
     **dict.fromkeys(("GET /api/accueil", "GET /api/accueil/plan", "PUT /api/accueil/plan", "POST /api/accueil/autre", "GET /api/quelire", "GET /api/gouts"), TOUS),
     # demander
-    "POST /api/demandes": TOUS, "GET /api/souhaits": TOUS, "POST /api/souhaits/vus": TOUS, "DELETE /api/souhaits/{i}": TOUS,
+    "POST /api/journal": TOUS, "POST /api/catalogue": TOUS, "POST /api/demandes": TOUS, "GET /api/souhaits": TOUS, "POST /api/souhaits/vus": TOUS, "DELETE /api/souhaits/{i}": TOUS,
     # lire
     **dict.fromkeys(("GET /api/bibliotheque", "GET /api/lectures", "GET /api/reprendre", "GET /api/alire", "GET /api/livre/{i}", "GET /api/livre/{i}/pages", "GET /api/livre/{i}/doubles",
                      "GET /api/livre/{i}/page/{n}", "GET /api/livre/{i}/texte/{k}", "GET /api/livre/{i}/piece/{nom:path}", "GET /api/livre/{i}/son/{k}", "GET /api/livre/{i}/fichier", "PUT /api/livre/{i}/position", "PUT /api/livres/statut", "GET /api/envies", "PUT /api/envie", "GET /api/calendrier", "PUT /api/livre/{i}/note",
@@ -57,7 +57,7 @@ DROITS = {
     # tenir la maison
     **dict.fromkeys(("GET /api/demandes", "PATCH /api/demandes/{i}", "DELETE /api/demandes/{i}", "POST /api/demandes/{i}/refuser", "POST /api/demandes/{i}/a-part", "POST /api/demandes/refuser", "POST /api/demandes/retirer", "POST /api/demandes/{i}/chercher", "POST /api/complet",
                      "POST /api/souhaits/{i}/repondre", "POST /api/auteurs", "DELETE /api/auteurs/{i}", "GET /api/telechargements", "POST /api/telechargements/vider", "POST /api/telechargements/{i}/reessayer",
-                     "DELETE /api/telechargements/{i}", "POST /api/depots/trancher", "GET /api/comparer/depot", "GET /api/comparer/page", "GET /api/comparer/couverture", "GET /api/comparer/demande/{i}", "GET /api/comparer/livre/{i}", "POST /api/versions", "POST /api/fouiller", "GET /api/versions/{vid}/contenu", "POST /api/telecharger", "POST /api/lien", "POST /api/lien/prendre",
+                     "DELETE /api/telechargements/{i}", "POST /api/depots/trancher", "GET /api/comparer/depot", "GET /api/comparer/page", "GET /api/comparer/couverture", "GET /api/comparer/demande/{i}", "GET /api/comparer/trouve/{i}", "GET /api/comparer/livre/{i}", "POST /api/versions", "POST /api/fouiller", "GET /api/versions/{vid}/contenu", "POST /api/telecharger", "POST /api/lien", "POST /api/lien/prendre",
                      "POST /api/apports", "PUT /api/apports/{i}/{k}", "DELETE /api/apports/{i}", "POST /api/apports/{i}/lire", "POST /api/apports/{i}/ranger", "DELETE /api/veilles/{i}", "PATCH /api/livre/{i}"), MODERER),
 }
 
@@ -432,7 +432,8 @@ def reconnaitre(req: Request):
         connus[j] = x = (l[0]["session"], _personne(l[0]))
     u = dict(x[1])
     if u["vu"] < time.time() - 300:
-        base.executer("UPDATE utilisateurs SET vu=? WHERE id=?", time.time(), u["id"])
+        u["vu"] = time.time()
+        base.executer("UPDATE utilisateurs SET vu=? WHERE id=?", u["vu"], u["id"])
     return u
 
 
