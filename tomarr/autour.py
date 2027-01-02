@@ -14,6 +14,7 @@ from .texte import DESSINES, cle_serie, debut, mots, norm, sans_habit
 
 journal = logging.getLogger("tomarr")
 MAXI = 30
+PALIERS = ((.8, 8), (4, 1))  # passé ces secondes, ce que le fonds sait déjà s'affiche, dès qu'il en sait autant ; le relevé se termine à côté et servira la prochaine fois
 RARES = ["Sports", "Mecha", "Music", "Horror", "Mystery", "Thriller", "Sci-Fi", "Psychological", "Romance", "Slice of Life", "Supernatural", "Fantasy", "Adventure", "Comedy", "Drama", "Action"]  # du genre qui en dit le plus à celui qui en dit le moins
 
 RE_EDITION = re.compile(r"\b(?:texte (?:abrege|integral|original)|abregee?|suivie? d[eu]s?|moeurs de|version|edition|illustree?s?|annotee?s?|extraits?|commentee?s?)\b")
@@ -48,13 +49,13 @@ async def _au_calme(patience=25):
     return True
 
 
-async def meme_auteur(o):
-    """(les volumes de la même série, le reste de son œuvre), les plus lus d'abord."""
+async def meme_auteur(o, vite=False):
+    """(les volumes de la même série, le reste de son œuvre), les plus lus d'abord. `vite` : sans rien demander à personne."""
     from . import rayons
     l, vus = [], set()
     for nom in [a for a in o["auteurs"][:2 if o["genre"] in DESSINES else 1] if len(norm(a)) > 3 and not sources.RE_ORGANISME.match(norm(a))]:
         siens = await asyncio.to_thread(fonds.de, nom) if o["genre"] != "audio" else []
-        if len(siens) < 60 and (o["genre"] in ("manga", "webtoon", "audio") or await _au_calme()):
+        if not vite and len(siens) < 60 and (o["genre"] in ("manga", "webtoon", "audio") or await _au_calme()):
             try:
                 famille = "audio" if o["genre"] == "audio" else "livre" if o["genre"] == "livre" else "dessin"
                 _, plus = await auteurs.oeuvres(nom, famille, (o.get("refs") or {}).get(nom), tout=True)
@@ -73,14 +74,14 @@ async def meme_auteur(o):
     return serie[:MAXI], reste[:MAXI]
 
 
-async def _rayon(o, siens):
+async def _rayon(o, siens, vite=False):
     """Le rayon d'Apple où ce livre se vend, même quand sa fiche vient d'ailleurs."""
     ident = (o["id"] or "").removeprefix("serie:")
     if l := base.sql("SELECT rayon FROM fonds WHERE id=?", ident):
         return l[0]["rayon"]
     if (x := connus._l.get(o["id"])) and x[1].get("rayon"):
         return str(x[1]["rayon"])
-    if len(siens) < 3 and await _au_calme():
+    if not vite and len(siens) < 3 and await _au_calme():
         try:
             siens = siens + [x for x in await sources.apple(" ".join([o["serie"] or o["titre"], *o["auteurs"][:1]]), limite=25) if sans_habit(cle_serie(x["serie"] or x["titre"])) in _noms(o)]
         except (httpx.HTTPError, KeyError, ValueError):
@@ -102,10 +103,12 @@ def _au_dos(o):
         return ""
 
 
-async def meme_genre(o):
+async def meme_genre(o, vite=False):
     """Ce qui lui ressemble. Mangas et webtoons : ce que leurs lecteurs conseillent. Livres et BD : le même rayon, les résumés qui parlent de la même chose d'abord."""
     from . import rayons
     l, moi = [], _noms(o)
+    if vite and o["genre"] in ("audio", "manga", "webtoon"):  # leurs lecteurs le disent mieux que le fonds : on les attend
+        return []
     if o["genre"] == "audio":
         a = o.get("asin") or (o["id"] or "").removeprefix("audible:")
         if not a and o["auteurs"]:  # venu de la bibliothèque : on le retrouve par son titre et son auteur
@@ -126,10 +129,10 @@ async def meme_genre(o):
             l += (await rayons._de_anilist({"countryOfOrigin": pays, "sort": "POPULARITY_DESC", "genre": g}, 1))[0]
     else:
         from . import voisins
-        l = [x for _, x in await voisins.de(o, False) if not sources._memes_auteurs(x, o)]  # ce que ses lecteurs ont lu aussi vaut mieux que ce qui se raconte pareil
+        l = [x for _, x in (voisins.connus(o) or [] if vite else await voisins.de(o, False)) if not sources._memes_auteurs(x, o)]  # ce que ses lecteurs ont lu aussi vaut mieux que ce qui se raconte pareil
         o = {**o, "resume": await asyncio.to_thread(_au_dos, o)}
         siens = await asyncio.to_thread(fonds.de, o["auteurs"][0]) if o["auteurs"] else []
-        r = await asyncio.to_thread(fonds.rayons_de, o, siens, await _rayon(o, siens)) if o["genre"] == "livre" else {}
+        r = await asyncio.to_thread(fonds.rayons_de, o, siens, await _rayon(o, siens, vite)) if o["genre"] == "livre" else {}
         l += await asyncio.to_thread(fonds.proches, o, r)
     vus, r = set(moi), []
     for x in l:
@@ -140,16 +143,40 @@ async def meme_genre(o):
     return r[:MAXI]
 
 
+async def _reunir(o, quoi, vite=False):
+    if quoi == "genre":
+        v = {"oeuvres": await meme_genre(o, vite)}
+    else:
+        s, l = await meme_auteur(o, vite)
+        v = {"serie": s, "oeuvres": l}
+    return {k: [{**x, "resume": debut(x["resume"], 500)} for x in l] for k, l in v.items()}
+
+
+_releves = {}
+
+
+async def _relever(o, quoi, cle):
+    await asyncio.sleep(.3)  # la fiche du livre pose ses questions d'abord
+    v = await _reunir(o, quoi)
+    await asyncio.to_thread(base.cache_ecrire, cle, v, JOUR if any(v.values()) else 60)
+    return v
+
+
 async def de(o, quoi):
     """Gardé une journée : rouvrir la fiche ne redemande rien à personne."""
     appuis = [str((o.get("refs") or {}).get(n) or "") for n in o["auteurs"][:3]] if quoi == "auteur" else [str(o.get("asin") or o["id"])] if o["genre"] == "audio" else []  # ce dont dépend aussi la réponse
     cle = f"autour4 {quoi} {o['genre']} {cle_serie(o['serie'] or o['titre'])} {norm((o['auteurs'] or [''])[0])} {int(adultes.ouvert())} {' '.join(appuis)}".rstrip()
-    if (v := base.cache_lire(cle)) is None:
-        if quoi == "genre":
-            v = {"oeuvres": await meme_genre(o)}
-        else:
-            s, l = await meme_auteur(o)
-            v = {"serie": s, "oeuvres": l}
-        v = {k: [{**x, "resume": debut(x["resume"], 500)} for x in l] for k, l in v.items()}
-        base.cache_ecrire(cle, v, JOUR if any(v.values()) else 60)
-    return v
+    if (v := await asyncio.to_thread(base.cache_lire, cle)) is not None:
+        return v
+    if not (t := _releves.get(cle)):
+        t = _releves[cle] = asyncio.create_task(_relever(o, quoi, cle))
+        t.add_done_callback(lambda t: (_releves.pop(cle, None), t.cancelled() or t.exception()))
+    debut_, ici = time.time(), None
+    for secondes, assez in PALIERS:
+        await asyncio.wait({t}, timeout=max(0, debut_ + secondes - time.time()))
+        if t.done():
+            break
+        ici = ici or await _reunir(o, quoi, True)
+        if sum(map(len, ici.values())) >= assez:
+            return ici
+    return await asyncio.shield(t)
