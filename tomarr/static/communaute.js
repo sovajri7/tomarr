@@ -1,7 +1,7 @@
 import { LOC } from "./langue.js";
-import { S, GENRES, racine, h, api, cadre, couleur, icone, image, majuscule, annoncer, aller, moi, num, pastille, teinteDe, jours, pluriel, mesure, oublierEcrans } from "./outils.js";
+import { S, GENRES, racine, h, api, cadre, couleur, icone, image, majuscule, annoncer, aller, moi, num, pastille, teinteDe, jours, pluriel, mesure, oublierEcrans, apresLEcran } from "./outils.js";
 import { piste, derouler, attente, memesRangs } from "./etal.js";
-import { deChezToi, avanceDe, estLong } from "./cartes.js";
+import { deChezToi, avanceDe, nomEntier } from "./cartes.js";
 import { bacListe } from "./liste.js";
 import { vueProfil } from "./profil.js";
 
@@ -36,7 +36,7 @@ export function moment(x, p) {
   const tome = x.serie && x.numero !== null, nom = tome ? x.serie : x.titre;
   const e = h("div", { class: "lecture de-lui" }, h("span", { class: "vignette" }, image(x.image, x.titre, true, "petite", x.auteur)), h("div", { class: "lecture-dit" },
     p && h("button", { type: "button", class: "qui-lit", onclick: () => versLui(p) }, tete(p, "mini"), h("span", { translate: p.id === moi().id ? null : "no" }, toiOu(p))),
-    h("button", { type: "button", class: "lecture-ouvre", onclick: () => aller({ vue: "livre", id: x.id }) }, h("b", { class: estLong(nom) ? "long" : null, translate: "no" }, nom)), h("span", {}, tome ? `${mesure(x.titre)} ${num(x.numero)}` : x.auteur),
+    h("button", { type: "button", class: "lecture-ouvre", onclick: () => aller({ vue: "livre", id: x.id }) }, nomEntier(nom)), h("span", {}, tome ? `${mesure(x.titre)} ${num(x.numero)}` : x.auteur),
     x.fini ? h("em", {}, "Terminé") : h("span", { class: "avancement" }, avanceDe(x.avance), `${x.avance} %`), h("small", {}, majuscule(jours(x.quand)))));
   teinteDe(x.image).then(c => { if (c) { e.style.setProperty("--ct", c.t.toFixed(1)); e.style.setProperty("--ck", c.k.toFixed(3)); } }); return e;
 }
@@ -56,12 +56,12 @@ async function vueCommunaute(e) {
   if (e.qui) return vueProfil(e);
   const droite = h("div", { class: "a-moi" }), sortes = h("div", { class: "sortes", role: "group", "aria-label": "Quelle catégorie ?", hidden: true }), corps = h("div", { class: "corps-communaute" }, h("div", { class: "piste" }, attente(8)));
   const j = cadre("communaute", h("div", { class: "page" }, h("div", { class: "titre" }, h("h1", {}, "Communauté"), droite), sortes, corps)), ecran = S.ecran; couleur(null); let r, g = "";
-  let vu = ""; const relire = async () => { const n = await api("communaute"), c = JSON.stringify(n); if (S.ecran !== ecran || c === vu) return; vu = c; r = n; memesRangs(corps, peindre); };
+  let vu = ""; const relire = async () => { const n = await api("communaute"), c = JSON.stringify(n), premiere = !vu; if (S.ecran !== ecran || c === vu) return; vu = c; r = n; memesRangs(corps, peindre); if (premiere) apresLEcran([...corps.children].slice(3)); };
   const publier = (oui = true) => async v => { const b = v.currentTarget; b.disabled = true; try { await rendrePublic(oui); await relire(); } catch (x) { annoncer(majuscule(x.message), true); b.disabled = false; } };
   function peindre() {
     const par = new Map([...r.gens, r.moi].map(p => [p.id, p])), tous = [r.moment, ...Object.values(r.lus), r.notes, r.aimes].flat(), la = GENRES.slice(1).filter(([id]) => tous.some(x => x.genre === id)); if (!la.some(x => x[0] === g)) g = "";
     const garder = l => l.filter(x => !g || x.genre === g);
-    droite.replaceChildren(...(r.public ? [h("button", { type: "button", class: "bouton doux", onclick: () => versLui(r.moi) }, tete(r.moi, "mini"), "Mon profil")] : r.inviter ? [] : [h("button", { type: "button", class: "bouton doux", onclick: publier() }, icone("foule"), "Montrer mes lectures")]));
+    droite.replaceChildren(...(r.public || r.inviter ? [] : [h("button", { type: "button", class: "bouton doux", onclick: publier() }, icone("foule"), "Montrer mes lectures")]));
     sortes.hidden = la.length < 2; sortes.replaceChildren(...[["", "Tout"], ...la].map(([id, t]) => h("button", { type: "button", "data-g": id, "data-id": id, "aria-pressed": String(id === g), onclick: () => { g = id; peindre(); } }, id && icone(id), t)));
     /* une couverture, et les visages de ceux qui l'ont lue */
     const avec = (dit, tot) => x => deChezToi({ ...x, raison: [x.gens.length > 0 && visages(x.gens.map(i => par.get(i)).filter(Boolean)), dit(x)] });
