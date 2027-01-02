@@ -11,7 +11,8 @@ from . import base, bibliotheque, comptes, grimmory
 from .texte import norm
 
 journal = logging.getLogger("tomarr")
-FRAIS = 300  # au-delà, on relit chez Grimmory, sans faire attendre
+FRAIS, REPOS = 300, 1800  # au-delà, on redemande à Grimmory, sans faire attendre : toutes les cinq minutes pour qui est là, toutes les demi-heures pour les autres
+TOUT = 6 * 3600  # une note ou une étagère changée dans Grimmory ne se voit pas à la trace : tout se relit de temps en temps
 STATUTS = {"lu": "READ", "nonlu": "UNREAD", "encours": "READING", "pause": "PAUSED", "abandon": "ABANDONED"}
 LUS = {"READ": "lu", "READING": "encours", "RE_READING": "encours", "PARTIALLY_READ": "encours", "PAUSED": "pause", "WONT_READ": "abandon", "ABANDONED": "abandon"}
 _sessions, _etats, _verrous, _rates = {}, {}, {}, {}
@@ -114,6 +115,24 @@ def _part(x):
     return max((float(p.get("percentage") or 0) for p in (x.get(k) or {} for k in ("epubProgress", "pdfProgress", "cbxProgress", "audiobookProgress"))), default=0)
 
 
+def _trace(u):
+    """Ses livres en cours et finis, en deux petites questions. Tant qu'elle ne change pas, relire toute la bibliothèque n'apprendrait rien : pour neuf personnes, Grimmory ne faisait plus que ça."""
+    r = []
+    try:
+        with client(u) as c:
+            for s in ("READING", "READ"):
+                d = c.appel("GET", "/app/books", params={"page": 0, "size": 100, "status": s})
+                if any(x.get("readStatus") != s for x in d["content"]):
+                    return None  # ce Grimmory ne sait pas trier ainsi
+                r.append([d["totalElements"], sorted(json.dumps([x["id"], x.get("readProgress"), x.get("lastReadTime"), x.get("personalRating")]) for x in d["content"])])
+    except (grimmory.Erreur, TypeError, KeyError):
+        return None
+    return json.dumps(r)
+
+
+_places = threading.Semaphore(2)  # deux relectures entières à la fois, pas neuf
+
+
 def _lire_grimmory(u):
     """{livre: [statut, part, note, quand, fini]} et ses étagères, d'après Grimmory."""
     with client(u) as c:
@@ -129,6 +148,12 @@ def _lire_grimmory(u):
     return {"livres": etats, "etageres": [{"id": t["id"], "nom": "Favoris" if t["name"] == "Favorites" else t["name"], "livres": ranges.get(t["id"], [])} for t in e if moi is None or t.get("userId") in (None, moi)]}
 
 
+def _etat(i):
+    if i not in _etats:
+        _etats[i] = {"livres": {}, "etageres": [], "quand": 0, "poses": {}, **(base.cache_lire(f"lectures {i}") or {})}
+    return _etats[i]
+
+
 def _relire(i):
     v = _verrous.setdefault(("lire", i), threading.Lock())
     if not v.acquire(blocking=False):
@@ -142,34 +167,36 @@ def _relire(i):
             return
         debut = time.time()
         envoyer(u)
-        r = _lire_grimmory(u)
-        r["quand"] = debut
-        vieux = _etats.get(i) or {}
+        trace, vieux = _trace(u), _etat(i)
+        if trace and vieux.get("trace") == trace and debut - vieux["entier"] < TOUT:
+            vieux["quand"] = debut
+            return
+        with _places:
+            r = _lire_grimmory(u)
+        r.update(quand=debut, entier=debut, trace=trace)
+        vieux = _etat(i)
         for k, (quand, x) in list((vieux.get("poses") or {}).items()):  # ce que tu as fait pendant la relecture passe devant
             if quand > debut:
                 r["livres"][k] = x
         r["poses"] = {k: v for k, v in (vieux.get("poses") or {}).items() if v[0] > debut}
         _etats[i] = r
-        base.cache_ecrire(f"lectures {i}", {k: r[k] for k in ("livres", "etageres", "quand")}, 90 * 86400)
+        base.cache_ecrire(f"lectures {i}", {k: r[k] for k in ("livres", "etageres", "quand", "entier", "trace")}, 90 * 86400)
     except grimmory.Erreur as e:
         journal.info("lectures : %s", e)
-        _etats.setdefault(i, {"livres": {}, "etageres": [], "quand": 0, "poses": {}})["essai"] = time.time()
+        _etat(i)["essai"] = time.time()
     finally:
         v.release()
 
 
 def etats(u, attendre=False):
     """L'état connu, tout de suite ; s'il a vieilli, il se relit à côté."""
-    i = u["id"]
-    if i not in _etats:
-        _etats[i] = {"livres": {}, "etageres": [], "quand": 0, "poses": {}, **(base.cache_lire(f"lectures {i}") or {})}
-    e = _etats[i]
-    if grimmory.actif() and time.time() - max(e["quand"], e.get("essai", 0)) > FRAIS:
+    i, e = u["id"], _etat(u["id"])
+    if grimmory.actif() and time.time() - max(e["quand"], e.get("essai", 0)) > (FRAIS if time.time() - (u.get("vu") or 0) < 900 else REPOS):
         if attendre or not e["quand"] and u["grim_nom"]:
             _relire(i)
         else:
             threading.Thread(target=_relire, args=(i,), daemon=True, name="lectures").start()
-    e = _etats[i]
+    e = _etat(i)
     return {"livres": _meler(i, e), "etageres": e["etageres"], "pret": bool(e["quand"]) or not grimmory.actif()}
 
 
@@ -192,12 +219,13 @@ def _meler(i, e):
 
 def _poser(u, livre, **k):
     """Retient tout de suite un geste, sans attendre la prochaine relecture."""
-    e = _etats.setdefault(u["id"], {"livres": {}, "etageres": [], "quand": 0, "poses": {}})
+    e = _etat(u["id"])
     x = list(e["livres"].get(str(livre)) or ["", 0, None, 0, 0])
     for c, v in k.items():
         x[("statut", "part", "note", "quand", "fini").index(c)] = v
     e["livres"][str(livre)] = x
     e.setdefault("poses", {})[str(livre)] = (time.time(), x)
+    e["trace"] = None
 
 
 # ---------- la page où l'on est ----------
@@ -318,7 +346,7 @@ def etagere(u, geste, i=None, nom="", ajouter=(), retirer=()):
             for l, a, b in ((ajouter, [i], []), (retirer, [], [i])):
                 if l:
                     c.appel("POST", "/books/shelves", json={"bookIds": list(l), "shelvesToAssign": a, "shelvesToUnassign": b}, patience=60)
-    e = _etats.setdefault(u["id"], {"livres": {}, "etageres": [], "quand": 0, "poses": {}})
+    e = _etat(u["id"])
     l = [dict(x) for x in e["etageres"]]
     if geste == "creer":
         l.append({"id": r["id"], "nom": nom, "livres": []})
@@ -329,7 +357,7 @@ def etagere(u, geste, i=None, nom="", ajouter=(), retirer=()):
             x["nom"] = nom
         elif x["id"] == i:
             x["livres"] = [b for b in dict.fromkeys([*x["livres"], *ajouter]) if b not in retirer]
-    e["etageres"] = l
+    e["etageres"], e["trace"] = l, None
     return r["id"] if geste == "creer" else i
 
 
