@@ -67,10 +67,10 @@ export function delai(parent, ms) {
   if (parent?.aborted) stop(); parent?.addEventListener("abort", stop);
   return { signal: a.signal, tard: () => tard, fin() { clearTimeout(t); parent?.removeEventListener("abort", stop); } };
 }
-export function annoncer(t, ko, geste) {  /* geste : [nom, fonction], le temps de se raviser */
+export function annoncer(t, ko, geste, long) {  /* geste : [nom, fonction], le temps de se raviser */
   const d = h("div", { class: ko ? "ko" : "" }, t, geste && h("button", { type: "button", onclick: async () => { d.remove(); try { await geste[1](); } catch (x) { annoncer(majuscule(x.message), true); } } }, geste[0]));
   const la = document.getElementById("annonces"); la.append(d); for (const s of ["div:not(.ko)", "div.ko"]) [...la.querySelectorAll(s)].slice(0, -2).forEach(x => x.remove());  // les deux derniers suffisent
-  setTimeout(() => d.remove(), ko || geste ? 7000 : 3500);
+  setTimeout(() => d.remove(), ko || geste || long ? 7000 : 3500);
 }
 export const minuscule = t => t ? t[0].toLowerCase() + t.slice(1) : t;
 /* « Parce que tu aimes Dune » : sur une carte étroite, c'est Dune qu'il faut pouvoir lire */
@@ -182,6 +182,9 @@ export function fenetre(titre, attrs = {}) {
   document.body.append(d); return d;
 }
 
+/* sous une couverture : deux noms quand ils tiennent, sinon le premier, entier */
+export const signataires = (l, place = 19) => { const noms = typeof l === "string" ? l.split(", ") : l || [], deux = noms.slice(0, 2).join(", "); return deux.length > place ? noms[0] : deux; };
+
 /* ---------- images ---------- */
 /* toutes les images passent par Tomarr, déjà à la bonne taille : rien ne part d'ici vers un autre site.
    timbre : une ligne. petite : une étagère. moyenne : une carte. grande : la page du livre */
@@ -204,9 +207,21 @@ export function apprendre(o) {
    Une rangée qui défile (`seule`) n'a qu'une hauteur, celle de la feuille de style. Un mur pose ses livres ligne par ligne, autant qu'il en faut pour tomber juste au bord : l'écart s'ajuste d'abord, la hauteur ensuite, et de très peu.
    Tant qu'une image n'est pas là, sa forme est supposée. Quand elle arrive, sa ligne se resserre d'un rien avec les mêmes livres : aucun ne change de ligne sous les yeux */
 const SUPPOSEES = { audio: 1, bd: 1.34, webtoon: 1.33, manga: 1.48, comic: 1.53 }, groupes = new Set(), borne = (a, x, b) => Math.max(a, Math.min(b, x)), milieu = l => l.sort((a, b) => a - b)[l.length >> 1]; let prevu = 0;
+/* Mesurer l'écran juste après l'avoir modifié oblige le navigateur à tout remettre en forme, à chaque fois : on lit tout d'abord, puis on écrit tout, une seule fois par dessin */
 const egaliser = g => { groupes.add(g); prevu ||= requestAnimationFrame(() => { prevu = 0; const l = [...groupes]; groupes.clear(); l.map(x => x()).forEach(poser => poser?.()); }); };
-/* la taille de couverture choisie par la personne, et le nombre de livres par ligne qu'elle donne : elle le change toujours, sur un téléphone aussi */
-export const echelle = () => +getComputedStyle(document.documentElement).getPropertyValue("--gr") || 1;
+/* la taille de couverture choisie par la personne, et le nombre de livres par ligne qu'elle donne : elle le change toujours, sur un téléphone aussi. Les mêmes nombres que dans app.css */
+export const ECHELLES = { petite: .78, grande: 1.32 }, echelle = () => ECHELLES[document.documentElement.dataset.taille] || 1;
+let largeur = innerWidth; addEventListener("resize", () => { largeur = innerWidth; }, { passive: true });
+/* jusqu'où la page a défilé, tenu à jour par le défilement lui-même : le demander au navigateur l'oblige à tout remettre en forme */
+let hauteur = 0; addEventListener("scroll", () => { hauteur = scrollY; }, { passive: true }); const defiler = y => { hauteur = y; window.scrollTo(0, y); };
+/* la largeur d'un mur est celle du mur d'avant au même endroit, d'une visite à l'autre aussi. Quand elle se trompe, il se range une seconde fois, avant que l'écran se dessine.
+   Les couvertures d'une rangée sont-elles petites ? Su d'avance de la même façon : elle naît avec les bonnes tailles */
+const larges = new Map(), minces = new Map(); let aGarder = 0;
+try { const g = JSON.parse(localStorage.getItem("tomarr-places") || "{}"); if (g.e === EDITION) { for (const [k, v] of g.l) larges.set(k, v); for (const [k, v] of g.m) minces.set(k, v); } } catch { /* illisible : tout se mesure comme la première fois */ }
+function tenir(m, k, v) {
+  m.delete(k); m.set(k, v); if (m.size > 60) m.delete(m.keys().next().value);
+  aGarder ||= setTimeout(() => { aGarder = 0; try { localStorage.setItem("tomarr-places", JSON.stringify({ e: EDITION, l: [...larges], m: [...minces] })); } catch { /* plus de place */ } }, 2000);
+}
 export function parLigne(L, base, g, gr) {
   const n = Math.max(2, Math.floor((L + g + .2) / (base + g))), k = Math.round((L + g) / ((L - (n - 1) * g) / n * gr + g));
   return gr < 1 ? Math.max(n + 1, k) : gr > 1 ? Math.max(2, Math.min(n - 1, k)) : n;
@@ -224,30 +239,37 @@ export function niveler(e, seule) {
   const formesDe = l => {
     const ici = e.closest("[data-g]")?.dataset.g || "", audio = e.matches(".carres"), m = {}, g = l.map(c => audio || c.matches(".carre") ? "audio" : c.dataset.g || ici);
     l.forEach((c, i) => { const r = connue(c); if (r) { (m[g[i]] ||= []).push(r); (m.tous ||= []).push(r); } }); for (const k in m) m[k] = m[k].length > 2 ? milieu(m[k]) : 0;
-    const f = l.map((c, i) => { const f = borne(.7, connue(c) || prevues.get(c) || m[g[i]] || !c.dataset.g && m.tous || SUPPOSEES[g[i]] || 1.5, 1.9); prevues.set(c, f); return f; });
+    const f = l.map((c, i) => { const f = +borne(.7, connue(c) || prevues.get(c) || m[g[i]] || !c.dataset.g && m.tous || SUPPOSEES[g[i]] || 1.5, 1.9).toFixed(3); prevues.set(c, f); return f; });
     /* `type` : la forme d'un livre ordinaire dans cette rangée. 0 s'il n'y a que de l'audio, qui prend alors toute sa place */
     const sons = g.map(x => x === "audio"), livres = f.filter((_, i) => !sons[i]); return { f, sons, type: livres.length && livres.length < f.length ? borne(1.3, milieu(livres.slice(0, 40)), 1.6) : 0 };
   };
   const caseDe = (f, son, type) => son ? Math.max(f, type) : f;  // la place d'un livre audio est celle d'un livre
-  const lire_ = () => {
+  /* de petites couvertures : tous les titres de la rangée se resserrent, ou aucun. En « Petites », ou sur un téléphone étroit : le titre prend la largeur et le bouton passe sur la couverture */
+  const serrer = l => { e.classList.toggle("menue", l < 128); e.classList.toggle("infime", document.documentElement.dataset.taille === "petite" || l < (largeur > 820 ? 96 : 108)); };
+  const sorte = () => `${e.matches(".grande")} ${e.matches(".carres")} ${document.documentElement.dataset.taille} ${largeur} ${!!e.closest(".a-completer")}`;
+  /* la hauteur d'une rangée ne change qu'avec l'écran ou les réglages : lue une fois la page en forme, quand cela ne coûte rien */
+  const jauger = () => { const haut = e.querySelector(".livre .dos")?.offsetHeight; if (haut && !e.matches(".peu")) { const l = haut / (e.matches(".carres") ? 1 : 1.5); if (minces.get(sorte()) !== l) tenir(minces, sorte(), l); serrer(l); } };
+  const endroit = () => { const p = e.parentElement; return `${e.className.replace(/ ?\b(?:menue|infime)\b/g, "")} | ${p?.className} | ${p?.parentElement?.className} | ${p?.closest("dialog")?.className} ${document.documentElement.dataset.taille} ${largeur}`; };
+  const lire_ = neuves => {
     const mettre = (c, t, f) => mises.get(c) === t ? null : () => { mises.set(c, t); f(c.style); };
-    /* de petites couvertures : tous les titres de la rangée se resserrent, ou aucun. En « Petites », ou sur un téléphone étroit : le titre prend la largeur et le bouton passe sur la couverture */
-    const serrer = l => { e.classList.toggle("menue", l < 128); e.classList.toggle("infime", document.documentElement.dataset.taille === "petite" || l < (innerWidth > 820 ? 96 : 108)); };
     if (seule) {
       const l = [...e.children].filter(c => c.matches(".livre")), rienQueAudio = l.length > 0 && l.every(c => c.matches(".carre"));
       if (rienQueAudio ? !e.matches(".carres") : carree) { carree = rienQueAudio; e.classList.toggle("carres", carree); }  // rien que de l'audio : une étagère de carrés, même si personne ne l'a dit
-      const { f, sons, type } = formesDe(l), q = f.map((x, i) => caseDe(x, sons[i], type).toFixed(3)), faire = q.map((x, i) => mettre(l[i], x, s => s.setProperty("--f", x))), haut = l[0]?.querySelector(".dos")?.offsetHeight;
-      return () => { if (haut) serrer(haut / (e.matches(".carres") ? 1 : 1.5)); faire.forEach(f => f?.()); };
+      const { f, sons, type } = formesDe(l), q = f.map((x, i) => caseDe(x, sons[i], type).toFixed(3)), faire = q.map((x, i) => mettre(l[i], x, s => s.setProperty("--f", x))), su = l.length && minces.get(sorte());
+      return () => { if (su) serrer(su); faire.forEach(f => f?.()); };
     }
-    if (!e.isConnected || !e.offsetWidth) return;
-    const l = [...e.children].filter(c => c.offsetWidth), cartes = l.filter(c => c.matches(".livre,.tome,.gout,.fantome")); if (!cartes.length) return;
+    if (!e.isConnected || !e.firstElementChild) return;
+    const voile = document.body.matches(".masquer") && !!e.closest(".categorie,.accueil"), l = [...e.children].filter(c => !c.hidden && !(voile && c.matches(".livre.complet"))), cartes = l.filter(c => c.matches(".livre,.tome,.gout,.fantome")); if (!cartes.length) return;
     const { f, sons, type } = formesDe(cartes), vraie = new Map(cartes.map((c, i) => [c, f[i]])), audio = new Set(cartes.filter((_, i) => type && sons[i])); if (tete !== cartes[0] || !!type !== melange) { tete = cartes[0]; melange = !!type; forme = type || borne(1, milieu(f.slice(0, 40)), 1.6); }
     const p = new Map(cartes.map((c, i) => [c, caseDe(f[i], audio.has(c), forme)]));
-    const st = getComputedStyle(e), v = (k, d = 0) => parseFloat(st.getPropertyValue(k)) || d, g = v("--ecart", 20), L = v("width") - v("padding-left") - v("padding-right") - .1, n = parLigne(L, v("--base", 136), g, v("--gr", 1)), cle = `${n} ${Math.round(L)}`;
+    const ou = endroit(); let la = larges.get(ou);
+    if (!la) { if (!e.offsetWidth) return; const st = getComputedStyle(e), v = (k, d = 0) => parseFloat(st.getPropertyValue(k)) || d; tenir(larges, ou, la = { g: v("--ecart", 20), L: v("width") - v("padding-left") - v("padding-right") - .1, base: v("--base", 136) }); }
+    const { g, L } = la, n = parLigne(L, la.base, g, echelle()), cle = `${n} ${Math.round(L)}`;
     const lc = (L - (n - 1) * g) / n, H = Math.round(lc * forme), faire = [], suite = new Map(), pc = x => (x / L * 99.99).toFixed(4) + "%", lots = [[]]; for (const c of l) p.has(c) ? lots.at(-1).push(c) : lots.push([]);  // un titre au milieu du mur coupe la ligne
-    const tenue = (lot, i) => { const t = rangs.get(lot[i]); return t?.cle === cle && (t.pleine || i + t.c.length === lot.length) && t.c.every((c, j) => c === lot[i + j]) && lot[i].getBoundingClientRect().top < innerHeight ? t.c.length : 0; };
+    /* une ligne déjà posée garde ses livres. Seule celle dont une forme vient de changer demande où elle est : plus bas que l'écran, elle peut encore se refaire */
+    const tenue = (lot, i, q) => { const t = rangs.get(lot[i]), n = t?.c.length; return t?.cle === cle && (t.pleine || i + n === lot.length) && t.c.every((c, j) => c === lot[i + j]) && (neuves || t.q === q.slice(i, i + n).join() || lot[i].getBoundingClientRect().top < innerHeight) ? n : 0; };
     for (const lot of lots) for (let i = 0, q = lot.map(c => p.get(c)); i < lot.length;) {
-      const { k, l: haut, e: ecart, pleine } = ligne(q, i, H, g, L, n, tenue(lot, i)); suite.set(lot[i], { c: lot.slice(i, i + k), cle, pleine });
+      const { k, l: haut, e: ecart, pleine } = ligne(q, i, H, g, L, n, tenue(lot, i, q)); suite.set(lot[i], { c: lot.slice(i, i + k), q: q.slice(i, i + k).join(), cle, pleine });
       const rang = lot.slice(i, i + k), h = rang.every(c => audio.has(c)) ? haut * Math.max(...rang.map((c, j) => vraie.get(c) / q[i + j])) : haut, hh = h.toFixed(2) + "px";  // une ligne d'audio seulement n'est pas plus haute que ses carrés
       rang.forEach((c, j) => { const r = q[i + j], w = pc(haut / r), m = j ? pc(ecart) : "0", x = (r * h / haut).toFixed(3); faire.push(mettre(c, w + m + hh + x, s => { s.width = w; s.marginLeft = m; s.setProperty("--l", hh); s.setProperty("--f", x); })); }); i += k;
     }
@@ -255,8 +277,23 @@ export function niveler(e, seule) {
   };
   e.ranger = () => lire_()?.(); e.asseoir = (c, r) => { if (Math.abs((prevues.get(c) || 0) - borne(.7, r, 1.9)) > .004) egaliser(lire_); };
   /* des cartes toutes neuves dans un mur : elles se rangent avant que l'écran se dessine, on ne les voit jamais en vrac. Le reste attend le prochain dessin, tous les murs ensemble */
-  const bouge = () => !seule && [...e.children].some(c => !c.style.width && c.offsetWidth && c.matches(".livre,.tome,.gout,.fantome")) ? e.ranger() : egaliser(lire_);
-  new MutationObserver(bouge).observe(e, { childList: true }); new ResizeObserver(bouge).observe(e); egaliser(lire_); return e;
+  const neuve = c => !c.style.width && !c.hidden && c.matches(".livre,.tome,.gout,.fantome");
+  const bouge = () => !seule && e.isConnected && [...e.children].some(neuve) ? lire_(true)?.() : egaliser(lire_);
+  new MutationObserver(bouge).observe(e, { childList: true });
+  new ResizeObserver(([x]) => {
+    if (seule) return jauger();
+    const ou = endroit(), la = larges.get(ou), L = x.contentRect.width - .1; if (!la || L <= 0 || Math.abs(la.L - L) < .6) return;
+    larges.delete(ou); lire_(true)?.();
+  }).observe(e);
+  egaliser(lire_); return e;
+}
+/* un choix change ce que l'on regarde : on revient au début des résultats quand on l'a dépassé, jamais plus haut */
+export const auDebut = e => { if (e.getBoundingClientRect().top < parseFloat(getComputedStyle(e).scrollMarginTop) - 2) e.scrollIntoView({ block: "start", behavior: "instant" }); };
+/* ce qui est plus bas que l'écran se met en forme après ce que l'on voit, un morceau par dessin : la page s'affiche sans attendre sa fin. Une page que l'on retrouve à mi-hauteur se fait d'un coup, pour tomber juste */
+export function apresLEcran(l) {
+  if (S.remonte || l.length < 1) return; for (const e of l) e.classList.add("plus-bas");
+  const suite = [...l], lever = () => { const e = suite.shift(); if (!e) return; e.classList.remove("plus-bas"); requestAnimationFrame(() => setTimeout(lever)); };
+  requestAnimationFrame(() => setTimeout(lever, 60));
 }
 /* tout de suite, avant de remettre la page où elle était */
 export const ranger = (ou = document) => ou.querySelectorAll(".mur,.tomes").forEach(e => e.ranger?.());
@@ -264,23 +301,35 @@ export function asseoir(i, r = i.naturalHeight / i.naturalWidth) {
   if (!(r > 0)) return; const f = borne(.5, r, 2.4).toFixed(3);
   const c = i.closest(".livre,.tome,.gout"); i.style.setProperty("--r", f); if (c) { c.style.setProperty("--r", f); c.parentNode?.asseoir?.(c, +f); } i.parentNode?.former?.(+f);
 }
-/* un livre sans couverture reçoit une reliure de toile, avec son titre et son auteur */
+/* la place d'un mot dans la police des titres, en part de sa taille : un « m » en vaut trois « i », un signe japonais deux lettres */
+const large = m => [...m].reduce((n, c) => n + (c.charCodeAt(0) > 0x2fff ? 1 : /[iljI'’.,:;!|()[\]]/.test(c) ? .26 : /[tfrJ1 -]/.test(c) ? .35 : /[mwMWœŒæÆ@%]/.test(c) ? .76 : /[\p{Lu}&]/u.test(c) ? .55 : .49), 0);
+/* combien de lignes prennent ces mots quand leur taille vaut `f`, en part de la largeur */
+const enLignes = (mots, f) => { let n = 1, x = 0; for (const m of mots) { if (x && x + m > 1 / f) { n++; x = 0; } x += m + .2; } return n; };
+/* un livre sans couverture reçoit une reliure de toile, avec son auteur et son titre : aussi grand que possible, sans couper un mot ni déborder */
 export function sansImage(texte, qui) {
   let s = 0; for (const c of texte) s = (s * 31 + c.charCodeAt(0)) >>> 0;
-  return h("span", { class: "sans-image", style: `--s:${s % 12 * 30 + 10}` }, h("b", { translate: "no" }, texte), qui && h("small", { translate: "no" }, qui));
+  const mots = texte.replace(/[\u3000-\uffef]/g, " $& ").split(/[\s-]+/).filter(Boolean).map(large); let f = Math.max(.085, Math.min(.3, .96 / Math.max(1, ...mots)));
+  while (f > .09 && enLignes(mots, f) * 1.06 * f > .94) f -= .01;
+  return h("span", { class: "sans-image", style: `--s:${s % 12 * 30 + 10};--f:${f.toFixed(3)}` }, h("b", { translate: "no" }, texte), qui && h("small", { translate: "no" }, qui));
 }
+/* une couverture en chemin n'est qu'une place. Son titre ne s'y écrit que si elle tarde, ou si elle n'existe pas : mis en forme d'avance, pour personne, il coûtait plus cher que tout le reste de la page */
+const tardives = new Map(); let tard = 0;
+const guetterTard = () => { tard ||= setTimeout(() => { tard = 0; const t = performance.now(); for (const [e, quand] of tardives) if (!e.dire || !e.isConnected && t - quand > 5000) tardives.delete(e); else if (e.isConnected && t - quand > 600) { tardives.delete(e); e.dire(); } if (tardives.size) guetterTard(); }, 300); };
+const enChemin = (texte, qui) => { const e = h("span", { class: "sans-image arrive" }); e.dire = () => { e.dire = null; const plein = sansImage(texte, qui); for (const k of ["--s", "--f"]) e.style.setProperty(k, plein.style.getPropertyValue(k)); e.append(...plein.childNodes); }; return e; };
+/* l'étiquette d'une couverture. Elle se mesure elle-même : ses mots de trop s'effacent quand elle est étroite */
+export const obi = (classe, texte, titre) => h("span", { class: "obi " + classe, title: titre || null }, h("span", {}, texte));
 /* `src` : une adresse, ou plusieurs par ordre de préférence */
 export function image(src, texte, tot, t = "petite", qui = "") {
   const l = [...new Set([src].flat().filter(Boolean).map(u => vignette(u, t)))]; if (!l.length) return sansImage(texte, qui);
-  const attente = dejaVue(src, t) || sansImage(texte, qui); if (attente.matches(".sans-image")) attente.classList.add("arrive");
+  const attente = dejaVue(src, t) || enChemin(texte, qui);
   /* le titre tient la place. L'image se pose dès qu'elle est là ; si le catalogue ne répond pas, on redemande deux fois, plus tard, sans le montrer */
   const chercher = async (tour = 0) => {
-    let peut = false;
+    let peut = false; if (attente.dire) { tardives.set(attente, performance.now()); guetterTard(); }
     for (const u of l) {
       try { const i = await charger(u, attente); vues.set(u, i.naturalHeight / i.naturalWidth); if (vues.size > 4000) vues.delete(vues.keys().next().value); return poser(attente, i); }
       catch (x) { peut ||= x !== "vide"; }
     }
-    attente.classList.remove("arrive");
+    attente.classList.remove("arrive"); attente.dire?.();
     if (peut && tour < 2) setTimeout(() => attente.isConnected ? chercher(tour + 1) : enVue(attente, () => chercher(tour + 1)), [5000, 25000][tour]);
   };
   const la = l.find(u => vues.has(u));
@@ -364,8 +413,12 @@ export const lue = g => !S.etat?.ecran?.sans.includes(g);
 let encre = "", pinceau = null;
 export function poserTete() {
   const r = document.documentElement, n = S.ecran?.noeud, tete = coquille?.main.isConnected && document.querySelector(".tete");
-  r.classList.toggle("aplatie", !!tete && scrollY <= 90 && !!n && (n.matches(".fiche") || !!n.querySelector(".enseigne")));
-  if (!tete) return;
+  r.classList.toggle("aplatie", !!tete && hauteur <= 90 && !!n && (n.matches(".fiche") || !!n.querySelector(".enseigne")));
+  if (tete) bordure ||= requestAnimationFrame(() => setTimeout(teindreBord));
+}
+/* le bord de la fenêtre prend la couleur de l'en-tête, une fois la page dessinée : la demander plus tôt la ferait calculer deux fois */
+let bordure = 0; function teindreBord() {
+  bordure = 0; const tete = document.querySelector(".tete"); if (!tete) return;
   const c = getComputedStyle(tete).backgroundColor; if (c === encre) return; encre = c;
   pinceau ||= Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true });
   pinceau.fillStyle = c; pinceau.fillRect(0, 0, 1, 1); document.querySelector("meta[name=theme-color]").content = `rgb(${[...pinceau.getImageData(0, 0, 1, 1).data].slice(0, 3).join(",")})`;
@@ -521,15 +574,15 @@ function memoriser(etat) {
 }
 /* une page qui n'est plus gardée se refait : elle redescend où on l'avait laissée dès qu'elle est assez longue, sauf si on l'a touchée avant */
 function redescendre(y) {
-  const cle = S.cle, touches = ["wheel", "touchstart", "pointerdown", "keydown"], stop = () => { veille.disconnect(); clearTimeout(fin); touches.forEach(t => removeEventListener(t, stop)); };
-  const voir = () => { if (S.cle !== cle) return stop(); if (document.documentElement.scrollHeight - innerHeight >= y - 4) { scrollTo(0, y); stop(); } }, veille = new ResizeObserver(voir), fin = setTimeout(stop, 8000);
+  const cle = S.cle, touches = ["wheel", "touchstart", "pointerdown", "keydown"], stop = () => { S.remonte = false; veille.disconnect(); clearTimeout(fin); touches.forEach(t => removeEventListener(t, stop)); };
+  const voir = () => { if (S.cle !== cle) return stop(); if (document.documentElement.scrollHeight - innerHeight >= y - 4) { defiler(y); stop(); } }, veille = new ResizeObserver(voir), fin = setTimeout(stop, 8000);
   touches.forEach(t => addEventListener(t, stop, { passive: true })); veille.observe(racine);
 }
 const noterY = () => { if (S.cle && history.state?.cle === S.cle) history.replaceState({ ...history.state, y: Math.round(scrollY) }, ""); };
 /* une page ouverte par quelqu'un d'autre sur cet appareil ne revient pas */
 export const sienne = e => !e || !e.de || e.de === moi().id ? e : history.replaceState(null, "", "/");
 /* rechargée, ou retrouvée après un autre site : la même place aussi */
-addEventListener("pagehide", () => { try { sessionStorage.setItem("tomarr-place", `${S.cle} ${Math.round(scrollY)}`); } catch { /* navigation privée */ } });
+addEventListener("pagehide", () => { try { sessionStorage.setItem("tomarr-place", `${S.cle} ${Math.round(hauteur)}`); } catch { /* navigation privée */ } });
 const placeDe = e => { let l = []; try { l = (sessionStorage.getItem("tomarr-place") || "").split(" "); sessionStorage.removeItem("tomarr-place"); } catch { /* navigation privée */ } return e.vue === "lire" ? 0 : l[0] === e.cle ? +l[1] : e.y || 0; };
 /* une page remplace l'autre d'un coup : deux pages en transparence l'une sur l'autre se lisent mal. Seule la couverture que l'on ouvre glisse jusqu'à sa fiche, et en revient */
 const choisie = n => n?.querySelector("[style*=view-transition-name]"), glisse = (e, garde) => document.startViewTransition && !doux.matches && document.visibilityState === "visible" && (garde ? S.ecran?.vue === "fiche" && choisie(garde.noeud) : e.vue === "fiche" && choisie(S.ecran?.noeud));
@@ -554,18 +607,18 @@ export function afficher(e, retour) {
   const garde = retour && ecrans.get(e.cle);
   S.fermerLecture?.();  // le livre ouvert par-dessus se referme avant que la page change
   const changer = () => {
-    S.cle = e.cle;
+    S.cle = e.cle; S.mesurer?.(garde?.vue || e.vue, !!garde);
     if (garde) {
       S.ecran = garde; S.jeton = garde.jeton; S.genre = garde.genre;
       monter().main.replaceChildren(garde.noeud); situer(garde.vue);
       if (["recherche", "chez"].includes(garde.vue)) { coquille.champ.value = garde.texte || garde.q || e.q; coquille.effacer.hidden = false; }
       couleur(garde.couleur); if (garde.teint) teindre(garde.teint);
       for (const [t, left, top] of garde.places) t.scrollTo({ left, top, behavior: "instant" });
-      window.scrollTo(0, garde.y); poserTete(); S.ecran.revenir?.(); return;
+      defiler(garde.y); poserTete(); S.ecran.revenir?.(); return;
     }
-    window.scrollTo(0, 0);
+    defiler(0);
     if (S.hors) e = S.sansReseau(e);
-    const y = placeDe(e); (S.vues[e.vue] || S.vues.accueil)(e); if (y > 0) redescendre(y);
+    const y = placeDe(e); S.remonte = y > 0; (S.vues[e.vue] || S.vues.accueil)(e); if (y > 0) redescendre(y);
   };
   if (!glisse(e, garde)) return changer(); const t = document.startViewTransition(changer); t.ready.catch(() => {}); t.finished.catch(() => {});  // un navigateur qui renonce à l'effet change quand même de page
 }
@@ -574,7 +627,7 @@ addEventListener("pointerdown", e => { if (S.ecran?.noeud.contains(e.target)) S.
 export function fixe(f) {
   const la = S.ecran?.noeud; if (!la?.isConnected) return f();
   const vu = e => { const r = e.getBoundingClientRect(); return r.height > 0 && r.bottom > 80 && r.top < innerHeight - 40; };
-  const reperes = (S.ecran.doigt || []).filter(e => la.contains(e) && vu(e)); if (scrollY > 80) reperes.push(...[...la.querySelectorAll(".page>*,section")].filter(vu).sort((a, b) => Math.abs(a.getBoundingClientRect().top - 80) - Math.abs(b.getBoundingClientRect().top - 80)).slice(0, 4));
+  const reperes = (S.ecran.doigt || []).filter(e => la.contains(e) && vu(e)); if (hauteur > 80) reperes.push(...[...la.querySelectorAll(".page>*,section")].filter(vu).sort((a, b) => Math.abs(a.getBoundingClientRect().top - 80) - Math.abs(b.getBoundingClientRect().top - 80)).slice(0, 4));
   const avant = reperes.map(e => e.getBoundingClientRect().top), r = f(); if (reperes.length) ranger(); const k = reperes.findIndex(e => e.isConnected && e.offsetHeight);
   if (k >= 0) { const d = reperes[k].getBoundingClientRect().top - avant[k]; if (Math.abs(d) >= 1) scrollBy({ top: d, behavior: "instant" }); }
   return r;
