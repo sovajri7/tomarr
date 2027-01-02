@@ -142,9 +142,11 @@ def _a_demander(u):
 
 
 @routes.get("/api/accueil")
-async def accueil(req: Request, seulement: str = ""):
+async def accueil(req: Request, seulement: str = "", genre: str = ""):
     """Tout l'accueil. Une section plus lente que les autres ne retient personne : `attend` la nomme, et l'écran la redemande seule."""
     u = comptes.moi()
+    if seulement == "bacs" and genre in CATEGORIES:  # « Que lire ? » pour la catégorie choisie en haut de la page
+        return repondre(req, {"sections": {"bacs": await asyncio.to_thread(chezsoi.bacs, u, genre)}, "attend": []})
     p = await asyncio.to_thread(plan, u)
     voulues = [x["id"] for x in p if x["vu"] and a_calculer(x["id"]) and (not seulement or x["id"] in seulement.split(","))]
     taches = {}
@@ -232,10 +234,11 @@ async def boucle():
             for u in [x for x in await asyncio.to_thread(comptes.toutes) if x["actif"] and x["vu"] > time.time() - 3 * 86400]:
                 comptes.courant.set(u)
                 await _dates(u)
-                await asyncio.to_thread(chezsoi.candidats, u)
+                await asyncio.to_thread(chezsoi.preparer, u)
+                await asyncio.to_thread(parcourir.collection)
                 await asyncio.sleep(1)
         except Exception as e:
             journal.warning("accueil préparé d'avance : %s", type(e).__name__)
         finally:
             comptes.courant.set(None)
-        await asyncio.sleep(300)
+        await asyncio.sleep(60)  # quand rien n'a bougé, ce tour ne coûte rien
