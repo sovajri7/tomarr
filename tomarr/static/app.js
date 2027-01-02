@@ -1,5 +1,6 @@
 import { LANGUE, prete, changerLangue } from "./langue.js";
 import { S, GENRES, racine, h, api, afficher, quitter, demonter, annoncer, masquer, teinte, allure, fichier, majuscule, poserTete, aller, sienne } from "./outils.js";
+import "./carnet.js";
 import { oublierAccueil } from "./accueil.js";
 import { oublierRayons } from "./decouvrir.js";
 import "./recherche.js";
