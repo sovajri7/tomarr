@@ -211,6 +211,19 @@ def _nom(scope):
     return f"{scope['method']} {route}" + ("?" + "&".join(plus) if plus else "")
 
 
+# Une page se reconnaît à son nom. Son adresse reste écrite dans le détail de la ligne.
+LIEUX = {**dict.fromkeys(("rayon", "parcourir", "catalogue", "catalogues"), "Liste de Découvrir"), **dict.fromkeys(("accueil", "quelire", "alire", "envies"), "Accueil"), **dict.fromkeys(("bibliotheque", "livres", "complet"), "Bibliothèque"),
+         **dict.fromkeys(("image", "couverture", "photo", "logo", "portrait", "galerie", "v"), "Image"), **dict.fromkeys(("moi", "gouts", "compte", "lectures", "envie"), "Compte"), **dict.fromkeys(("liseuses", "liseuse", "opds", "envois"), "Liseuses"),
+         **dict.fromkeys(("personnes", "invitations", "invitation", "inscription", "inscriptions", "oubli", "oublis"), "Personnes"), **dict.fromkeys(("listes", "etageres"), "Mes listes"), **dict.fromkeys(("auteur", "auteurs"), "Page d'un auteur"),
+         **dict.fromkeys(("telechargements", "telecharger", "reprendre", "depots"), "Téléchargements"), **dict.fromkeys(("demandes", "souhaits", "veilles", "ronde"), "Demandes"), **dict.fromkeys(("versions", "essai"), "Recherche dans les sources"),
+         "fiche": "Page d'un livre", "serie": "Page d'une série", "livre": "Livre de la bibliothèque", "autour": "Suggestions sous un livre", "recherche": "Recherche", "fouiller": "Recherche à la main", "calendrier": "Calendrier", "communaute": "Communauté", "comparer": "Comparaison",
+         "apports": "Dépôt d'un livre", "etat": "Ouverture de Tomarr", "sources": "Sources", "reglages": "Réglages", "journal": "Journal", "lien": "Liens", "liens": "Liens", "grimmory": "Grimmory", "courriel": "E-mails"}
+
+
+def _lieu(nom):
+    return LIEUX.get(m[1] if (m := re.match(r"\w+ /(?:api/)?([\w-]+)", nom)) else "", nom)
+
+
 class Chrono:
     """Mesure chaque réponse. Le navigateur apprend par l'en-tête `Server-Timing` la part du serveur ; le reste, c'est le réseau."""
     def __init__(self, app):
@@ -233,7 +246,7 @@ class Chrono:
         try:
             await self.app(scope, recevoir, rendre)
         except Exception as e:
-            noter("erreur", f"{_nom(scope)} : {type(e).__name__}", grave=True, dit=str(e)[:300], trace=_trace(e))
+            noter("erreur", f"{_lieu(_nom(scope))} : {type(e).__name__}", grave=True, dit=str(e)[:300], adresse=_nom(scope), trace=_trace(e))
             raise
         finally:
             fil = bool(RE_FIL.search(scope["path"]))
@@ -241,9 +254,9 @@ class Chrono:
             if not scope["path"].startswith("/sante"):
                 _retenir(_reponses, re.sub(r"/\d+(?=/|$|\?)", "/#", nom), ms)
             if etat >= 500 or ms > (1500 if fil else 400):
-                noter("erreur" if etat >= 500 else "lent", nom, ms=round(ms), etat=etat, ko=round(octets / 1000) or None)
+                noter("erreur" if etat >= 500 else "lent", _lieu(nom), ms=round(ms), etat=etat, ko=round(octets / 1000) or None, adresse=nom)
             elif etat in (400, 403, 409, 413, 422) and scope["path"].startswith("/api/") and scope["path"] not in ("/api/connexion", "/api/motdepasse"):
-                noter("note", f"{nom} : refusé ({etat})", ms=round(ms))
+                noter("note", f"{_lieu(nom)} : refusé ({etat})", ms=round(ms), adresse=nom)
 
 
 LENTE = 6  # secondes : au-delà, la réponse d'un site est notée seule
@@ -310,7 +323,8 @@ def _veiller(boucle):
 
 
 def _base_lente(requete, s):
-    noter("lent", "Base : " + re.sub(r"\s+", " ", requete)[:160], ms=round(s * 1000))
+    r = re.sub(r"\s+", " ", requete).strip()
+    noter("lent", "Lecture de la base" if r[:6].upper() in ("SELECT", "PRAGMA") else "Écriture dans la base", ms=round(s * 1000), requete=r[:160])
 
 
 def ouvrir(boucle=None):
