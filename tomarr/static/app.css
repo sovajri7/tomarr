@@ -82,7 +82,7 @@ h2{font-size:22px;line-height:1.2;font-weight:750;font-stretch:84%;letter-spacin
 .rayonnages{display:grid;grid-template-columns:214px minmax(0,1fr);gap:32px;align-items:start;margin-top:20px}
 .rayonnages>.allees button{gap:9px;padding:3px 9px 3px 10px;letter-spacing:-.006em}.rayonnages>.allees{position:sticky;top:calc(var(--tete) + 8px);max-height:calc(100vh - var(--tete) - 14px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--haut) transparent;margin-left:-10px;padding-bottom:20px}
 /* les livres occupent toujours au moins l'écran : un choix qui en laisse peu ne fait pas remonter la page */
-.contenu-rayon,.collection .contenu-rayon>.onglets{scroll-margin-top:calc(var(--tete) + 8px)}.contenu-rayon>div:last-child{min-height:calc(100vh - var(--tete) - 54px);overflow-anchor:none}.resultats{scroll-margin-top:calc(var(--tete) + 52px)}.tout-voir{display:none!important}.allees .trait{width:72%}
+.contenu-rayon,.collection .contenu-rayon>.onglets{scroll-margin-top:calc(var(--tete) + 8px)}.contenu-rayon>div:last-child{min-height:calc(100vh - var(--tete) - 54px);overflow-anchor:none}.resultats{scroll-margin-top:calc(var(--tete) + 68px)}.tout-voir{display:none!important}.allees .trait{width:72%}
 .signal{flex:none;display:grid;place-items:center;color:oklch(var(--sl) var(--sc) var(--s))}.signal svg{width:19px;height:19px}
 .allees button{display:flex;align-items:center;gap:10px;width:100%;min-height:31px;padding:3px 10px;border-radius:8px;font-size:15px;line-height:1.2;font-weight:550;text-align:left}.allees button:hover{background:var(--pose)}
 .allees button[aria-pressed=true]{background:var(--c);color:var(--fond);font-weight:700}.allees button[aria-pressed=true] .signal{color:inherit}
