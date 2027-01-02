@@ -326,8 +326,8 @@ def _ressemble(o, x):
     return max(n, dedans * 0.95) + 0.3 * auteur
 
 
-async def _catalogue(x, genre):
-    """Les fiches qui ressemblent à ce livre, la plus sûre d'abord."""
+async def _catalogue(x, genre, sien=None):
+    """Les fiches qui ressemblent à ce livre, la plus sûre d'abord. `sien` : ce qui suffit à dire que c'est lui."""
     l = {}
 
     async def demander(q, g):
@@ -345,10 +345,10 @@ async def _catalogue(x, genre):
         portee = genre if genre in ("livre", "audio") else "tout"
         q = x["serie"] or x["titre"] or x["du_nom"]
         await demander(q, portee)
-        if not any(_ressemble(o, x) >= 1 for o in l.values()) and norm(q) != norm(x["du_nom"]):
+        if not any(_ressemble(o, x) >= 1 or sien and sien(o) for o in l.values()) and norm(q) != norm(x["du_nom"]):
             await demander(x["du_nom"], portee)
     famille = DESSINES if x["dessin"] else (genre,)
-    notes = sorted(((_ressemble(o, x), o) for o in l.values() if o["genre"] in famille and adultes.visible(o)), key=lambda c: (-round(c[0], 2), c[1]["genre"] != genre, not c[1]["est_serie"] if x["numeros"] else c[1]["est_serie"], not c[1]["image"]))
+    notes = sorted(((max(_ressemble(o, x), 0.9 if sien and sien(o) else 0), o) for o in l.values() if o["genre"] in famille and adultes.visible(o)), key=lambda c: (-round(c[0], 2), c[1]["genre"] != genre, not c[1]["est_serie"] if x["numeros"] else c[1]["est_serie"], not c[1]["image"]))
     return [{**o, "_n": n} for n, o in notes if n >= 0.7][:5]
 
 
