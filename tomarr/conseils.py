@@ -391,18 +391,34 @@ async def calculer(u, vite=False):
     return await asyncio.to_thread(lambda: _meler(_trier(u, l), parts(u) if u else {}))
 
 
+_gardees = {}  # personne -> (jusqu'à quand sa liste vaut, la liste)
+
+
+def _gardee(i):
+    """Huit cents livres et leurs résumés : ils ne se rouvrent que quand ils ont changé, pas une fois par rangée de l'accueil."""
+    l, x = base.sql("SELECT expire FROM cache WHERE cle=? AND expire>?", f"conseils {i}", time.time()), _gardees.get(i)
+    if not l:
+        return None
+    if not x or x[0] != l[0]["expire"]:
+        x = (l[0]["expire"], base.cache_lire(f"conseils {i}"))
+        for k in list(_gardees)[:-5]:
+            _gardees.pop(k, None)
+        _gardees[i] = x
+    return x[1]
+
+
 async def pour(u):
     """La liste entière, tout de suite quand on l'a déjà : celle d'hier s'affiche pendant que celle du jour se prépare."""
     from . import rayons
     i = u["id"] if u else 0
-    v = base.cache_lire(f"conseils {i}")
+    v = await asyncio.to_thread(_gardee, i)
     if v and v.get("forme") != FORME:
         v = None
     if not v or v["quand"] < max(time.time() - JOUR / 2, rayons._perimes.get(i, 0)):
         if i not in _taches or _taches[i].done():
             async def faire():
                 l = await calculer(u)
-                base.cache_ecrire(f"conseils {i}", {"quand": time.time(), "liste": l, "forme": FORME}, (10 * JOUR) if l else 1800)
+                await asyncio.to_thread(base.cache_ecrire, f"conseils {i}", {"quand": time.time(), "liste": l, "forme": FORME}, (10 * JOUR) if l else 1800)
                 vf.prevoir(l[:240], True)
                 relais.prevoir([o["image"] for o in vf.habiller(l[:200])] + [o["image"] for o in l if o["genre"] == "audio"][:40])
                 return l
