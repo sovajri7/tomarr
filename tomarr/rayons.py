@@ -447,7 +447,8 @@ async def rayon(ident, page=1):
     page, source = max(1, min(page, 400)), RAYONS[ident][1]
     if source in ("completer", "frais", "liste", "fonds", "toi"):  # déjà sous la main
         r = await _fabriquer(ident, page)
-        connus.retenir(r["oeuvres"] if source in ("liste", "fonds") else [])
+        if source in ("liste", "fonds"):
+            await asyncio.to_thread(connus.retenir, r["oeuvres"])
         return r
     cle = _cle(ident, page)
     v = await asyncio.to_thread(base.cache_lire, cle)
@@ -490,7 +491,7 @@ async def _garder(cle, ident, page, devant=40):
     await asyncio.to_thread(base.cache_ecrire, cle, v, GARDE if v["oeuvres"] else 1800)
     vf.prevoir(v["oeuvres"][:devant])
     relais.prevoir([o["image"] for o in vf.habiller(v["oeuvres"][:devant])])
-    connus.retenir(v["oeuvres"])
+    await asyncio.to_thread(connus.retenir, v["oeuvres"])
     return v
 
 
