@@ -21,10 +21,10 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import accueil as chez_toi
-from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, calendrier, comics, communaute, comparer, comptes, connus, conseils, demandes, envies, fichiers, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, listes, livres, logos, manuel, miniatures, opds, parcourir, personnes, portraits, pose, qbit, rayons, soin, regles, relais, releve, reponses, ronde, souhaits, sources, suivi, vf
+from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, calendrier, carnet, comics, communaute, comparer, comptes, connus, conseils, demandes, envies, fichiers, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, listes, livres, logos, manuel, miniatures, opds, parcourir, personnes, portraits, pose, qbit, rayons, soin, regles, relais, releve, relire, reponses, ronde, souhaits, sources, suivi, vf
 from . import VERSION
 from .comptes import connecte
-from .texte import FORMATS, GENRES, PARLEES, cle_serie, debut, est_chapitre
+from .texte import FORMATS, GENRES, PARLEES, cle_serie, debut, est_chapitre, sans_et
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logging.getLogger("httpx").setLevel(logging.WARNING)  # ses lignes contiendraient les clés API
@@ -100,6 +100,27 @@ def migrer():
         base.executer("DELETE FROM cache WHERE cle LIKE 'couverture2 %' OR cle LIKE 'rayon4 %' OR cle LIKE 'conseils %' OR cle LIKE 'autour2 %'")
         base.cache_serrer()
         base.ecrire("version", 14)
+    if v < 15:
+        _vers_15()
+
+
+def _vers_15():
+    """« Blake & Mortimer » et « Blake et Mortimer » sont la même série : les noms déjà retenus passent à la même écriture."""
+    nu, avec = "replace(replace(cle, ' et ', ' '), ' and ', ' ')", "(cle LIKE '% et %' OR cle LIKE '% and %')"
+    base.executer(f"UPDATE fonds SET cle={nu} WHERE {avec}")
+    base.executer(f"UPDATE OR REPLACE envies SET cle={nu} WHERE {avec}")
+    base.executer(f"UPDATE OR REPLACE soins SET cle={nu} WHERE {avec} AND (cle LIKE 'serie %' OR cle LIKE 'sorte %' OR cle LIKE 'pages %' OR cle LIKE 'chapitres %')")
+    base.executer(f"UPDATE OR REPLACE cache SET cle={nu} WHERE {avec} AND (cle LIKE 'complet %' OR cle LIKE 'suites3 %')")
+    for u in comptes.toutes():
+        p = {k: {sans_et(c): x for c, x in v.items()} if k in ("ecartes", "discrets", "lecteurs") else v for k, v in u["prefs"].items()}
+        if p != u["prefs"]:
+            comptes.poser(u["id"], prefs=json.dumps(p, ensure_ascii=False))
+    for k in ("partages", "complets", "complets_qui"):
+        if p := base.lire(k, {}):
+            base.ecrire(k, {sans_et(c): x for c, x in p.items()})
+    if l := base.lire("reserves", []):  # une série pour adultes le reste
+        base.ecrire("reserves", list(dict.fromkeys(map(sans_et, l))))
+    base.ecrire("version", 15)
 
 
 def _vers_8():
@@ -164,6 +185,8 @@ async def vie(app):
     sys.setswitchinterval(.001)  # beaucoup de petites réponses à la fois : aucune ne doit retenir les autres
     anyio.to_thread.current_default_thread_limiter().total_tokens = 120
     base.cx()
+    carnet.ouvrir(asyncio.get_running_loop())
+    carnet.noter("note", f"Tomarr {VERSION} démarre")
     migrer()
     installation.relier()
     if not comptes.toutes():
@@ -171,15 +194,18 @@ async def vie(app):
     asyncio.get_running_loop().run_in_executor(None, connus.charger)
     connaitre = asyncio.create_task(asyncio.to_thread(fonds.chauffer))
     connaitre.add_done_callback(lambda t: t.cancelled() or t.exception())
-    taches = [asyncio.create_task(f()) for f in (suivi.boucle, demandes.boucle, rayons.boucle, grimmory.boucle, liens.boucle, soin.boucle, ronde.boucle, chez_toi.boucle, relais.boucle, miniatures.boucle, vf.boucle)]
+    taches = [asyncio.create_task(f()) for f in (suivi.boucle, demandes.boucle, rayons.boucle, rayons.etageres, grimmory.boucle, liens.boucle, soin.boucle, ronde.boucle, chez_toi.boucle, relais.boucle, miniatures.boucle, vf.boucle)]
     await asyncio.to_thread(bibliotheque.charger)
     await asyncio.to_thread(pose.reprendre)
     asyncio.get_running_loop().run_in_executor(None, fichiers.balayer)
     asyncio.get_running_loop().run_in_executor(None, _demandes)  # la page Demandes est prête avant qu'on l'ouvre
     liseuses.ouvrir_atelier()
+    carnet.noter("note", "Tomarr est prêt")
     yield
+    carnet.noter("note", "Tomarr s'arrête")
     for t in taches:
         t.cancel()
+    await asyncio.to_thread(carnet.fermer)
 
 
 app = FastAPI(title="Tomarr", docs_url=None, redoc_url=None, openapi_url=None, lifespan=vie, default_response_class=reponses.Reponse)
@@ -278,9 +304,10 @@ class Compresser:
 
 app.add_middleware(Compresser)
 app.add_middleware(Peser)
+app.add_middleware(carnet.Chrono)
 
 
-for r in (personnes.routes, inscription.routes, chez_toi.routes, souhaits.routes, livres.routes, communaute.routes, listes.routes, identite.routes, grimoire.routes, liseuses.routes, opds.routes, liens.routes, apports.routes, comparer.routes, installation.routes):
+for r in (personnes.routes, inscription.routes, chez_toi.routes, souhaits.routes, livres.routes, communaute.routes, listes.routes, identite.routes, grimoire.routes, liseuses.routes, opds.routes, liens.routes, apports.routes, comparer.routes, installation.routes, relire.routes):
     app.include_router(r)
 
 
@@ -319,8 +346,9 @@ def _marquer(l):
     noms = None  # qui l'a demandé : pour ceux qui s'occupent des demandes, et eux seuls
     for o in l:
         o.update(sources.nom_appris(o))
-        d = demandes.trouver(o)
-        o["demande"] = {"id": d["id"], "suivre": bool(d["suivre"]), "attend": bool(d["voulus"]) or not d["pret"], "priorite": d["priorite"]} if d else {"id": None, "suivre": False, "attend": True, "priorite": 1, "accord": True} if attendus and attendus & demandes.cles(o) else None
+        s = avoir.situer(o) or o  # un album seul est peut-être le tome d'une série demandée
+        d = demandes.trouver(s)
+        o["demande"] = {"id": d["id"], "suivre": bool(d["suivre"]), "attend": bool(d["voulus"]) or not d["pret"], "priorite": d["priorite"]} if d else {"id": None, "suivre": False, "attend": True, "priorite": 1, "accord": True} if attendus and attendus & demandes.cles(s) else None
         if d and d["par"] and u and u["niveau"] >= comptes.MODERER:
             noms = noms or souhaits.nommer()
             o["demande"]["qui"] = noms(d["par"])
@@ -416,6 +444,8 @@ async def rayon(ident: str, page: int = 1):
         raise HTTPException(404, "rayon inconnu")
     try:
         r = await rayons.rayon(ident, page)
+    except sources.TropVite as e:
+        raise HTTPException(503, "Ce rayon se prépare, il arrive.", headers={"Retry-After": str(int(e.secondes) + 1)})
     except Exception as e:
         logging.getLogger("tomarr").warning("rayon %s : %s", ident, type(e).__name__)
         raise HTTPException(502, "Ce rayon ne répond pas pour l'instant.")
@@ -459,6 +489,9 @@ async def auteur(nom: str, famille: str = "livre", ref: str = "", voix: bool = F
     return {"nom": nom, "famille": famille, "ref": ref, "oeuvres": l, "suivi": suivi_}
 
 
+_posees = {}  # la dernière question de chacun
+
+
 @app.get("/api/recherche", dependencies=[Depends(connecte)])
 async def recherche(q: str, genre: str = "tout", vite: bool = False):
     """Une ligne par étape : ce que Tomarr connaît déjà, puis chaque catalogue dès qu'il répond. `vite` s'arrête à la première."""
@@ -466,6 +499,8 @@ async def recherche(q: str, genre: str = "tout", vite: bool = False):
         raise HTTPException(400, "Écris un titre, un auteur ou un ISBN.")
     genre = genre if genre in GENRES else "tout"
     marquer = lambda rayons: {g: _leger(l) for g, l in rayons.items()}
+    debut, qui_cherche = time.perf_counter(), comptes.moi()["id"]
+    _posees[qui_cherche] = (q, debut)
 
     async def flux():
         numero = sources.identifiant(q)
@@ -475,7 +510,9 @@ async def recherche(q: str, genre: str = "tout", vite: bool = False):
             return
         qui = None if numero else asyncio.create_task(auteurs.chercher(q))
         try:
+            premier = None
             async for r in sources.chercher(q, genre):
+                premier = premier or time.perf_counter() - debut
                 r["rayons"] = await asyncio.to_thread(marquer, r["rayons"])
                 if qui and qui.done() and not qui.exception():
                     r["auteurs"], qui = qui.result(), None
@@ -486,6 +523,10 @@ async def recherche(q: str, genre: str = "tout", vite: bool = False):
                     yield json.dumps(relais.avec_aspects(r), ensure_ascii=False) + "\n"
                 except Exception as e:
                     logging.getLogger("tomarr").info("auteurs : %s", type(e).__name__)
+            if _posees.get(qui_cherche) == (q, debut):  # pas une question encore en train de s'écrire
+                n = {g: len(l) for g, l in r["rayons"].items() if l}
+                carnet.noter("recherche", f"« {q} » : {f'{t} résultat' + 's' * (t > 1) if (t := sum(n.values())) else 'rien'}", rien=not n or None, categories=n, dans=genre if genre != "tout" else None, auteurs=[x["nom"] for x in r.get("auteurs") or []][:4], muets=r.get("pannes"),
+                             premier=round((premier or 0) * 1000), ms=round((time.perf_counter() - debut) * 1000))
         except Exception as e:
             logging.getLogger("tomarr").warning("recherche : %s", type(e).__name__)
             yield json.dumps({"erreur": "La recherche n'a pas abouti. Réessaie dans un instant."}) + "\n"
@@ -501,11 +542,30 @@ async def ailleurs(id: str):
         return []
 
 
+@app.post("/api/catalogue", dependencies=[Depends(connecte)])
+async def au_catalogue(titre: str = Body(), auteurs: str = Body(""), genre: str = Body("livre"), isbn: str = Body("")):
+    """Un livre qu'aucun catalogue ne connaît : son titre suffit pour pouvoir le demander. Il n'entre dans la recherche de tous que de la main d'un modérateur."""
+    titre, noms = " ".join(titre[:400].split())[:200], [x for x in (" ".join(a.split())[:80] for a in re.split(r"[,;&]", auteurs[:400])) if x][:6]
+    i = sources.isbn13(isbn[:40]) if isbn.strip() else None
+    if genre not in GENRES or genre == "tout" or not re.search(r"\w", titre):
+        raise HTTPException(400, "Il faut au moins un titre.")
+    if isbn.strip() and not i:
+        raise HTTPException(400, "Un des chiffres de l'ISBN ne va pas avec les autres.")
+    if i:  # son numéro suffit peut-être : un catalogue qui le connaît le décrit mieux que nous
+        with contextlib.suppress(Exception):
+            async with asyncio.timeout(7):
+                async for r in sources.chercher(i):
+                    if l := [o for x in r["rayons"].values() for o in x]:
+                        return {"oeuvre": _leger(l[:1])[0]}
+    o = await asyncio.to_thread(fonds.a_la_main, titre, noms, genre, i, comptes.moi()["niveau"] >= comptes.MODERER)
+    return {"oeuvre": _leger([o], False)[0]}
+
+
 @app.post("/api/fiche", dependencies=[Depends(connecte)])
 async def fiche(oeuvre: dict = Body(), rapide: bool = Body(False)):
     o = _plein(sources.nettoyer(oeuvre))
     await asyncio.wait([asyncio.ensure_future(sources.situer(o)), asyncio.ensure_future(sources.resume_entier(o))], timeout=2.5 if rapide else 20)  # un catalogue lent ne retient pas la fiche
-    o, tomes = await sources.fiche(o, patience=2.5 if rapide else 10)  # la BnF peut mettre une minute : passé ce délai, la fiche dit ce qu'elle sait et la réponse servira la fois d'après
+    o, tomes = await sources.fiche(await asyncio.to_thread(avoir.situer, o) or o, patience=2.5 if rapide else 10)  # la BnF peut mettre une minute : passé ce délai, la fiche dit ce qu'elle sait et la réponse servira la fois d'après
     partiel = o.pop("partiel")
     numero = None
     if o["serie"] and not o["est_serie"] and o["genre"] != "audio" and o["numero"] is not None and len(tomes) > 1:  # un tome ouvert seul : sa fiche est celle de la série, posée sur lui
@@ -703,7 +763,7 @@ def _demandes(a_trancher=False):
     actifs = {}
     for l in base.sql("SELECT id, demande, etat, progres, attendus, message, muet, version FROM telechargements WHERE demande IS NOT NULL AND etat IN ('telechargement','preparation')"):
         actifs.setdefault(l["demande"], []).append({"id": l["id"], "etat": l["etat"], "progres": l["progres"], "message": l["message"], "muet": bool(l["muet"]), "attendus": [n for n in json.loads(l["attendus"]) if n is not None], "titre": json.loads(l["version"])["titre"]})
-    for d in demandes.toutes():
+    for d in demandes.partagees():
         if a_trancher and all(p.get("ok") for p in d["propose"]):
             continue
         o, nums = d["oeuvre"], [x["numero"] for x in d["tomes"]]
