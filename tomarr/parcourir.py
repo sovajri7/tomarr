@@ -121,7 +121,7 @@ _habitudes = {"v": None, "n": {}}
 def habitudes():
     """Les catégories, la plus fournie de ta bibliothèque d'abord : c'est l'ordre des rangées de l'accueil."""
     i, w = bibliotheque.index(), soin.webtoons()
-    v = (i.get("quand"), i.get("retouche"), w, base.version("reglages"))
+    v = (*bibliotheque.etat(i), w, base.version("reglages"))
     if not v[0] or _habitudes["v"] != v:
         n = dict.fromkeys(("livre", "bd", "comic", "manga", "webtoon", "audio"), 0)
         for f in i.get("fiches") or []:
@@ -177,7 +177,7 @@ def etat_collection():
     """Change dès que quelque chose peut changer dans la collection."""
     demandes._relire_depots()
     e = bibliotheque.index()
-    return (e["quand"], e.get("retouche"), id(e.get("fiches")), len(e.get("fiches") or []), demandes._depots["cle"], soin.webtoons(), base.version("demandes", "complet", "reglages"), time.strftime("%Y-%m-%d"), int(time.time() // 900))
+    return (*bibliotheque.etat(e), id(e.get("fiches")), len(e.get("fiches") or []), demandes._depots["fois"], soin.webtoons(), base.version("demandes", "complet", "reglages"), time.strftime("%Y-%m-%d"), int(time.time() // 900))
 
 
 def collection():
