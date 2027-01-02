@@ -11,16 +11,22 @@ const DU_FICHIER = ["Format", "Poids", "Longueur", "Définition", "Seeds", "Sour
 /* le même livre s'écrit de plusieurs façons : l'écart ne compte que s'il se voit */
 const mots = t => new Set(sansAccent(t).replace(/ou|oo/g, "o").replace(/uu/g, "u").split(" ")), dans = (a, b) => [...a].every(m => b.has(m));  // « Kouhei » et « Kohei » : le japonais s'écrit de plusieurs façons
 const egal = (nom, a, b, x, y) => nom === "Auteur" ? dans(mots(a), mots(b)) || dans(mots(b), mots(a)) : nom === "Longueur" && x.mots && y.mots ? Math.abs(x.mots - y.mots) < .03 * x.mots : String(a).toLowerCase() === String(b).toLowerCase();
-const nomme = (x, y) => x.id && y?.id ? !x.serie ? x.titre : x.serie === y.serie ? `${mesure(x.titre)} ${num(x.numero)}` : `${x.serie}, tome ${num(x.numero)}` : x.id ? "Le tien" : x.demande ? y?.id ? "Attendu" : "Demandé" : x.recu ? "Reçu" : "Trouvé";
+const nomme = (x, y) => x.id && y?.id ? !x.serie ? x.titre : x.serie === y.serie ? `${mesure(x.titre)} ${num(x.numero)}` : `${x.serie}, tome ${num(x.numero)}` : x.id ? "Le tien" : x.demande ? y?.id || y?.recu ? "Attendu" : "Demandé" : y?.id ? "Nouveau" : x.recu ? "Reçu" : "Trouvé";
 
-/* ce que l'ouverture des deux livres apprend, en une phrase */
-export function verdict({ gauche: a, droite: b, pareil: p }, question) {
+/* ce qui distingue deux exemplaires du même livre : le nouveau, les nouveaux, en mieux puis en moins bien ; et quand les deux sont à toi, de quel côté est le meilleur */
+const ECARTS = {
+  mots: ["Le nouveau est plus complet", "Les nouveaux sont plus complets", "Il manque des passages au nouveau", "Il manque des passages aux nouveaux", "Le même texte, plus complet à gauche", "Le même texte, plus complet à droite"],
+  pages: ["Le nouveau a des pages en plus", "Les nouveaux ont des pages en plus", "Il manque des pages au nouveau", "Il manque des pages aux nouveaux", "Les mêmes pages, avec d'autres en plus à gauche", "Les mêmes pages, avec d'autres en plus à droite"],
+  large: ["Le nouveau est plus net", "Les nouveaux sont plus nets", "Le nouveau est moins net", "Les nouveaux sont moins nets", "Les mêmes pages, plus nettes à gauche", "Les mêmes pages, plus nettes à droite"],
+};
+/* ce que l'ouverture des deux livres apprend, en une phrase. `n` : la même pour plusieurs fichiers. `dabord` : le côté montré à gauche */
+export function verdict({ gauche: a, droite: b, pareil: p }, question, n = false, dabord = "droite") {
   if (!p) return question;
-  const plus = k => a[k] && b[k] && (b[k] > 1.15 * a[k] ? 1 : a[k] > 1.15 * b[k] ? -1 : 0), autre = format(a) !== format(b);
+  const texte = p.quoi === "texte", tiens = a.id && b.id, autre = format(a) !== format(b);
+  const ecart = k => { const s = !(a[k] && b[k]) ? 0 : b[k] > 1.15 * a[k] ? 1 : a[k] > 1.15 * b[k] ? -1 : 0; return s && ECARTS[k][tiens ? s > 0 === (dabord === "droite") ? 4 : 5 : (s > 0 ? 0 : 2) + (n ? 1 : 0)]; };
   if (p.quoi === "son") return p.meme ? "La même durée, sans doute le même enregistrement" : "Une autre durée, ce n'est pas le même enregistrement";
-  if (!p.meme && a.id && b.id) return p.quoi === "texte" ? "Ce n'est pas le même texte" : "Ce ne sont pas les mêmes pages";
-  if (p.quoi === "texte") return !p.meme ? "Le même numéro, mais pas le même texte" : plus("mots") ? plus("mots") > 0 ? "Le même texte, en plus complet" : "Le même texte, avec des passages en moins" : autre ? `Le même texte, en ${format(b)} plutôt qu'en ${format(a)}` : "Le même texte, dans un autre fichier";
-  return !p.meme ? "Le même numéro, mais pas les mêmes pages" : plus("pages") ? plus("pages") > 0 ? "Les mêmes pages, avec d'autres en plus" : "Les mêmes pages, mais il en manque" : plus("large") ? plus("large") > 0 ? "Les mêmes pages, en plus net" : "Les mêmes pages, en moins net" : autre ? `Les mêmes pages, en ${format(b)} plutôt qu'en ${format(a)}` : "Les mêmes pages, dans un autre fichier";
+  if (!p.meme) return tiens ? texte ? "Ce n'est pas le même texte" : "Ce ne sont pas les mêmes pages" : texte ? "Le même numéro, mais pas le même texte" : "Le même numéro, mais pas les mêmes pages";
+  return (texte ? ecart("mots") : ecart("pages") || ecart("large")) || (!autre ? texte ? "Le même texte, dans un autre fichier" : "Les mêmes pages, dans un autre fichier" : tiens ? texte ? "Le même texte, dans un autre format" : "Les mêmes pages, dans un autre format" : texte ? `Le même texte, en ${format(b)} au lieu de ${format(a)}` : `Les mêmes pages, en ${format(b)} au lieu de ${format(a)}`);
 }
 /* un nom de fichier qui annonce un autre tome que celui où il est rangé */
 function annonce({ gauche: a, droite: b }) {
@@ -29,12 +35,12 @@ function annonce({ gauche: a, droite: b }) {
   return l.length > 1 ? `D'après leurs noms, ces deux fichiers sont « ${x.titre} », le tome ${num(x.numero)}.` : `D'après son nom, ce fichier est « ${x.titre} », le tome ${num(x.numero)}.`;
 }
 
-/* `l` : ce qui se compare, un onglet chacun. { nom, de : où le lire, question, gestes(réponse) : [{ nom, f(onglets), cote, fin, champ, lien }] }
-   `cote` : le côté que ce geste garde, mis en avant quand Tomarr le conseille. `fin` : la réponse vaut pour toute la question. */
-export function comparer(titre, l, ensemble = false) {
+/* `l` : ce qui se compare, un onglet chacun. { nom, de : où le lire, question, dabord, gestes(réponse) : [{ nom, f(onglets), cote, fin, champ, lien }] }
+   Le nouveau est à gauche et le tien à droite (`dabord` dit le contraire), et les réponses suivent le même ordre. `cote` : le côté que ce geste garde, mis en avant quand Tomarr le conseille. `fin` : la réponse vaut pour toute la question. */
+export function comparer(titre, l, ensemble = false, debut = 0) {
   const fermer = () => { document.removeEventListener("keydown", clavier); f.remove(); }, f = fenetre(titre, { class: "cote-a-cote", onclose: fermer });
   const onglets = h("div", { class: "sortes", role: "group", "aria-label": "Lequel" }), dit = h("p", { class: "constat", role: "status" }), nom_ = h("p", { class: "dit" }), corps = h("div", { class: "corps deux-livres" }), pied = h("footer", {});
-  let ici = l[0], page = 1, tour = null;
+  let ici = l[debut] || l[0], page = 1, tour = null;
   /* les deux cadres prennent la forme de la plus haute des deux couvertures : pas de bande autour, et la même page reste en face de la même page */
   const formes = new Map(), former = (c, r) => { if (page > 1) return; formes.set(c, Math.min(1.8, r)); corps.style.setProperty("--forme", (1 / Math.max(...formes.values())).toFixed(4)); };
   l = [...l];
@@ -45,10 +51,10 @@ export function comparer(titre, l, ensemble = false) {
 
   /* la couverture d'abord, puis la même page des deux côtés */
   function cote(x, y) {
-    const cadre = h("button", { type: "button", class: "cadre-page", title: "Agrandir", "aria-label": "Agrandir", onclick: () => corps.classList.toggle("agrandi") }), texte = x.titre || x.fichier || nomme(x, y); let voulu = 0; cadre.former = r => former(cadre, r);
+    const cadre = h("button", { type: "button", class: "cadre-page", title: "Agrandir", "aria-label": "Agrandir", onclick: () => corps.classList.toggle("agrandi") }), texte = x.titre || y?.titre || x.fichier || nomme(x, y), qui = (x.auteurs || y?.auteurs)?.[0]; let voulu = 0; cadre.former = r => former(cadre, r);
     const montrer = async n => {
       if (n > 1 && !x.voir) return; voulu = n; cadre.classList.add("en-route");
-      const i = n > 1 ? await charger(x.voir.replace("{n}", n)).catch(() => h("span", { class: "page-vide" }, n > x.pages ? "Pas de page ici" : "Page illisible")) : image(x.image, texte, true, "grande");
+      const i = n > 1 ? await charger(x.voir.replace("{n}", n)).catch(() => h("span", { class: "page-vide" }, n > x.pages ? "Pas de page ici" : "Page illisible")) : image(x.image, texte, true, "grande", qui);
       if (voulu === n) { cadre.replaceChildren(i); cadre.classList.remove("en-route"); }
     };
     return { e: h("figure", {}, h("figcaption", {}, x.id ? h("button", { type: "button", class: "lien", onclick: () => { f.close(); aller({ vue: "livre", id: x.id }); } }, nomme(x, y)) : nomme(x, y)), cadre), montrer };
@@ -68,10 +74,10 @@ export function comparer(titre, l, ensemble = false) {
   function peindre() {
     const x = ici, d = x.d; onglets.hidden = l.length < 2;
     onglets.replaceChildren(...l.map(y => h("button", { type: "button", "data-id": y.nom, "aria-pressed": String(y === ici), onclick: () => ouvrir(y) }, y.nom)));
-    dit.textContent = x.rate || (d ? majuscule(verdict(d, x.question)) : "Tomarr ouvre les deux livres…"); dit.classList.toggle("ko", !!x.rate);
+    dit.textContent = x.rate || (d ? majuscule(verdict(d, x.question, false, x.dabord)) : "Tomarr ouvre les deux livres…"); dit.classList.toggle("ko", !!x.rate);
     nom_.textContent = d && annonce(d) || ""; nom_.hidden = !nom_.textContent; tour = null;
     if (!d) { corps.replaceChildren(...(x.rate ? [] : [h("div", { class: "faces-deux" }, [0, 1].map(() => h("figure", {}, h("figcaption", {}, " "), h("div", { class: "cadre-page en-route" }))))])); pied.replaceChildren(h("button", { type: "button", class: "bouton doux", onclick: () => f.close() }, "Fermer")); return; }
-    const { gauche: a, droite: b, abimees = [] } = d, cotes = [a && cote(a, b), b && cote(b, a)].filter(Boolean), total = Math.max(0, ...[a, b].map(x => x?.voir && x.pages || 0)), va = h("input", { type: "range", min: 1, max: total, "aria-label": "Page", oninput: () => tour(+va.value, 120) }), ou = h("span", {}); let bientot = 0;
+    const { abimees = [] } = d, [a, b] = x.dabord === "gauche" ? [d.gauche, d.droite] : [d.droite, d.gauche], cotes = [a && cote(a, b), b && cote(b, a)].filter(Boolean), total = Math.max(0, ...[a, b].map(x => x?.voir && x.pages || 0)), va = h("input", { type: "range", min: 1, max: total, "aria-label": "Page", oninput: () => tour(+va.value, 120) }), ou = h("span", {}); let bientot = 0;
     tour = (n, attendre = 0) => {
       page = Math.min(total || 1, Math.max(1, n)); va.value = page; ou.textContent = page > 1 || abimees.includes(1) ? `${page} sur ${total}` : "Couverture"; clearTimeout(bientot);
       bientot = setTimeout(() => { cotes.forEach(c => c.montrer(page)); if (page < total) for (const s of [a, b]) if (s?.voir && page < s.pages) new Image().src = s.voir.replace("{n}", page + 1); }, attendre);
@@ -92,7 +98,7 @@ export function comparer(titre, l, ensemble = false) {
       const pour = !y.fin && !y.champ && freres.length > 1 && prets && tous.checked ? freres : [x]; y.f(pour.map(z => z.cle), v ? +v : undefined);
       l = y.fin ? [] : l.filter(z => !pour.includes(z)); if (l.length) ouvrir(l[0]); else f.close();
     };
-    pied.replaceChildren(...g.sort((a, b) => (b === premier) - (a === premier)).flatMap(y => [y.champ && h("label", { class: "champ-court" }, h("span", {}, y.champ), h("input", { class: "champ", inputmode: "decimal", autocomplete: "off", onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); repondre(y)(); } } })), h("button", { type: "button", class: y.lien ? "lien" : y === premier ? "bouton" : "bouton doux", onclick: repondre(y) }, y.nom)]).filter(Boolean),
+    pied.replaceChildren(...g.flatMap(y => [y.champ && h("label", { class: "champ-court" }, h("span", {}, y.champ), h("input", { class: "champ", inputmode: "decimal", autocomplete: "off", onkeydown: e => { if (e.key === "Enter") { e.preventDefault(); repondre(y)(); } } })), h("button", { type: "button", class: y.lien ? "lien" : y === premier ? "bouton" : "bouton doux", onclick: repondre(y) }, y.nom)]).filter(Boolean),
       ...(!ensemble || l.length < 2 ? [] : !prets ? [h("span", { class: "pour-tous dit" }, "Tomarr ouvre les autres…")] : freres.length > 1 ? [h("label", { class: "pour-tous" }, h("span", {}, `Pour les ${freres.length} à la fois`), tous)] : []));
   }
   function ouvrir(x) { ici = x; page = 1; formes.clear(); corps.style.removeProperty("--forme"); corps.classList.remove("agrandi"); peindre(); lire(x).then(() => { if (ici === x && f.isConnected) peindre(); }); }
