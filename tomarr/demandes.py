@@ -1,5 +1,6 @@
 """Demandes et suivis : ce que Tomarr cherche, télécharge et surveille tout seul."""
 import asyncio
+import collections
 import contextlib
 import json
 import logging
@@ -8,10 +9,10 @@ import re
 import time
 
 from . import auteurs as fiches_auteurs
-from . import avoir, base, bibliotheque, homonymie, indexeurs, lots, qbit, regles, relais, sources, suivi
+from . import avoir, base, bibliotheque, carnet, homonymie, indexeurs, lots, qbit, regles, relais, sources, suivi
 from .fichiers import utile
 from .texte import _auteur_vu as texte_auteur
-from .texte import au_titre, DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, PARLEES, RE_CHAP, autre_livre, cle_serie, code_langue, contient, couverture, dans, en_trop, est_ce_livre, est_chapitre, est_roman, groupe, mots, norm, numero_fichier, parlants, rang_format
+from .texte import au_titre, DESSINES, EXT_AUDIO, EXT_BD, EXT_IMAGE, EXT_LIVRE, PARLEES, RE_CHAP, autre_livre, cle_serie, code_langue, contient, couverture, dans, en_trop, est_ce_livre, est_chapitre, est_roman, groupe, memes_plumes, mots, norm, numero_fichier, parlants, rang_format
 
 journal = logging.getLogger("tomarr")
 H, JOUR = 3600, 86400
@@ -143,7 +144,7 @@ def partagees():
     return _partager()["toutes"]
 
 
-_depots = {"vu": None, "cle": None, "par": {}}
+_depots = {"vu": None, "cle": None, "par": {}, "fois": 0}  # `fois` : change quand ce qui est livré change
 
 
 def depots(o):
@@ -165,11 +166,11 @@ def _relire_depots():
             # Un fichier que tu as retiré du bookdrop sans le ranger ne compte plus : tu n'en voulais pas.
             nums = {x.get("numero") for x in json.loads(l["detail"]) if ici is None or l["maj"] > e["quand"] - 60 or x.get("nom") in ici}
             if nums:
-                o = json.loads(l["oeuvre"])["oeuvre"]
+                o = suivi.livree(l["oeuvre"])["oeuvre"]
                 de = {k: o.get(k) for k in ("id", "genre", "auteurs", "est_serie")}
                 for c in cles(o):
                     par.setdefault(c, []).append((de, nums))
-        _depots.update(cle=cle, par=par)
+        _depots.update(cle=cle, par=par, fois=_depots["fois"] + (par != _depots["par"]))
     _depots["vu"] = vu
 
 
@@ -215,7 +216,7 @@ def creer(o, choix="tout", numeros=(), suivre=False, priorite=None, par=()):
 
 
 def _creer(o, choix, numeros, suivre, priorite, par):
-    o, seul = en_serie(o)
+    o, seul = en_serie(avoir.situer(o) or o)
     if seul and choix != "tout":
         numeros = numeros or seul
     elif seul:
@@ -262,9 +263,63 @@ def _alleger(d):
         reste = [n for n in d["voulus"] if n not in a and (m is None or n in m or n > max((t["numero"] for t in d["tomes"]), default=0))]
     else:
         bibliotheque.index(attendre=True)
-        reste = [] if bibliotheque.possede(o["titre"], o["auteurs"], o["genre"]) else d["voulus"]
+        reste = [] if bibliotheque.possede(o["titre"], o["auteurs"], o["genre"]) or (s := avoir.situer(o)) and s["numero"] in acquis(s) else d["voulus"]
     if reste != d["voulus"]:
         maj(d["id"], voulus=reste, propose=[], message="")
+
+
+def _rejoindre(d, ici=False):
+    """« Les Spectaculaires prennent l'eau », demandé seul, est le tome 3 de « Les Spectaculaires », demandée aussi : une seule demande, sinon le même album arrive deux fois.
+    Rend vrai quand la première s'est fondue dans l'autre. `ici` : c'est elle que l'on est en train de chercher."""
+    o = d["oeuvre"]
+    if o["est_serie"] or d["id"] in _occupes and not ici or not (s := avoir.situer(o)) or not (v := trouver(s)) or v["id"] == d["id"] or not v["oeuvre"]["est_serie"]:
+        return False
+    n = s["numero"]
+    with base.ensemble():
+        siens = base.sql("SELECT id, etat FROM telechargements WHERE demande=?", d["id"])
+        if any(x["etat"] == "preparation" for x in siens):  # son fichier est en train d'être rangé : au prochain passage
+            return False
+        v = lire(v["id"])
+        for x in siens:
+            base.executer("UPDATE telechargements SET oeuvre=?, attendus=? WHERE id=?", json.dumps({"oeuvre": v["oeuvre"], "tomes": v["tomes"], "numero": n}, ensure_ascii=False), json.dumps([n]), x["id"])
+        veut = bool(d["voulus"]) and n not in acquis(v["oeuvre"], tomes=v["tomes"])
+        maj(v["id"], par=reunir(v["par"], d["par"]), refus=list(dict.fromkeys([*v["refus"], *d["refus"]]))[-600:], priorite=max(v["priorite"], d["priorite"]),
+            **({"voulus": sorted({*v["voulus"], n}, key=lambda x: (x is None, x or 0)), "prochain": 0} if veut else {}))
+        oublier(d["id"], pour=v["id"])
+    journal.info("« %s » rejoint « %s », c'est le tome %g", o["titre"], v["oeuvre"]["titre"], n)
+    toucher(v["id"])
+    _reveil.set()
+    return True
+
+
+def _fondre(d, v):
+    """« Blake & Mortimer » et « Blake et Mortimer », demandées chacune de leur côté : une seule demande, celle qui connaît le plus de tomes."""
+    with base.ensemble():
+        d, v = lire(d["id"]), lire(v["id"])
+        if d["id"] in _occupes or v["id"] in _occupes or base.sql("SELECT 1 FROM telechargements WHERE demande=? AND etat='preparation'", d["id"]):  # au prochain passage
+            return
+        la = {t["numero"] for t in v["tomes"]}
+        tomes = sorted([*v["tomes"], *(t for t in d["tomes"] if t["numero"] not in la)], key=lambda t: t["numero"])
+        a = acquis(v["oeuvre"], tomes=tomes)
+        maj(v["id"], par=reunir(v["par"], d["par"]), refus=list(dict.fromkeys([*v["refus"], *d["refus"]]))[-600:], priorite=max(v["priorite"], d["priorite"]), suivre=bool(v["suivre"] or d["suivre"]), tomes=tomes,
+            choix="tout" if "tout" in (v["choix"], d["choix"]) else v["choix"], voulus=sorted({*v["voulus"], *(n for n in d["voulus"] if n not in a)}, key=lambda x: (x is None, x or 0)), prochain=0)
+        oublier(d["id"], pour=v["id"])
+    journal.info("« %s » et « %s » sont la même série : une seule demande", d["oeuvre"]["titre"], v["oeuvre"]["titre"])
+    toucher(v["id"])
+    _reveil.set()
+
+
+def rassembler():
+    """Les albums demandés seuls rejoignent la série dont ils sont un tome, et une série demandée sous deux écritures n'en fait plus qu'une."""
+    vues = {}
+    for d in sorted((d for d in partagees() if d["oeuvre"]["est_serie"] and d["oeuvre"]["genre"] in DESSINES), key=lambda d: (-len(d["tomes"]), d["id"])):
+        c = cle_serie(d["oeuvre"]["serie"] or d["oeuvre"]["titre"])
+        if v := next((v for v in vues.get(c, ()) if v["oeuvre"]["genre"] == d["oeuvre"]["genre"] and v["langue"] == d["langue"] and memes_plumes(d["oeuvre"]["auteurs"], v["oeuvre"]["auteurs"]) and not homonymes(d["oeuvre"], v["oeuvre"])), None):
+            _fondre(d, v)
+        else:
+            vues.setdefault(c, []).append(d)
+    for d in [d for d in partagees() if not d["oeuvre"]["est_serie"] and d["oeuvre"]["genre"] in DESSINES]:
+        _rejoindre(d)
 
 
 def _muette(d):
@@ -284,6 +339,7 @@ def reconcilier():
             maj(v["id"], voulus=sorted({*v["voulus"], *d["voulus"]}), prochain=0, par=reunir(v["par"], d["par"]))
             base.executer("UPDATE telechargements SET demande=? WHERE demande=?", v["id"], d["id"])
             base.executer("DELETE FROM demandes WHERE id=?", d["id"])
+    rassembler()
     for d in toutes():
         if d["choix"] == "liste" and _muette({**d, "choix": "tout"}) and not d["voulus"] and d["langue"] in PARLEES and not acquis(d["oeuvre"], True) and not base.sql("SELECT 1 FROM telechargements WHERE demande=? LIMIT 1", d["id"]):
             maj(d["id"], choix="tout", connu=0, prochain=0, message=_pas_encore(d["langue"]))  # sa seule version a été refusée : rien n'est venu, elle n'est donc pas terminée
@@ -378,14 +434,23 @@ def _pas_encore(langue):
     return f"Pas encore trouvé en {PARLEES[langue]}"
 
 
-async def _fiche_de(livre, genre):
-    """La fiche d'un livre dont on ne connaît que le nom du fichier : celle d'un catalogue s'il a le même auteur, sinon une fiche toute simple."""
+def _sans_suite(t):
+    """Le titre jusqu'à son sous-titre, même d'un seul mot : l'auteur est là pour lever le doute."""
+    c = re.split(r"\s*[.:(]\s+|\s+[-–(]\s*", t)[0]
+    return cle_serie(c if len(norm(c)) > 3 else t)
+
+
+async def _fiche_de(livre, genre, edition=""):
+    """La fiche d'un livre dont on ne connaît que le nom du fichier : celle d'un catalogue s'il a le même auteur, sinon une fiche toute simple. `edition` : une série, dans cette édition-là."""
     from .apports import _catalogue
-    nom, plumes = " ".join([livre["titre"], *livre["auteurs"]]), {mots(a)[-1] for a in livre["auteurs"] if mots(a)}
+    nom, plumes, court = " ".join([livre["titre"], *livre["auteurs"]]), {mots(a)[-1] for a in livre["auteurs"] if mots(a)}, _sans_suite(livre["titre"])
+
+    def sien(o):  # « Sapiens » et « Sapiens. Une brève histoire de l'humanité », du même auteur : c'est lui
+        return plumes & {mots(a)[-1] for a in o["auteurs"] if mots(a)} and _sans_suite(o["titre"]) == court
     with contextlib.suppress(Exception):
-        for o in await _catalogue({"titre": "", "serie": "", "auteurs": livre["auteurs"], "du_nom": nom, "isbn": None, "dessin": False, "numeros": []}, genre):
+        for o in await _catalogue({"titre": livre["titre"], "serie": "", "auteurs": livre["auteurs"], "du_nom": nom, "isbn": None, "dessin": False, "numeros": []}, genre, sien):
             o.pop("_n", None)
-            if o["genre"] == genre and not o["est_serie"] and plumes & {mots(a)[-1] for a in o["auteurs"] if mots(a)}:
+            if o["genre"] == genre and (set(norm(edition).split()) <= set(norm(f"{o['serie']} {o['titre']}").split()) if edition else not o["est_serie"]) and plumes & {mots(a)[-1] for a in o["auteurs"] if mots(a)}:
                 return o
     return sources.oeuvre(id=f"libre:{norm(nom)}", genre=genre, titre=livre["titre"], auteurs=livre["auteurs"])
 
@@ -848,13 +913,20 @@ def _suite_txt(l):
         else:
             r.append([n, n])
     t = [f"T{a:g}" if a == b else f"T{a:g} à T{b:g}" for a, b in r]
-    return ", ".join(t[:4]) + (f" et {len(t) - 4} autres" if len(t) > 4 else "")
+    return ", ".join(t[:4]) + (f" et {len(t) - 4} autres" if len(t) > 5 else "".join(f", {x}" for x in t[4:]))
 
 
 def _pas_la_notre(o, tomes):
     """Cette liste de tomes est-elle celle d'une autre édition que la nôtre ? L'épaisseur des volumes rangés le dit."""
     m = bibliotheque.epaisseurs(o)
     return bool(m["pages"]) and sources._autre_edition({t["numero"]: t for t in tomes}, m)
+
+
+def autre_edition(i, o, tomes):
+    """Ce qui vient d'arriver pour cette demande est une autre édition, avec ses propres numéros : elle suit sa liste, et les tomes 7 à 9 de l'ancienne ne manquent plus."""
+    if (d := lire(i) if i else None) and d["oeuvre"]["est_serie"]:
+        fin = max(t["numero"] for t in tomes)
+        maj(i, oeuvre=o, tomes=tomes, connu=fin, voulus=[n for n in d["voulus"] if n is None or n <= fin])
 
 
 def douter():
@@ -867,6 +939,14 @@ def douter():
             maj(d["id"], fiche=0, prochain=min(d["prochain"] or math.inf, time.time() + 1 + 30 * n))
             n += 1
     return n
+
+
+def _dire_a_la_biblio(o, tomes):
+    """La bibliothèque garde sa liste de chaque série une semaine : « il en manque 3 » restait écrit sous une série que la demande, relue, savait complète."""
+    sortis = [t["numero"] for t in tomes if (t["date"] or "") <= time.strftime("%Y-%m-%d")]
+    for c in {f"complet {avoir.famille(o['genre'])} {cle_serie(n)}" for n in avoir.noms_de(o)}:
+        if sortis and (v := base.cache_lire(c)) and v["tomes"] != sortis and not homonymes(o, v["oeuvre"]):
+            base.cache_ecrire(c, {**v, "tomes": sortis}, 7 * JOUR)
 
 
 async def _preparer(d):
@@ -884,13 +964,14 @@ async def _preparer(d):
         return
     if neuf.pop("rendue", None):  # elle portait le nom d'une autre, et cherchait ses tomes : tout est à relire
         d = {**d, "pret": 0, "tomes": [], "connu": 0, "voulus": [] if d["choix"] == "tout" else d["voulus"]}
-    moins, corrige = d["pret"] and len(tomes) < len(d["tomes"]), not neuf.get("panne") and bool(tomes) and tomes[-1]["numero"] >= max((x["numero"] for x in d["tomes"]), default=0)
+    etrangers = set(neuf.pop("etrangers", ()))  # reconnus comme ceux d'une autre œuvre : leur absence n'est pas une panne
+    moins, corrige = d["pret"] and len(tomes) < len(d["tomes"]), not neuf.get("panne") and bool(tomes) and tomes[-1]["numero"] >= max((x["numero"] for x in d["tomes"] if x["numero"] not in etrangers), default=0)
     juste = bool(neuf.get("mienne")) or moins and bool(tomes) and (neuf.get("coupee") or await asyncio.to_thread(lambda: _pas_la_notre(neuf, d["tomes"]) and not _pas_la_notre(neuf, tomes)))
     if moins and not juste and not corrige:
         neuf, tomes = o, d["tomes"]  # un catalogue en panne ne doit pas effacer ce qu'on savait
     nums = [x["numero"] for x in tomes]
     a = await asyncio.to_thread(acquis, neuf, True, tomes)
-    k = {"oeuvre": neuf, "tomes": tomes, "fiche": t, "pret": True, "connu": max([d["connu"], *nums])}
+    k = {"oeuvre": neuf, "tomes": tomes, "fiche": t, "pret": True, "connu": max([0 if d["connu"] in etrangers else d["connu"], *nums])}
     if not d["pret"]:
         if d["choix"] == "tout":
             k["voulus"] = a_prendre(neuf, a, nums, d["voulus"]) if nums or d["voulus"] else []
@@ -908,6 +989,9 @@ async def _preparer(d):
     elif d["pret"] and corrige and d["choix"] == "tout" and len(reste := [n for n in k.get("voulus", ()) if n is None or n in nums]) < len(k.get("voulus", ())):
         k["voulus"], k["connu"] = reste, max([*nums, *(n for n in a if n is not None)])  # le 4,5 d'un roman, les tomes 18 et 19 d'une autre série : la liste corrigée ne les connaît plus
     maj(d["id"], **k)
+    if moins and (juste or corrige):
+        _dire_a_la_biblio(neuf, tomes)
+    rassembler()  # ses tomes ont maintenant un titre
 
 
 async def traiter(i):
@@ -920,6 +1004,8 @@ async def traiter(i):
 async def _traiter(i, posees=None):
     """`posees` : les questions de ce passage, à vérifier avant de conclure. Rend vrai quand il faut recommencer avec de meilleures réponses."""
     d, avant = lire(i), _touches.get(i)
+    if not d or _rejoindre(d, True):
+        return
     await _preparer(d)
     if not (d := lire(i)):
         return
@@ -1113,6 +1199,15 @@ async def _traiter(i, posees=None):
         k["propose"] = [p for p in k["propose"] if not non(p) and not (f["langue"] in PARLEES and p.get("langue") in PARLEES and p["langue"] != f["langue"] and not p.get("mieux"))]
         essais, prochain = 0, 0
     maj(i, essais=essais, message=msg, prochain=prochain, **k)
+    _raconter(o, d, [*toute, *seules], c, prises[0], k["propose"], reste, msg or ("à toi de choisir" if k["propose"] else ""), prochain)
+
+
+def _raconter(o, d, l, c, prises, proposees, reste, dit, prochain):
+    """Pour le journal : combien de versions ont été vues, et ce qui a fait écarter les autres."""
+    vues = {signature(v): v for v in l}
+    raisons = collections.Counter(pourquoi_pas(v, c, set(d["vus"])) or "convenait" for v in vues.values())
+    carnet.noter("demande", f"{o['serie'] or o['titre']} : {f'{prises} en route' if prises else f'{len(proposees)} à choisir' if proposees else 'rien de pris'}", demande=d["id"], genre=o["genre"], vues=len(vues), raisons=dict(raisons.most_common(8)),
+                 manque=sorted(n for n in reste if n is not None)[:12], dit=dit, essai=d["essais"] + 1, prochain=f"dans {round((prochain - time.time()) / 3600, 1):g} h" if prochain else None)
 
 
 # ---------- remplacer par mieux ----------
