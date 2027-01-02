@@ -9,10 +9,11 @@ import os
 import re
 import threading
 import time
+from pathlib import Path
 
 import httpx
 
-from . import avoir, base, bibliotheque, classement, couvertures, fichiers, homonymie
+from . import avoir, base, bibliotheque, carnet, classement, couvertures, fichiers, homonymie
 from .fichiers import francais
 from .texte import DESSINES, EXT_AUDIO, PARLEES, cle_serie, norm, numero_fichier
 
@@ -107,7 +108,9 @@ class Client:
         jeton = self._entrer()
         for tentative in (1, 2):
             try:
-                r = self.c.request(methode, self.url + "/api/v1" + chemin, timeout=patience, headers={"Authorization": f"Bearer {jeton}"}, **kw)
+                with carnet.appel("Grimmory") as mesure:
+                    r = self.c.request(methode, self.url + "/api/v1" + chemin, timeout=patience, headers={"Authorization": f"Bearer {jeton}"}, **kw)
+                    mesure["etat"] = r.status_code
             except httpx.ConnectTimeout:
                 raise Absent("Grimmory ne répond plus")
             except httpx.TimeoutException:
@@ -182,7 +185,7 @@ class Client:
 def reduire(l):
     """Un livre de Grimmory, réduit à ce qui sert à le reconnaître et à l'ouvrir."""
     m, f = l.get("metadata") or {}, l.get("primaryFile") or {}
-    return {"id": l["id"], "bib": l.get("libraryName") or "", "bib_id": l.get("libraryId"), "titre": m.get("title") or "", "serie": m.get("seriesName") or "", "numero": m.get("seriesNumber"),
+    return {"id": l["id"], "bib": l.get("libraryName") or "", "bib_id": l.get("libraryId"), "titre": m.get("title") or "", "sous": m.get("subtitle") or "", "serie": m.get("seriesName") or "", "numero": m.get("seriesNumber"),
             "auteurs": m.get("authors") or [], "isbn": m.get("isbn13") or "", "langue": m.get("language") or "", "genres": m.get("categories") or [], "type": f.get("bookType") or "", "fichier": f.get("fileName") or "",
             "couv": re.sub(r"\D", "", str(m.get("coverUpdatedOn") or m.get("audiobookCoverUpdatedOn") or ""))[:17], "chemin": f.get("filePath") or "", "fid": f.get("id"), "ko": f.get("fileSizeKb"), "ajout": str(l.get("addedOn") or "")[:19],
             "verrou": bool(m.get("coverLocked")), "avis": classement.avis(m), "pages": m.get("pageCount") or 0, "paru": str(m.get("publishedDate") or "")[:10]}
@@ -364,6 +367,8 @@ def composer(m, entree, livres, noms=(), voulue=None):
         auteurs = _du_volume(auteurs, t.get("authors"))
     if (m.get("langue") == "fr") != francais(t.get("isbn13")):  # l'édition américaine d'un livre que tu as en français, ou l'inverse
         t = {k: v for k, v in t.items() if k not in ("isbn13", "isbn10", "asin", "publisher", "publishedDate", "pageCount", "amazonRating", "amazonReviewCount")}
+    if m.get("genre") == "audio" and not (m.get("asin") and t.get("asin") == m["asin"]):  # ce que Grimmory trouve en ligne décrit le livre en papier
+        t = {k: v for k, v in t.items() if k not in ("isbn13", "isbn10", "asin", "publisher", "publishedDate", "pageCount")}
     f = {"title": titre, "subtitle": sous, "authors": auteurs or t.get("authors"), "seriesName": serie, "seriesNumber": numero,
          "publisher": m.get("editeur") or t.get("publisher"), "publishedDate": m.get("date") or t.get("publishedDate"),
          "description": m.get("resume") or _resume(m, t), "isbn13": m.get("isbn13") or t.get("isbn13"), "language": _langue(m.get("langue"), livres),
@@ -448,6 +453,9 @@ def _categorie(bib, nom):
 
 
 # ---------- suivi des dépôts ----------
+DITS = {"attente": "en attente de Grimmory", "parti": "n'est plus dans le dossier de dépôt", "range": "rangé", "choix": "attend une réponse", "erreur": "n'a pas pu être rangé", "jete": "écarté"}
+
+
 def noter(telechargement, d, etat="attente"):
     """Un fichier vient d'arriver dans le dossier de dépôt. `doute` : il attend ta réponse avant d'être rangé."""
     if d.get("doute"):
@@ -459,6 +467,8 @@ def noter(telechargement, d, etat="attente"):
 
 
 def _maj(nom, **k):
+    if k.get("etat"):
+        carnet.noter("fichier", f"{nom} : {DITS.get(k['etat'], k['etat'])}", dit=k.get("message"), livre=k.get("livre"))
     k["maj"] = time.time()
     base.executer(f"UPDATE depots SET {','.join(c + '=?' for c in k)} WHERE nom=?", *k.values(), nom)
 
@@ -471,10 +481,13 @@ def par_telechargement():
 
 
 def recue(l):
-    """L'œuvre et les tomes d'un téléchargement, dans la langue de la version reçue : le catalogue dit « français », le webtoon pris en anglais ne l'est pas."""
-    d = json.loads(l["oeuvre"])
-    if (langue := json.loads(l["version"]).get("langue")) in PARLEES:
-        d["oeuvre"].update(langue=langue, voulue=langue)
+    """L'œuvre et les tomes d'un téléchargement, tels que la version reçue les donne : le catalogue dit « français », le webtoon pris en anglais ne l'est pas ;
+    il dit « lu par Bernard Métraux, Gallimard », l'enregistrement d'Audiocité est celui d'un bénévole."""
+    d, v = json.loads(l["oeuvre"]), json.loads(l["version"])
+    if v.get("langue") in PARLEES:
+        d["oeuvre"].update(langue=v["langue"], voulue=v["langue"])
+    if v.get("source") == "libre" and d["oeuvre"]["genre"] == "audio":
+        d["oeuvre"].update(lecteurs=[], editeur=v.get("indexeur"), isbn13=None, asin=None, pages=None, date=None, annee=None)
     return d
 
 
@@ -489,6 +502,13 @@ def fiche_du_depot(l, d):
 MEME_NOM = "Un fichier du même nom est déjà dans Grimmory."
 MEME_LOT = "Deux fichiers de ce lot portent le même numéro, et l'autre est déjà rangé."
 REPETE = ("Tu as déjà", "Deux fichiers de ce lot", MEME_NOM)  # les questions où deux exemplaires se comparent
+RE_TIRAGE = re.compile(r"[(\[{](?!\d{1,2}[)\]}])[^)\]}]*[)\]}]|\b(?:19|20)\d\d\b")  # ce qui dit l'édition : « (1930-2017) (Moulinsart) »
+
+
+def _meme_titre(a, b):
+    """« 01 - Tintin au pays des Soviets (1930) » et « (1930-2017) (Moulinsart) » : le même tome dans deux tirages."""
+    c = [norm(RE_TIRAGE.sub(" ", Path(x).stem)) for x in (a, b)]
+    return c[0] == c[1] and bool(re.search("[a-z]{3}", c[0]))
 
 
 def _couverture(tomes, n, fiche, nom, o=None):
@@ -538,12 +558,12 @@ def passer():
     faits = 0
     with Client(r) as c:
         entrees = {e["fileName"]: e for e in c.attente()}
-        prets, rates = [], 0
+        prets, rates, sortis = [], 0, []
         for l in voulus:
             e = entrees.get(l["nom"])
             if not e:
                 if not (base.BOOKDROP / l["nom"]).exists():
-                    _maj(l["nom"], etat="parti", message="")  # tu l'as rangé ou retiré toi-même
+                    sortis.append(l)
                     continue
                 _absents[l["nom"]] = time.time()
                 rates += time.time() - l["cree"] > 3 * MINUTE
@@ -559,9 +579,13 @@ def passer():
                 journal.info("%s fichiers que Grimmory n'avait pas vus : le dépôt est relu", rates)
             except Erreur as x:
                 journal.warning("dépôt non relu : %s", x)
-        if not prets:
+        if not prets and not sortis:
             return 0
         livres, bibs = inventaire(c), c.bibliotheques()
+        for l in sortis:  # rangé par Grimmory ou par toi, ou retiré : la bibliothèque le dit
+            o = (d := recue(l))["oeuvre"]
+            la = str(juger(o, fiche_du_depot(l, d), livres, l["nature"]) or "").startswith(DEJA)
+            _maj(l["nom"], etat="range" if la else "parti", message="")
         for l, e in prets:
             d = recue(l)
             o = d["oeuvre"]
@@ -574,12 +598,14 @@ def passer():
                 vieux = json.loads(l["remplace"]).get("" if n is None else f"{n:g}") or l["livre"]  # la version que celle-ci remplace, choisie par Tomarr ou par toi
                 raison = None if l["etat"] == "force" else juger(o, m, [x for x in livres if x["id"] != vieux] if vieux else livres, l["nature"])
                 if raison:
-                    if raison.startswith(DEJA) and n is not None and base.sql("SELECT 1 FROM depots WHERE telechargement=? AND numero=? AND nom<>? AND etat='range'", l["telechargement"], n, l["nom"]):
+                    freres = base.sql("SELECT nom FROM depots WHERE telechargement=? AND numero=? AND nom<>? AND etat='range'", l["telechargement"], n, l["nom"]) if raison.startswith(DEJA) and n is not None else []
+                    if freres:
                         from .comparer import moins_bon
-                        if moins_bon(base.BOOKDROP / l["nom"], jumeaux(o, m, livres), o["genre"]):  # mot pour mot le même livre, dans un format moins bon : il n'y a rien à te demander
+                        tirage = any(_meme_titre(l["nom"], x["nom"]) for x in freres)
+                        if tirage or moins_bon(base.BOOKDROP / l["nom"], jumeaux(o, m, livres), o["genre"]):  # le même livre, dans un autre tirage ou un format moins bon : il n'y a rien à te demander
                             c.jeter(e["id"])
                             _maj(l["nom"], etat="jete", message="")
-                            journal.info("%s : le même texte est déjà rangé dans un meilleur format, ce fichier est retiré du dépôt", l["nom"])
+                            journal.info("%s : %s, ce fichier est retiré du dépôt", l["nom"], "un autre tirage de ce tome est déjà rangé" if tirage else "le même texte est déjà rangé dans un meilleur format")
                             continue
                         raison = MEME_LOT  # une deuxième partie, une édition spéciale : à toi de voir
                     elif raison.startswith(DEJA) and l["demande"] and l["signature"]:  # Tomarr l'a pris tout seul, et pour rien : il n'y a rien à te demander
@@ -649,7 +675,7 @@ def trancher(nom, geste, livre=None, numero=None):
 
 def rejuger():
     """« Tu l'as déjà », dit avec les règles et la bibliothèque d'hier : au démarrage, on repose la question."""
-    base.sql("UPDATE depots SET etat='attente' WHERE etat='choix' AND message LIKE ?", DEJA + "%")
+    base.sql("UPDATE depots SET etat='attente' WHERE etat='choix' AND (message LIKE ? OR message=?)", DEJA + "%", MEME_LOT)
 
 
 _boucle = {"la": None, "reveil": None}
@@ -686,9 +712,14 @@ def _balayer():
 
 
 async def boucle():
+    from . import suivi
     souci, balai = None, 0
     rejuger()
     _boucle.update(la=asyncio.get_running_loop(), reveil=asyncio.Event())
+    try:
+        await suivi.reprendre_lots()
+    except Exception:
+        journal.exception("lots à reconnaître")
     while True:
         try:
             if await asyncio.to_thread(passer):
