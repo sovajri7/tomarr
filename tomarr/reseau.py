@@ -9,7 +9,7 @@ import time
 import httpcore
 import httpx
 
-from . import base
+from . import base, carnet
 
 NAT64 = ipaddress.ip_network("64:ff9b::/96")
 MAXI, DUREE = 32 << 20, 150  # une réponse lue d'un seul bloc : octets, secondes
@@ -166,18 +166,22 @@ class Client(httpx.AsyncClient):
         super().__init__(transport=Transport(maison, **({"limits": limits} if limits else {})), **k)
 
     async def send(self, request, *, stream=False, **k):
-        if stream:
-            return await super().send(request, stream=True, **k)
-        try:
-            async with asyncio.timeout(DUREE):
+        with carnet.appel(request.url.host) as mesure:
+            if stream:
                 r = await super().send(request, stream=True, **k)
-                try:
-                    r._content = await corps(r)
-                finally:
-                    await r.aclose()
-        except TimeoutError as e:
-            raise httpx.ReadTimeout("réponse trop longue à venir", request=request) from e
-        return r
+                mesure["etat"] = r.status_code
+                return r
+            try:
+                async with asyncio.timeout(DUREE):
+                    r = await super().send(request, stream=True, **k)
+                    mesure["etat"] = r.status_code
+                    try:
+                        r._content = await corps(r)
+                    finally:
+                        await r.aclose()
+            except TimeoutError as e:
+                raise httpx.ReadTimeout("réponse trop longue à venir", request=request) from e
+            return r
 
 
 def prendre(url, maxi=12 << 20, duree=40, **k):
