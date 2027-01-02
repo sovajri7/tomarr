@@ -1,7 +1,7 @@
 """Les lots qui réunissent plusieurs séries : à laquelle appartient chaque fichier, d'après le nom écrit devant son numéro."""
 import re
 
-from .texte import EXT_AUDIO, EXT_IMAGE, HABILLAGE, RE_CHAP, RE_TOME, TECHNIQUES, VIDES, _lettre, apostrophes, nettoyer, norm, numero_du_nom
+from .texte import EXT_AUDIO, EXT_IMAGE, HABILLAGE, RE_CHAP, RE_TOME, TECHNIQUES, VIDES, _lettre, apostrophes, cle_serie, nettoyer, norm, numero_du_nom
 
 SEPARENT = {"integrale", "integrales", "integral", "roman", "romans", "nouvelle", "nouvelles", "couleur", "color"}  # sans importance dans le nom d'une version, mais entre deux fichiers du même lot, c'est une autre édition
 RE_DEVANT = re.compile(r"\W*(?:(?:[A-Za-z]{0,3}\d+[A-Za-z]?\s*[-_]\s*)+(?=\D)|(?:t|tome|vol(?:ume)?|n°|#)?\s*0*\d{1,3}(?:\.\d)?(?:[\s_.)–-]+|$))", re.I)  # « An4010-2-LanfeustdesEtoiles », « 01. L'ivoire du Magohamoth » : l'ordre de lecture, ou le tome
@@ -13,7 +13,7 @@ CACHE = 0xE000  # un chiffre qui fait partie du nom de la série est mis de côt
 def cles(nom):
     """De quoi reconnaître une série quelle que soit la façon de l'écrire : « TrollsdeTroy », « Rick & Morty »."""
     l = norm(nom).split()
-    return {"".join(l), "".join(m for m in l if m not in VIDES)} - {""}
+    return {"".join(l), "".join(m for m in l if m not in VIDES), cle_serie(nom).replace(" ", "")} - {""}
 
 
 class _Serie:
