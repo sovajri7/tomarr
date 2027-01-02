@@ -65,12 +65,12 @@ async def chercher(o):
     cles = {cle_serie(n) for n in noms}
     bon = lambda x: x["genre"] in DESSINES and x["langue"] == "fr" and x["serie"] and x["numero"] is not None and cle_serie(x["serie"]) in cles and (not o["auteurs"] or sources._memes_auteurs(x, o) or sources._pseudonyme([x], o) or len(parlants(x["serie"])) > 2)  # « Dead Life », la BD, n'est pas « Deadlife », le webtoon
     from . import voisins
-    l = [x for x in voisins._au_fonds(noms, (), ("manga", "webtoon", "bd")) if bon(x)]
+    l = await asyncio.to_thread(lambda: [x for x in voisins._au_fonds(noms, (), ("manga", "webtoon", "bd")) if bon(x)])
     for n in noms[:2] if not l else ():
         await sources.calme()
         brut = await sources.apple(n[:100], limite=60)
-        fonds.retenir(brut)
-        if l := [x for x in brut if bon(x)]:
+        await asyncio.to_thread(fonds.retenir, brut)
+        if l := await asyncio.to_thread(lambda: [x for x in brut if bon(x)]):
             break
     if (t := _tome(l)) and t["numero"] <= 2 and await asyncio.to_thread(_belle, t["image"]):
         return {"nom": _du_nom([t["serie"], *noms], t["serie"]), "image": t["image"]}
@@ -111,7 +111,7 @@ async def boucle():
             continue
         try:
             v = await chercher(o)
-            base.cache_ecrire("vf " + o["id"], v, TROUVE if v.get("image") else RIEN)
+            await asyncio.to_thread(base.cache_ecrire, "vf " + o["id"], v, TROUVE if v.get("image") else RIEN)
             if v.get("image"):
                 relais.prevoir([v["image"]])
         except (httpx.HTTPError, KeyError, ValueError) as e:
