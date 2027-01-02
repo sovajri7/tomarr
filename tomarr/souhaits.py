@@ -64,7 +64,7 @@ def _demander(u, o, choix, numeros, suivre):
     if not (ancien and ancien["etat"] == "attente"):
         n, quand = reste(u)
         if n == 0:
-            raise HTTPException(429, f"Tu as fait tes {u['limite']} demandes de la semaine. La prochaine sera possible {_jour(quand)}.")
+            raise HTTPException(429, f"Tu as fait {f"tes {u['limite']} demandes" if u['limite'] > 1 else 'ta demande'} de la semaine. La prochaine sera possible {_jour(quand)}.")
     if u["direct"]:
         d = demandes.creer(o, choix, numeros, suivre, par=[u["id"]])
         if ancien and ancien["etat"] != "refuse":
