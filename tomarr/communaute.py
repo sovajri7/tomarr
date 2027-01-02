@@ -95,7 +95,7 @@ def _gens():
 def releve():
     """({œuvre: {personne: ce qu'elle en a fait}}, les œuvres elles-mêmes, telles qu'elles étaient à ce moment-là). Refait quand un compte, une lecture ou la bibliothèque change, et sinon chaque minute."""
     i = bibliotheque.index()
-    cle = (base.version("lectures", "envies", "utilisateurs"), i["quand"], i.get("retouche"), int(time.time() // 60))
+    cle = (base.version("lectures", "envies", "utilisateurs"), *bibliotheque.etat(i), int(time.time() // 60))
     if _memo["cle"] == cle:
         return _memo["r"]
     lots = {k: lot for k, lot in affinites.lots().items() if not _reserve(lot)}
@@ -217,7 +217,7 @@ def _montrees(l):
 def serveur():
     """Ce que contient la maison, catégorie par catégorie."""
     i = bibliotheque.index()
-    cle = (i["quand"], i.get("retouche"), base.version("reglages"), int(time.time() // JOUR))
+    cle = (*bibliotheque.etat(i), base.version("reglages"), int(time.time() // JOUR))
     if _maison["cle"] != cle:
         n, tomes, hier, fiches = collections.Counter(), collections.defaultdict(set), time.time() - 30 * JOUR, i.get("fiches") or []
         for f in fiches:
