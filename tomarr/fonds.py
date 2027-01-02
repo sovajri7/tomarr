@@ -126,13 +126,18 @@ def _texte(o):
     return " " + norm(" ".join([o["titre"], o["serie"] or "", *o["auteurs"]])) + " "
 
 
+def sous(motifs, genre="tout", maxi=80):
+    """Les œuvres dont le texte porte tous ces motifs, les plus lues d'abord. Le sommaire suffit à les trouver : seules celles que l'on garde se lisent en entier."""
+    ou = " AND ".join(["texte LIKE ?"] * len(motifs)) + ("" if genre == "tout" else " AND genre=?")
+    return [json.loads(l["oeuvre"]) for l in base.sql(f"SELECT oeuvre FROM fonds WHERE rowid IN (SELECT rowid FROM fonds WHERE {ou} ORDER BY avis DESC, date DESC LIMIT ?) ORDER BY avis DESC, date DESC", *motifs, *([] if genre == "tout" else [genre]), maxi)]
+
+
 def trouver(q, genre="tout", maxi=80):
     """Ce que le fonds a sous ces mots, le dernier peut-être encore en train d'être tapé : la recherche répond même quand Apple fait attendre."""
     m = mots(q)[:6]
     if not m or max(map(len, m)) < 3:
         return []
-    ou = " AND ".join(["texte LIKE ?"] * len(m)) + ("" if genre == "tout" else " AND genre=?")
-    return [json.loads(l["oeuvre"]) for l in base.sql(f"SELECT oeuvre FROM fonds WHERE {ou} ORDER BY avis DESC, date DESC LIMIT ?", *(f"% {x}{'' if x != m[-1] else '%'}{' %' if x != m[-1] else ''}" for x in m), *([] if genre == "tout" else [genre]), maxi)]
+    return sous([f"% {x}{' %' if x != m[-1] else '%'}" for x in m], genre, maxi)
 
 
 def de(auteur, maxi=300):
@@ -141,8 +146,7 @@ def de(auteur, maxi=300):
     m = mots(auteur, True)[:5]
     if not m or max(map(len, m)) < 3:
         return []
-    l = base.sql(f"SELECT oeuvre FROM fonds WHERE {' AND '.join(['texte LIKE ?'] * len(m))} ORDER BY avis DESC, date DESC LIMIT ?", *(f"% {x} %" for x in m), maxi)
-    r = [o for o in (json.loads(x["oeuvre"]) for x in l) if len(RE_AILLEURS.findall(o["titre"])) < 3 and any(_meme(auteur, a) for a in o["auteurs"])]
+    r = [o for o in sous([f"% {x} %" for x in m], maxi=maxi) if len(RE_AILLEURS.findall(o["titre"])) < 3 and any(_meme(auteur, a) for a in o["auteurs"])]
     for o in r:
         o["auteurs"] = ordonner(o["auteurs"], o["resume"])
     return r
