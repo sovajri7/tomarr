@@ -21,7 +21,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.middleware.gzip import GZipMiddleware
 
 from . import accueil as chez_toi
-from . import adultes, apports, auteurs, autour, avoir, base, bibliotheque, calendrier, carnet, comics, communaute, comparer, comptes, connus, conseils, demandes, envies, fichiers, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, listes, livres, logos, manuel, miniatures, opds, parcourir, personnes, portraits, pose, qbit, rayons, soin, regles, relais, releve, relire, reponses, ronde, souhaits, sources, suivi, vf
+from . import adultes, apports, auteurs, autour, avance, avoir, base, bibliotheque, calendrier, carnet, comics, communaute, comparer, comptes, connus, conseils, demandes, envies, fichiers, flux, fonds, gestion, grimmory, grimoire, identite, indexeurs, inscription, installation, liens, liseuses, listes, livres, logos, manuel, miniatures, opds, parcourir, personnes, portraits, pose, qbit, rayons, soin, regles, relais, releve, relire, reponses, ronde, souhaits, sources, suivi, vf
 from . import VERSION
 from .comptes import connecte
 from .texte import FORMATS, GENRES, PARLEES, cle_serie, debut, est_chapitre, sans_et
@@ -192,9 +192,10 @@ async def vie(app):
     if not comptes.toutes():
         logging.getLogger("uvicorn.error").warning("Premier compte, si tu le crées depuis internet / first account, if created from the internet : code %s", comptes.code_premier())
     asyncio.get_running_loop().run_in_executor(None, connus.charger)
+    sources.rythme.set("fond")  # ce que Tomarr fait de lui-même passe après ceux qui sont devant leur écran
     connaitre = asyncio.create_task(asyncio.to_thread(fonds.chauffer))
     connaitre.add_done_callback(lambda t: t.cancelled() or t.exception())
-    taches = [asyncio.create_task(f()) for f in (suivi.boucle, demandes.boucle, rayons.boucle, rayons.etageres, grimmory.boucle, liens.boucle, soin.boucle, ronde.boucle, chez_toi.boucle, relais.boucle, miniatures.boucle, vf.boucle)]
+    taches = [asyncio.create_task(f()) for f in (suivi.boucle, demandes.boucle, rayons.boucle, rayons.etageres, avance.boucle, grimmory.boucle, liens.boucle, soin.boucle, ronde.boucle, chez_toi.boucle, relais.boucle, miniatures.boucle, vf.boucle)]
     await asyncio.to_thread(bibliotheque.charger)
     await asyncio.to_thread(pose.reprendre)
     asyncio.get_running_loop().run_in_executor(None, fichiers.balayer)
@@ -563,10 +564,10 @@ async def au_catalogue(titre: str = Body(), auteurs: str = Body(""), genre: str 
 
 @app.post("/api/fiche", dependencies=[Depends(connecte)])
 async def fiche(oeuvre: dict = Body(), rapide: bool = Body(False)):
+    sources.tiede.set(d_hier := [] if rapide else None)
     o = _plein(sources.nettoyer(oeuvre))
-    await asyncio.wait([asyncio.ensure_future(sources.situer(o)), asyncio.ensure_future(sources.resume_entier(o))], timeout=2.5 if rapide else 20)  # un catalogue lent ne retient pas la fiche
-    o, tomes = await sources.fiche(await asyncio.to_thread(avoir.situer, o) or o, patience=2.5 if rapide else 10)  # la BnF peut mettre une minute : passé ce délai, la fiche dit ce qu'elle sait et la réponse servira la fois d'après
-    partiel = o.pop("partiel")
+    o, tomes = await avance.lire(o, *((2.5, 2.5 if o["serie"] else 1) if rapide else (20, 10)))  # d'un livre seul, la BnF ne donne que l'éditeur et l'ISBN : la page n'attend pas après eux
+    partiel = o.pop("partiel") or bool(d_hier)  # la page reposera la question, sans faire attendre personne
     numero = None
     if o["serie"] and not o["est_serie"] and o["genre"] != "audio" and o["numero"] is not None and len(tomes) > 1:  # un tome ouvert seul : sa fiche est celle de la série, posée sur lui
         numero, premier = o["numero"], tomes[0]
@@ -618,7 +619,7 @@ async def autour_(oeuvre: dict = Body(), quoi: str = Body("auteur")):
     if quoi not in ("auteur", "genre"):
         raise HTTPException(400, "rien à chercher")
     try:
-        r = await autour.de(sources.nettoyer(oeuvre), quoi)
+        r = await autour.de(_plein(sources.nettoyer(oeuvre)), quoi)
     except Exception as e:
         logging.getLogger("tomarr").warning("autour : %s", type(e).__name__)
         raise HTTPException(502, "Impossible de trouver des livres proches pour l'instant.")
