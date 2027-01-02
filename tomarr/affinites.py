@@ -40,7 +40,7 @@ def cle_de(f):
 def lots():
     """{clé: [ses fiches, dans l'ordre des tomes]}, gardé tant que la bibliothèque ne bouge pas."""
     i = bibliotheque.index()
-    v = (i["quand"], i.get("retouche"), len(i.get("fiches") or []))
+    v = (*bibliotheque.etat(i), len(i.get("fiches") or []))
     if _etat.get("lots", (None,))[0] != v:
         r = {}
         for f in i.get("fiches") or []:
