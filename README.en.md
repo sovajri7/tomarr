@@ -23,7 +23,8 @@
 
 ## Features
 
-* **Search** by title, series, author, ISBN, EAN or link. Metadata: Apple Books, AniList, Audible, BnF, MangaDex, Open Library.
+* **Search** by title, series, author, ISBN, EAN or link. Metadata: Apple Books, AniList, Audible, BnF, MangaDex, Open Library. Books missing from the catalogues can be added by hand.
+* **Discovery** by category and genre: bestsellers, new releases, top rated, literary prizes.
 * **Download** by torrent (qBittorrent with Prowlarr, Jackett or Torznab), OPDS catalogue, RSS feed or website.
 * **Release selection** by language, format, quality, size, seeds, keywords and the points given to each source. Optional upgrade to a better release.
 * **Manual search**: releases available on every source, contents of each pack, choice of the volumes to download.
@@ -36,6 +37,7 @@
 * **Accounts**: three roles, invitations, requests with approval, limit per user.
 * **Reading lists**: private or shared with the server.
 * **Community**: profiles, what is read on the server, ratings and charts. Each user chooses whether to appear.
+* **Log**: errors, slow pages, searches, downloads and the answers of each site.
 * **Interface** in English and French.
 
 ## Requirements
@@ -319,6 +321,7 @@ Section **What Tomarr takes**. Settings apply to every category or to a single o
 | E-readers | E-readers and OPDS applications |
 | Library | Automatic import, reduction of oversized files, covers, file checks, folder of each category, metadata sources |
 | People | Accounts, roles, invitations, sign-ups, limits |
+| Log | Errors, slow pages, searches, requests, downloads and sites. Filter, details of each line, file download |
 
 ## Usage
 
@@ -327,6 +330,12 @@ Section **What Tomarr takes**. Settings apply to every category or to a single o
 ### Search
 
 The search bar accepts a title, a series, an author, an ISBN, an EAN, the address of a page or torrent, and a magnet link. In **Library**, it searches the books on the server. Everywhere else, the catalogues.
+
+A book missing from the catalogues is added below the results: **Add it by hand**, with its title, author, category and ISBN. It can then be requested like any other.
+
+### Discovery
+
+**Discover** sorts books by category, then by genre: bestsellers, new releases, top rated, literary prizes. The home page shows the same choices above each row. Its content and order are set in **Settings > Home and menu**.
 
 ### Requests
 
@@ -530,6 +539,8 @@ Do not expose qBittorrent or Prowlarr.
 
 ## Troubleshooting
 
+**Settings > Log** shows errors, slow pages and the answers of each site. If the interface does not open:
+
 ```bash
 docker logs --tail 50 tomarr
 ```
@@ -548,11 +559,12 @@ The log is in French.
 | Forgotten password | **Forgot your password?** link on the login page |
 | Lost administrator password | `docker exec tomarr python -m tomarr.secours` prints a link valid for one hour |
 | Password of the qBittorrent installed by the script | User `admin`, password in `.env`, line `QBITTORRENT_MDP` |
+| A page or a search is slow | **Settings > Log > Slow**: the line gives the duration and the site involved |
 | Port already in use | Change the left part of `7979:7979`, or run `./installer.sh` again |
 
 ## Support
 
-[Open an issue](https://github.com/sovajri7/tomarr/issues) with the log and the version number, shown at the bottom of the settings menu. Remove passwords, API keys and addresses.
+[Open an issue](https://github.com/sovajri7/tomarr/issues) with the log (**Settings > Log > Download**) and the version number, shown at the bottom of the settings menu. Keys and passwords are masked. Read the file before publishing it.
 
 ## Development
 
