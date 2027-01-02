@@ -373,16 +373,51 @@ def reconcilier():
 MOTEUR = 23  # à augmenter quand Tomarr apprend à mieux reconnaître les titres : ce qui était introuvable mérite un nouvel essai
 
 
-def reveiller():
-    """Une source de plus, ou un Tomarr qui cherche mieux : ce qui restait introuvable est cherché à nouveau, sans attendre son tour, mais pas tout d'un coup."""
+def reveiller(sites=None):
+    """Un Tomarr qui cherche mieux : ce qui restait introuvable est cherché à nouveau, sans attendre son tour, mais pas tout d'un coup.
+    `sites` : {source: les genres qu'elle a}. Une source de plus : elle seule est interrogée, et la date du prochain vrai passage ne change pas."""
     t, n = time.time(), 0
     for d in sorted(toutes(), key=lambda d: (-d["priorite"], d["essais"])):
         if d["prochain"] and d["prochain"] > t + 300 and (d["voulus"] or d["message"] or _muette(d)) and not d["propose"] and not _loin(d) and not (en_route(d["id"]) >= set(d["voulus"]) and d["voulus"]):
-            maj(d["id"], prochain=t + 1 + 30 * n, muets={}, **({"vus": []} if d["voulus"] or d["message"] else {}), **({"fiche": 0} if d["oeuvre"]["est_serie"] else {}))  # et sa liste de tomes est relue avant
+            if sites is None:
+                maj(d["id"], prochain=t + 1 + 30 * n, muets={}, **({"vus": []} if d["voulus"] or d["message"] else {}), **({"fiche": 0} if d["oeuvre"]["est_serie"] else {}))  # et sa liste de tomes est relue avant
+            elif (l := {s for s, genres in sites.items() if d["oeuvre"]["genre"] in genres}) and d["prochain"] > (quand := t + 1 + 60 * n) + 300:
+                m = d["muets"] if d["muets"].get("sites") else {}
+                maj(d["id"], prochain=quand, muets={"sites": sorted({*l, *m.get("sites", ())}), "fois": m.get("fois", 0), "entier": m.get("entier") or d["prochain"]})
+            else:
+                continue
             n += 1
     if n:
         _reveil.set()
     return n
+
+
+async def ouvertures():
+    """Une source ajoutée dans Jackett, ou qui ouvre un rayon : ce qui manque lui est demandé sans attendre le prochain passage. Rend le nombre de demandes réveillées."""
+    visees, _ = await indexeurs.cibles()
+    avant, noms, ici = base.lire("sources_vues"), {}, {}
+    for s, i in visees:
+        k = indexeurs.nom_de(s, i)
+        noms[k], ici[k] = i["nom"], {g: set(indexeurs.categories(i, g) or ()) for g in indexeurs.CATEGORIES}
+    vues = {k: set(l) for k, l in (avant or {}).items()}
+    neuves = {k: g for k, r in ici.items() if (g := {g for g, l in r.items() if l - vues.get(k, set())})}  # les genres où elle a du nouveau
+    if avant is not None and not neuves:
+        return 0
+    base.ecrire("sources_vues", {k: sorted(vues.get(k, set()).union(*ici.get(k, {}).values())) for k in {**vues, **ici}})  # rien ne s'oublie : un rayon fermé puis rouvert n'est pas nouveau
+    n = await asyncio.to_thread(reveiller, neuves) if avant is not None and neuves else 0  # la première fois, tout est déjà connu
+    if n:
+        carnet.noter("note", f"{' et '.join(noms[k] for k in list(neuves)[:3])} : ce qui manque y est cherché", demandes=n)
+    return n
+
+
+async def _guetter():
+    await asyncio.sleep(90)
+    while True:
+        try:
+            await ouvertures()
+        except Exception:
+            journal.exception("nouvelles sources")
+        await asyncio.sleep(600)
 
 
 async def rendre_noms():
@@ -1187,6 +1222,9 @@ async def _traiter(i, posees=None):
         k["choix"] = "liste"  # la série voulue est en route, il n'y a plus rien à guetter. Une version seulement proposée ne compte pas : elle peut être refusée
     essais = 0 if pris else d["essais"] + (not seuls)
     k["muets"], k["faible"] = {}, _peu_partagees([*toute, *seules], d, reste, connu, ouvert, c) if (reste or ouvert and not pris) and not propose else []
+    if seuls and (reste or ouvert) and not pris and not propose:  # ce que les autres sites avaient de peu partagé y est toujours
+        la = {p["signature"] for p in k["faible"]}
+        k["faible"] = [*k["faible"], *(p for p in d["faible"] if p["signature"] not in la and (not p.get("tomes") or reste & set(p["tomes"])))][:6]
     if essais and essais % 5 == 0 and not seuls:
         k["vus"] = []  # après cinq recherches vaines, les versions écartées ont droit à une nouvelle chance
     normal = d["muets"]["entier"] if seuls else t + attente("vieux" if t - d["cree"] > 30 * JOUR else "absent", d)
@@ -1447,10 +1485,10 @@ async def boucle():
         if base.lire("moteur") != MOTEUR:
             await asyncio.wait_for(rendre_noms(), 90)
             base.ecrire("moteur", MOTEUR)
-            journal.info("la recherche a progressé : %s demandes introuvables sont relancées", reveiller())
+            journal.info("la recherche a progressé : %s demandes introuvables sont relancées", await asyncio.to_thread(reveiller))
     except Exception:
         journal.exception("réconciliation")
-    await asyncio.gather(*(_ouvrier(k > 0, k == PLACES) for k in range(PLACES + 1)))
+    await asyncio.gather(_guetter(), *(_ouvrier(k > 0, k == PLACES) for k in range(PLACES + 1)))
 
 
 async def _ouvrier(aide, presse=False):
