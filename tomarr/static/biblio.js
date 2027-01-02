@@ -1,7 +1,7 @@
-import { S, GENRES, NOMS, PARLEES, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, titrer, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, admin, cherchePour, mesure, lettre, isbnDe, lue, vignette, charger, asseoir, savoir, ranger, niveler } from "./outils.js";
+import { S, GENRES, NOMS, PARLEES, doux, h, api, majuscule, icone, couleur, teindre, teinteDe, titrer, cadre, aller, retour, monter, image, pluriel, tirages, num, dateFr, annoncer, lire, sansAccent, modere, admin, cherchePour, mesure, lettre, isbnDe, lue, vignette, charger, asseoir, savoir, ranger, niveler, signataires, auDebut, apresLEcran, obi } from "./outils.js";
 import { tranches, mur, ecarter, avanceDe, deTrop, lecture, livre, lireVite as lireLa } from "./cartes.js";
-import { allees, choixGenre, piste, derouler, couler, attente, memesRangs } from "./etal.js";
-import { lireEnvies, oublierEnvies, envies, envieDe, gestes, duo, suivreEnvies } from "./envies.js";
+import { choixGenre, colonneGenres, poserOnglets, piste, derouler, couler, attente, memesRangs } from "./etal.js";
+import { lireEnvies, oublierEnvies, envieDe, gestes, duo } from "./envies.js";
 import { demander } from "./demander.js";
 import { chercherAilleurs, desAuteurs } from "./recherche.js";
 import { choisirEtageres, nouvelleEtagere, marquer } from "./livre.js";
@@ -16,8 +16,8 @@ import { auteurs, alentours, autourDe, montrerTout } from "./autour.js";
 
 /* ---------- toute la bibliothèque tient dans le navigateur : y chercher ne demande rien au serveur ---------- */
 let B = null, L = null, quandB = 0, quandL = 0, attenteB = null, apresB = null, attenteL = null, apresL = null;
-let reprises = [], derniers = [], vitrineLue = false;  // ce qui se montre en tête de la bibliothèque : gardé, la page se rouvre sans attendre
-export const oublierBiblio = () => { B = L = null; quandB = quandL = 0; reprises = []; derniers = []; vitrineLue = false; oublierEnvies(); };
+let reprises = [], vitrineLue = false;  // ce qui se montre en tête de la bibliothèque : gardé, la page se rouvre sans attendre
+export const oublierBiblio = () => { B = L = null; quandB = quandL = 0; reprises = []; vitrineLue = false; oublierEnvies(); };
 export const cleSerie = (dessin, cle) => `${dessin}|${cle}`;
 /* une série se compte en tomes, un webtoon en chapitres */
 const unite = s => s.livres.length && s.livres.every(x => mesure(x.titre) === "Chapitre") ? "chapitre" : "tome";
@@ -31,6 +31,7 @@ function preparer(r) {
   for (const x of livres) if (x.numero !== null) { x.s = tomes.get(cleSerie(x.dessin, x.cle)); x.s?.livres.push(x); }
   for (const s of series) { s.livres.sort((a, b) => a.numero - b.numero); s.recent = Math.max(0, ...s.livres.map(x => x.id)); s.mots = sansAccent([s.nom, s.auteur, ...(s.oeuvre?.alias || [])].join(" ")); resumer(s); }
   const seuls = livres.filter(x => !x.s);
+  for (const x of seuls) { const m = x.numero !== null && /^(.+) - Tome 0*(\d[\d.]*)$/.exec(x.titre); if (m) x.nom = `${m[1]} T${num(m[2])}`; }  // « Dômu - Tome 01 » se coupait avant son numéro
   for (const x of livres) x.mots = sansAccent([x.titre, x.s?.nom, x.auteur].filter(Boolean).join(" "));
   return { livres, par, series, tomes, seuls, rayons: r.rayons, pret: r.pret };
 }
@@ -118,7 +119,7 @@ function avecGestes(cible, e, ...enfants) {
 export function nouveaute(x) {
   const l = x.nums || [], suite = l.length > 1, nom = x.serie || x.titre;
   const e = h("div", { class: "livre" + (x.genre === "audio" ? " carre" : ""), "data-g": x.genre }), c = [h("button", { type: "button", class: "ouvrir", onclick: () => suite ? aller({ vue: "serie", dessin: x.dessin, nom: x.cle }) : aller({ vue: "livre", id: x.id }) },
-    h("span", { class: "dos" }, image(x.image, nom, false, "petite", x.auteur)), h("span", { class: "nom" }, nom), h("span", { class: "qui" }, x.frais && h("i", { class: "neuf", role: "img", title: "Nouveau", "aria-label": "Nouveau" }), x.serie ? (suite ? tirages(l, lettre(x.titre)) : `${mesure(x.titre)} ${num(x.numero)}`) : x.auteur || " ")), lireVite({ id: x.lire, genre: x.genre, lisible: true }, `${x.genre === "audio" ? "Écouter" : "Lire"} ${nom}${x.serie ? `, tome ${num(x.numero)}` : ""}`)];
+    h("span", { class: "dos" }, image(x.image, nom, false, "petite", x.auteur)), h("span", { class: "nom" }, nom), h("span", { class: "qui" }, x.frais && h("i", { class: "neuf", role: "img", title: "Nouveau", "aria-label": "Nouveau" }), x.serie ? (suite ? tirages(l, lettre(x.titre)) : `${mesure(x.titre)} ${num(x.numero)}`) : signataires(x.auteur) || " ")), lireVite({ id: x.lire, genre: x.genre, lisible: true }, `${x.genre === "audio" ? "Écouter" : "Lire"} ${nom}${x.serie ? `, tome ${num(x.numero)}` : ""}`)];
   return avecGestes(x.serie ? { s: { k: cleSerie(x.dessin, x.cle), nom } } : { x }, e, ...c);
 }
 /* une série, vue de face : ce que tu en as lu, et la bande jaune quand il en manque */
@@ -126,25 +127,25 @@ const etoile = n => n > 0 ? h("span", { class: "note-de" }, icone("etoile"), num
 export function face(s, note) {
   const manque = s.manque?.length, l = lectureDe(s), t = l.suivant;
   return avecGestes({ s }, h("div", { class: "livre serie-face" + (s.genre === "audio" ? " carre" : ""), "data-g": s.genre }), h("button", { type: "button", class: "ouvrir", onclick: () => ouvrirSerie(s) },
-    h("span", { class: "dos" }, image(s.image, s.nom, false, "petite", s.auteur), manque ? h("span", { class: "obi partie" }, manque > 1 ? [`Manque ${manque}`, deTrop(" tomes")] : `Manque ${tirages(s.manque)}`) : null, l.etat === "encours" && avanceDe(100 * (l.lus + etatDe(l.ouvert?.id).part / 100) / l.n), l.etat === "lu" && h("i", { class: "lu", title: "Tout lu" }, icone("coche"))),
+    h("span", { class: "dos" }, image(s.image, s.nom, false, "petite", s.auteur), manque ? obi("partie", manque > 1 ? [`Manque ${manque}`, deTrop(" tomes")] : `Manque ${tirages(s.manque)}`) : null, l.etat === "encours" && avanceDe(100 * (l.lus + etatDe(l.ouvert?.id).part / 100) / l.n), l.etat === "lu" && h("i", { class: "lu", title: "Tout lu" }, icone("coche"))),
     h("span", { class: "nom" }, s.nom), h("span", { class: "qui" }, note === true && etoile(s.note), l.etat === "encours" ? `${l.lus} lu${l.lus > 1 ? "s" : ""} sur ${l.n}` : pluriel(s.livres.length || s.eus.length, unite(s)))), lireVite(t, l.etat === "encours" ? `Continuer ${s.nom}, ${unite(s)} ${num(t?.numero)}` : `Lire ${s.nom}, ${unite(s)} ${num(t?.numero)}`));
 }
 export function unLivre(x, court, note) {
   const e = etatDe(x.id), t = x.s && x.numero !== null;
   const corps = [h("button", { type: "button", class: "ouvrir", onclick: () => aller({ vue: "livre", id: x.id }) },
     h("span", { class: "dos" }, image(x.image, t ? `${x.s.nom} ${num(x.numero)}` : x.titre, false, "petite", x.auteur), e.statut === "lu" ? h("i", { class: "lu", title: "Lu" }, icone("coche")) : e.part > 0 && avanceDe(e.part)),
-    h("span", { class: "nom" }, t ? (court ? `${mesure(x.titre)} ${num(x.numero)}` : `${x.s.nom}, ${mesure(x.titre).toLowerCase()} ${num(x.numero)}`) : x.titre), !court && h("span", { class: "qui" }, note && etoile(x.note), x.auteur || " ")), lireVite(x, (x.genre === "audio" ? "Écouter " : "Lire ") + (t ? `le ${mesure(x.titre).toLowerCase()} ${num(x.numero)}` : x.titre))], c = h("div", { class: "livre" + (x.genre === "audio" ? " carre" : ""), "data-g": x.genre });
+    h("span", { class: "nom" }, t ? (court ? `${mesure(x.titre)} ${num(x.numero)}` : `${x.s.nom}, ${mesure(x.titre).toLowerCase()} ${num(x.numero)}`) : nomDe(x)), !court && h("span", { class: "qui" }, note && etoile(x.note), signataires(x.auteur, note && x.note ? 14 : 19) || " ")), lireVite(x, (x.genre === "audio" ? "Écouter " : "Lire ") + (t ? `le ${mesure(x.titre).toLowerCase()} ${num(x.numero)}` : x.titre))], c = h("div", { class: "livre" + (x.genre === "audio" ? " carre" : ""), "data-g": x.genre });
   if (!court) return avecGestes({ x }, c, ...corps); c.append(...corps.filter(Boolean)); return c;
 }
 /* un mur qui se remplit par paquets : deux mille couvertures d'un coup figeraient un téléphone */
 function grandMur(place, l, carte, carres, deja = 0) {
   const m = mur([], carres), pied = h("div", { class: "mur-pied" }); let n = 0;
-  const plus = () => { if (n >= l.length) return; m.append(...l.slice(n, n + 72).map(carte)); n += 72; if (n >= l.length) { g.disconnect(); pied.remove(); } };
+  const plus = () => { if (n >= l.length) return; const pas = n || deja ? 72 : 32; m.append(...l.slice(n, n + pas).map(carte)); n += pas; if (n >= l.length) { g.disconnect(); pied.remove(); } };
   const g = new IntersectionObserver(v => { if (v.some(x => x.isIntersecting)) { plus(); if (n < l.length) { g.unobserve(pied); g.observe(pied); } } }, { rootMargin: "1200px 0px" });
   place.replaceChildren(m, pied); do plus(); while (n < Math.min(deja, l.length)); if (n < l.length) g.observe(pied);
 }
 
-/* ---------- la bibliothèque : reprendre, les derniers ajouts, les mieux notés, puis tout, par genre comme dans Découvrir ---------- */
+/* ---------- la bibliothèque : reprendre, les mieux notés, puis tout, le dernier arrivé en premier. Ce qu'on aime et ce qu'on veut lire sont dans « Mes listes » ---------- */
 const TRIS = [["recent", "Ajoutés récemment"], ["note", "Les mieux notés"], ["nom", "De A à Z"], ["auteur", "Par auteur"], ["paru", "Parus récemment"], ["lu", "Lus récemment"], ["court", "Les plus courts"]];
 const FILTRES = [
   ["note", "Note", [["4.5", "4,5 et plus", x => x.note >= 4.5], ["4", "4 et plus", x => x.note >= 4], ["0", "Sans note", x => !x.note]]],
@@ -158,18 +159,26 @@ const retenu = (cle, defaut = "") => sessionStorage.getItem("tomarr-" + cle) || 
 const nomDe = x => x.nom || x.titre, parNom = (a, b) => nomDe(a).localeCompare(nomDe(b), "fr", { numeric: true, sensitivity: "base" });
 /* « Arsène Lupin » se range à Lupin */
 const dernierNom = a => { const m = (a || "").split(",")[0].trim().split(/\s+/); return m[m.length - 1] || "~"; };
-suivreEnvies(() => S.ecran?.vue === "collection" && S.ecran.onglets?.());  // un cœur, un signet : les onglets et leurs comptes suivent
 async function vueCollection(e) {
-  const dit = h("p", { class: "dit" }, "Lecture…"), onglets = h("div", { class: "onglets", role: "group", "aria-label": "Que montrer ?" }), sortes = h("div", { class: "sortes", role: "group", "aria-label": "Quelle catégorie ?" }), place = h("div", {}), outils = h("div", { class: "tetiere-fin" });
-  const colonne = h("nav", { class: "allees", "aria-label": "Genres" }), choix = h("div", { class: "choix" }), vitrine = h("div", { class: "vitrine", hidden: true }), barre = h("div", { class: "filtres", role: "group", "aria-label": "Filtrer", hidden: true });
-  const j = cadre("collection", h("div", { class: "page" }, h("div", { class: "titre" }, h("div", {}, h("h1", {}, "Bibliothèque"), dit), modere() && h("div", { class: "deux-gestes" }, h("button", { type: "button", class: "bouton doux", onclick: () => deposer() }, icone("depot"), "Déposer un livre"))), sortes, choix, h("div", { class: "rayonnages" }, colonne, h("div", { class: "contenu-rayon" }, vitrine, h("div", { class: "tetiere" }, onglets, outils), barre, place)))); couleur(null);
-  let f = e.filtre || retenu("biblio-filtre"), g = e.genre || retenu("biblio-genre"), coin = e.coin || retenu("biblio-coin"), tri = localStorage.getItem("tomarr-tri-biblio") || "recent", tranche = localStorage.getItem("tomarr-etagere") === "tranches", plus = JSON.parse(retenu("biblio-plus", "{}")), ouvert = Object.keys(plus).length > 0;
+  const dit = h("p", { class: "dit" }, "Lecture…"), onglets = h("div", { class: "onglets", role: "group", "aria-label": "Que montrer ?" }), sortes = h("div", { class: "sortes", role: "group", "aria-label": "Quelle catégorie ?" }), place = h("div", { class: "resultats" });
+  const choix = h("span", { class: "choix" }), vitrine = h("div", { class: "vitrine", hidden: true }), barre = h("div", { class: "filtres", role: "group", "aria-label": "Filtrer et trier", hidden: true }), colonne = colonneGenres(id => { coin = id; retenir("biblio-coin", coin); montrer(); });
+  const j = cadre("collection", h("div", { class: "page" }, h("div", { class: "titre" }, h("div", {}, h("h1", {}, "Bibliothèque"), dit), modere() && h("div", { class: "deux-gestes" }, h("button", { type: "button", class: "bouton doux", onclick: () => deposer() }, icone("depot"), h("span", { class: "en-grand" }, "Déposer un livre"), h("span", { class: "en-petit" }, "Déposer")))), sortes, h("div", { class: "rayonnages" }, colonne, h("div", { class: "contenu-rayon" }, vitrine, onglets, barre, place)))); couleur(null);
+  let f = e.filtre || retenu("biblio-filtre"), g = e.genre || retenu("biblio-genre"), coin = e.coin || retenu("biblio-coin"), tri = localStorage.getItem("tomarr-tri-biblio") || "recent", tranche = localStorage.getItem("tomarr-etagere") === "tranches", plus = JSON.parse(retenu("biblio-plus", "{}")), vitree = null;
   if (!TRIS.some(t => t[0] === tri)) tri = "recent";
-  const enHaut = () => { if (scrollY > 200) scrollTo({ top: 0 }); };
-  const choixTri = h("select", { class: "champ mince", "aria-label": "Trier", onchange: () => { tri = choixTri.value; localStorage.setItem("tomarr-tri-biblio", tri); peindre(); } }, TRIS.map(([v, n]) => h("option", { value: v, selected: v === tri }, n)));
-  const vue = h("button", { type: "button", class: "rond", hidden: true, title: "Voir les tranches", onclick: () => { tranche = !tranche; localStorage.setItem("tomarr-etagere", tranche ? "tranches" : ""); peindre(); } }, icone("etagere"));
-  const filtrer = h("button", { type: "button", class: "choix-genre filtrer", hidden: true, onclick: () => { ouvert = !ouvert; peindre(); } });
-  outils.append(filtrer, choixTri, vue);
+  /* un choix redessine les livres, et rien de ce qui est au-dessus : la ligne des filtres ne bouge pas, et l'on repart du premier résultat */
+  const montrer = (ou = place) => { peindre(); auDebut(ou); };
+  const choixTri = h("select", { class: "champ mince", "aria-label": "Trier", onchange: () => { tri = choixTri.value; localStorage.setItem("tomarr-tri-biblio", tri); montrer(); } }, TRIS.map(([v, n]) => h("option", { value: v, selected: v === tri }, n)));
+  const vue = h("button", { type: "button", class: "rond", hidden: true, title: "Voir les tranches", onclick: () => { tranche = !tranche; localStorage.setItem("tomarr-etagere", tranche ? "tranches" : ""); montrer(); } }, icone("etagere"));
+  /* les filtres restent affichés. Une valeur qui ne mène nulle part n'y est pas */
+  const champs = FILTRES.map(([cle, nom, valeurs]) => {
+    const s = h("select", { class: "champ", "aria-label": nom, onchange: () => { s.value ? plus[cle] = s.value : delete plus[cle]; noterPlus(); } });
+    return { s, cle, valeurs, poser(l) {
+      const la = valeurs.filter(v => v[0] === plus[cle] || l.some(v[2])), su = la.map(v => v[0]).join(); s.hidden = la.length < 2 && !plus[cle];
+      if (s.dataset.la !== su) { s.dataset.la = su; s.replaceChildren(h("option", { value: "" }, nom), ...la.map(v => h("option", { value: v[0] }, v[1]))); } s.value = plus[cle] || ""; s.classList.toggle("actif", !!plus[cle]);
+    } };
+  });
+  const noterPlus = (neuf = plus) => { plus = neuf; retenir("biblio-plus", Object.keys(plus).length ? JSON.stringify(plus) : ""); montrer(); }, effacer = h("button", { type: "button", class: "lien", hidden: true, onclick: () => noterPlus({}) }, "Tout effacer");
+  barre.append(choix, ...champs.map(c => c.s), effacer, h("div", { class: "tetiere-fin" }, choixTri, vue));
   const relire = async () => { await lireBiblio(true); if (j === S.jeton) peindre(); };
   /* une étagère par série, chaque tome est une tranche */
   function ligne(s) {
@@ -179,83 +188,72 @@ async function vueCollection(e) {
   }
   const rangee = (titre, l, carte, tout, classe = "") => {
     const { p, e: fleches } = piste(classe); derouler(p, l, carte);
-    return h("section", { class: "rangee" }, h("div", { class: "rangee-tete" }, h("h2", {}, titre), tout && h("button", { type: "button", class: "lien", onclick: tout }, "Tout voir"), fleches), p);
+    return h("section", { class: "rangee" }, h("div", { class: "rangee-tete" }, h("h2", {}, tout ? h("button", { type: "button", title: "Tout voir", onclick: tout }, titre) : titre), fleches), p);
   };
-  const tetiere = onglets.parentElement, puces = la => { sortes.hidden = la.length < 2; sortes.replaceChildren(...[["", "Tout"], ...la].map(([id, t]) => h("button", { type: "button", "data-g": id, "data-id": id, "aria-pressed": String(id === g), onclick: () => { g = id; retenir("biblio-genre", g); if (B) peindre(); else puces(la); } }, id && icone(id), t))); };
+  const puces = la => { sortes.hidden = la.length < 2; poserOnglets(sortes, [{ id: "", nom: "Tout" }, ...la.map(([id, nom]) => ({ id, nom, signe: id, g: id }))], g, id => { g = id; retenir("biblio-genre", g); if (B) montrer(); else puces(la); }); };
   /* avant la réponse : la page a déjà la forme qu'elle avait la dernière fois, rien ne se pousse quand les livres arrivent */
   function attendre() {
     let forme = {}; try { forme = JSON.parse(localStorage.getItem("tomarr-biblio-forme")) || {}; } catch { /* navigation privée */ }
     const simple = !f && !coin, trait = () => h("span", { class: "trait" }), rang = (classe, l) => h("section", { class: "rangee" }, h("div", { class: "rangee-tete" }, h("h2", {}, trait())), h("div", { class: "piste " + classe }, l));
-    puces(GENRES.slice(1).filter(([id]) => forme.genres ? forme.genres.includes(id) : lue(id))); colonne.setAttribute("aria-busy", "true"); choix.replaceChildren(h("span", { class: "choix-genre" }, trait()));
-    colonne.replaceChildren(...Array.from({ length: 15 }, () => h("button", { type: "button", disabled: true }, trait()))); tetiere.hidden = true;
+    puces(GENRES.slice(1).filter(([id]) => forme.genres ? forme.genres.includes(id) : lue(id))); onglets.hidden = true;
     vitrine.hidden = !simple; vitrine.replaceChildren(...(simple ? [forme.reprend && rang("lectures", Array.from({ length: 4 }, () => h("span", { class: "lecture creuse" }))), rang("", attente(12))].filter(Boolean) : []));
     if (!simple) place.replaceChildren(h("div", { class: "mur" }, attente(21)));
   }
-  function peindre(deja) {
-    const rangs = etageres(), deEtagere = f[0] === "e" && f !== "encours", etagere = deEtagere ? rangs.find(t => "e" + t.id === f) : null; if (deEtagere && !etagere) f = "";
-    const lus = new Map(), lu = s => lus.get(s) || lus.set(s, lectureDe(s)).get(s), aussi = [];
+  function peindre(deja, memes) {
+    if (["liste", "aime"].includes(f)) f = ""; const rangs = etageres(), deEtagere = f[0] === "e" && f !== "encours", etagere = deEtagere ? rangs.find(t => "e" + t.id === f) : null; if (deEtagere && !etagere) f = "";
+    const lus = new Map(), lu = s => lus.get(s) || lus.set(s, lectureDe(s)).get(s);
     const etatL = x => { const y = etatDe(x.id); return y.statut === "lu" ? "lu" : y.statut === "encours" || y.part > 0 ? "encours" : ""; }, ouEnEst = x => x.livres ? lu(x).etat : etatL(x);
-    const mien = sorte => x => !!envieDe(x.livres ? { s: x } : { x })[sorte];
-    const TESTS = { "": () => true, encours: x => ouEnEst(x) === "encours", commencer: x => !ouEnEst(x), lus: x => ouEnEst(x) === "lu", liste: mien("liste"), aime: mien("aime"), manque: x => x.manque?.length, laisse: x => x.laisse?.length };
+    const TESTS = { "": () => true, encours: x => ouEnEst(x) === "encours", commencer: x => !ouEnEst(x), lus: x => ouEnEst(x) === "lu", manque: x => x.manque?.length, laisse: x => x.laisse?.length };
     const tous = [...B.series, ...B.seuls]; let lot;
     if (etagere) { const la = new Set(etagere.livres), deux = B.series.filter(s => s.livres.filter(x => la.has(x.id)).length > 1); lot = [...deux, ...B.livres.filter(x => la.has(x.id) && !deux.includes(x.s))]; }
     else lot = tous.filter(TESTS[f] || TESTS[""]);
-    if (["liste", "aime"].includes(f)) aussi.push(...envies().filter(x => x[f] && !x.serie && !x.livre).sort((a, b) => b[f] - a[f]));  // pas encore dans la bibliothèque
     const cible = B.rayons.findIndex(r => r.id === coin), garde = x => (!g || x.genre === g) && (cible < 0 || x.rayons.has(cible));
-    const compte = id => tous.filter(x => TESTS[id](x) && garde(x)).length + (["liste", "aime"].includes(id) ? envies().filter(x => x[id] && !x.serie && !x.livre).length : 0);
-    const prendre = id => () => { f = id; retenir("biblio-filtre", f); peindre(); }, onglet = (id, t, n, signe) => h("button", { type: "button", "aria-pressed": String(id === f), onclick: prendre(id) }, signe && icone(signe), t, n > 0 && h("small", {}, String(n)));
-    (S.ecran.onglets = () => onglets.replaceChildren(...[...[["", "Tout"], ["encours", "En cours"], ["commencer", "À commencer"], ["lus", "Lus"], ["liste", "À lire"], ["aime", "J'aime"], ["manque", "Il manque des tomes"], ["laisse", "Laissées ainsi"]].map(([id, t]) => { const n = id ? compte(id) : 0; return !id || n || id === f ? onglet(id, t, n) : null; }).filter(Boolean),
-      ...mesEtageres().map(t => onglet("e" + t.id, t.nom, t.livres.length, "signet")), mesEtageres().length > 0 && h("button", { type: "button", class: "nouvelle", title: "Créer une étagère", "aria-label": "Créer une étagère", onclick: () => nouvelleEtagere(null, id => { f = "e" + id; retenir("biblio-filtre", f); peindre(); }) }, icone("plus"))].filter(Boolean)))();
-    const o = onglets.querySelector("[aria-pressed=true]"); if (o && onglets.scrollWidth > onglets.clientWidth && (o.offsetLeft < onglets.scrollLeft || o.offsetLeft + o.offsetWidth > onglets.scrollLeft + onglets.clientWidth)) onglets.scrollLeft = o.offsetLeft - 40;
+    const compte = id => tous.filter(x => TESTS[id](x) && garde(x)).length;
+    const etats = [["", "Tout"], ["encours", "En cours"], ["commencer", "À commencer"], ["lus", "Lus"], ["manque", "Il manque des tomes"], ["laisse", "Laissées ainsi"]].map(([id, nom]) => ({ id, nom, n: id ? compte(id) : 0 })).filter(x => !x.id || x.n || x.id === f);
+    poserOnglets(onglets, [...etats, ...mesEtageres().map(t => ({ id: "e" + t.id, nom: t.nom, n: t.livres.length, signe: "signet" }))], f, id => { f = id; retenir("biblio-filtre", f); montrer(onglets); },
+      mesEtageres().length > 0 && (() => h("button", { type: "button", class: "nouvelle", title: "Créer une étagère", "aria-label": "Créer une étagère", onclick: () => nouvelleEtagere(null, id => { f = "e" + id; retenir("biblio-filtre", f); peindre(); }) }, icone("plus"))));
     /* la catégorie, puis ses genres, puis les filtres : chaque choix ne propose que ce qui mène quelque part */
-    const la = GENRES.filter(([id]) => lot.some(x => x.genre === id) || aussi.some(x => x.oeuvre.genre === id)); if (!la.some(x => x[0] === g)) g = "";
-    puces(la); tetiere.hidden = false; colonne.removeAttribute("aria-busy");
+    const la = GENRES.filter(([id]) => lot.some(x => x.genre === id)); if (!la.some(x => x[0] === g)) g = "";
+    puces(la); onglets.hidden = barre.hidden = false;
     let l = g ? lot.filter(x => x.genre === g) : lot;
     const combien = new Map(); for (const x of l) for (const k of x.rayons) combien.set(k, (combien.get(k) || 0) + 1);
     const coins = B.rayons.map((r, k) => ({ ...r, k, n: combien.get(k) || 0 })).filter(c => c.n); if (!coins.some(c => c.id === coin)) coin = "";
-    const aller_ = id => { coin = id; retenir("biblio-coin", coin); enHaut(); peindre(); }, y = colonne.scrollTop;
-    colonne.dataset.g = g; colonne.replaceChildren(...allees(coins, coin, aller_)); colonne.scrollTop = y; choix.replaceChildren(choixGenre(coins, coin, aller_));
+    colonne.dataset.g = g; colonne.poser(coins, coin); choix.replaceChildren(choixGenre(coins, coin, id => { coin = id; retenir("biblio-coin", coin); montrer(); }));
+    for (const c of champs) c.poser(l);
     if (coin) { const k = coins.find(c => c.id === coin).k; l = l.filter(x => x.rayons.has(k)); }
-    const base = l; let actifs = 0;
-    const champs = FILTRES.map(([cle, nom, valeurs]) => {
-      const utiles = valeurs.filter(v => base.some(v[2])), v = valeurs.find(x => x[0] === plus[cle]); if (v) { actifs++; l = l.filter(v[2]); }
-      return utiles.length > 1 || v ? h("select", { class: "champ" + (v ? " actif" : ""), "aria-label": nom, onchange: ev => { ev.target.value ? plus[cle] = ev.target.value : delete plus[cle]; retenir("biblio-plus", Object.keys(plus).length ? JSON.stringify(plus) : ""); peindre(); } }, h("option", { value: "" }, nom), valeurs.filter(x => utiles.includes(x) || x === v).map(x => h("option", { value: x[0], selected: x === v }, x[1]))) : null;
-    }).filter(Boolean);
-    barre.hidden = !ouvert; barre.replaceChildren(...champs, ...(actifs ? [h("button", { type: "button", class: "lien", onclick: () => { plus = {}; retenir("biblio-plus", ""); peindre(); } }, "Tout effacer")] : []));
-    filtrer.hidden = !champs.length; filtrer.setAttribute("aria-pressed", String(ouvert || actifs > 0)); filtrer.setAttribute("aria-expanded", String(ouvert)); filtrer.replaceChildren(icone("ajuster"), actifs ? `Filtres (${actifs})` : "Filtres");
+    let actifs = 0; for (const { cle, valeurs } of champs) { const v = valeurs.find(x => x[0] === plus[cle]); if (v) { actifs++; l = l.filter(v[2]); } } effacer.hidden = !actifs;
     const neuf = x => x.recent || x.id, quand = x => x.livres ? lu(x).quand : etatDe(x.id).quand, long = x => x.livres ? 200 * x.livres.length : x.pages || 9999;
     const ORDRES = { recent: (a, b) => neuf(b) - neuf(a), note: (a, b) => b.rang - a.rang || parNom(a, b), nom: parNom, auteur: (a, b) => dernierNom(a.auteur).localeCompare(dernierNom(b.auteur), "fr") || parNom(a, b), paru: (a, b) => (b.paru || 0) - (a.paru || 0) || parNom(a, b), lu: (a, b) => quand(b) - quand(a) || parNom(a, b), court: (a, b) => long(a) - long(b) || parNom(a, b) };
     l = [...l].sort(ORDRES[tri]);
-    if (["liste", "aime"].includes(f) && tri === "recent") l.sort((a, b) => (envieDe(b.livres ? { s: b } : { x: b })[f] || 0) - (envieDe(a.livres ? { s: a } : { x: a })[f] || 0));  // dans ta liste, « récemment » veut dire : ce que tu viens d'y mettre
     vue.hidden = !!etagere || !l.some(x => x.livres); vue.title = tranche ? "Voir les couvertures" : "Voir les tranches"; vue.setAttribute("aria-label", vue.title); vue.setAttribute("aria-pressed", String(tranche));
     if (!f && !coin) try { localStorage.setItem("tomarr-biblio-forme", JSON.stringify({ genres: la.map(x => x[0]), reprend: reprises.length > 0 })); } catch { /* navigation privée */ }
-    dit.textContent = [B.series.length && pluriel(B.series.length, "série"), pluriel(B.livres.length, "livre")].filter(Boolean).join(", ") + (l.length !== tous.length ? `, ${l.length} à l'écran` : "");
-    /* la vitrine : tant que rien n'est choisi, ce qui sert le plus souvent */
-    const carte = tri_ => x => x.livres ? face(x, tri_ === "note") : unLivre(x, false, tri_ === "note"), simple = !f && !coin && !actifs && l.length > 24, dela = x => !g || x.genre === g;
-    const duCoin = x => { const v = B.par.get(x.id); return dela(x) && (cible < 0 || !v || v.rayons.has(cible) || v.s?.rayons.has(cible)); }, reprend = f && f !== "encours" || actifs ? [] : reprises.filter(duCoin);  // ce que tu lis reste en tête, dans chaque catégorie et chaque genre
-    vitrine.hidden = !simple && !reprend.length; vitrine.replaceChildren(...(reprend.length ? [rangee("Reprendre", reprend, lecture, null, "lectures")] : []));
-    if (simple) {
-      const par = ordre => [...l].sort(ORDRES[ordre]), trier = v => () => { tri = v; choixTri.value = v; localStorage.setItem("tomarr-tri-biblio", v); peindre(); onglets.closest(".tetiere").scrollIntoView({ block: "start", behavior: doux.matches ? "auto" : "smooth" }); };
-      const mieux = par("note").filter(x => x.rang && !ouEnEst(x)).slice(0, 240), neufs = derniers.filter(dela);
-      vitrine.append(...[neufs.length > 3 && rangee("Derniers ajouts", neufs, nouveaute, trier("recent"), g === "audio" ? "carres derniers" : "derniers"), mieux.length > 5 && rangee("Les mieux notés que tu n'as pas lus", mieux, carte("note"), trier("note"), g === "audio" ? "carres" : "")].filter(Boolean));
+    dit.textContent = l.length !== tous.length ? pluriel(l.length, "titre") : [B.series.length && pluriel(B.series.length, "série"), pluriel(B.livres.length, "livre")].filter(Boolean).join(", ");  // une ligne, sur un téléphone aussi
+    /* la vitrine : tant que rien n'est choisi, ce qui sert le plus souvent. Elle se décide en arrivant, avec une catégorie ou un genre ; les onglets et les filtres, qui sont dessous, n'y touchent pas */
+    const carte = tri_ => x => x.livres ? face(x, tri_ === "note") : unLivre(x, false, tri_ === "note"), neuve = vitree?.ou !== g + "/" + coin; if (neuve) vitree = { ou: g + "/" + coin, tout: !f && !coin && !actifs, lit: (!f || f === "encours") && !actifs };
+    if (neuve || memes) {
+      const dela = x => !g || x.genre === g, duCoin = x => { const v = B.par.get(x.id); return dela(x) && (cible < 0 || !v || v.rayons.has(cible) || v.s?.rayons.has(cible)); }, reprend = vitree.lit ? reprises.filter(duCoin) : [];  // ce que tu lis reste en tête, dans chaque catégorie et chaque genre
+      const trier = v => () => { tri = v; choixTri.value = v; localStorage.setItem("tomarr-tri-biblio", v); peindre(); onglets.scrollIntoView({ block: "start", behavior: doux.matches ? "auto" : "smooth" }); };
+      const siens = vitree.tout ? tous.filter(dela) : [], mieux = siens.length > 24 ? siens.filter(x => x.rang && !ouEnEst(x)).sort(ORDRES.note).slice(0, 240) : [];
+      vitrine.hidden = !reprend.length && mieux.length < 6;
+      vitrine.replaceChildren(...[reprend.length && rangee("Reprendre", reprend, lecture, null, "lectures"), mieux.length > 5 && rangee("Les mieux notés que tu n'as pas lus", mieux, carte("note"), trier("note"), g === "audio" ? "carres" : "")].filter(Boolean));
     }
     const tete = etagere && h("p", { class: "etagere-tete" }, h("button", { type: "button", class: "lien", onclick: () => nouvelleEtagere(etagere, () => peindre()) }, "Renommer ou supprimer l'étagère"));
-    const dehors = aussi.filter(x => dela(x.oeuvre)), zone = h("div", {});
-    if (!l.length && !dehors.length) return place.replaceChildren(...[tete, h("div", { class: "vide" }, h("p", {}, etagere ? "Cette étagère est vide. Ouvre un livre ou une série, puis « Étagères »." : f === "liste" ? "Ta liste est vide. Touche le signet d'une couverture pour l'y ajouter." : f === "aime" ? "Touche le cœur d'une couverture pour la retrouver ici." : actifs || coin ? "Rien ne correspond à ces choix." : B.pret ? "Rien ici pour l'instant." : "Grimmory ne répond pas encore, la bibliothèque arrive."), actifs > 0 && h("button", { type: "button", class: "bouton doux", onclick: () => { plus = {}; retenir("biblio-plus", ""); peindre(); } }, "Effacer les filtres"))].filter(Boolean));
-    if (tranche && !vue.hidden) zone.append(h("ul", { class: "rayonnage" }, l.filter(x => x.livres).map(ligne))); else if (l.length) grandMur(zone, l, carte(tri), g === "audio", deja);
-    place.replaceChildren(...[tete, l.length && zone, dehors.length && h("section", { class: "groupe" }, h("div", { class: "groupe-tete" }, h("h2", {}, "Pas encore dans la bibliothèque")), mur(dehors.map(x => livre({ ...x.oeuvre, aime: !!x.aime, liste: !!x.liste })), g === "audio"))].filter(Boolean));
+    const zone = h("div", {});
+    if (!l.length) return place.replaceChildren(...[tete, h("div", { class: "vide" }, h("p", {}, etagere ? "Cette étagère est vide. Ouvre un livre ou une série, puis « Étagères »." : actifs || coin ? "Rien ne correspond à ces choix." : B.pret ? "Rien ici pour l'instant." : "Grimmory ne répond pas encore, la bibliothèque arrive."), actifs > 0 && h("button", { type: "button", class: "bouton doux", onclick: () => noterPlus({}) }, "Effacer les filtres"))].filter(Boolean));
+    if (tranche && !vue.hidden) zone.append(h("ul", { class: "rayonnage" }, l.filter(x => x.livres).map(ligne))); else grandMur(zone, l, carte(tri), g === "audio", deja);
+    place.replaceChildren(...[tete, zone].filter(Boolean)); if (neuve && !deja && vitrine.children.length > 1) apresLEcran([zone]);
   }
-  const lireVitrine = async () => { const r = await api("alire").catch(() => null); if (r) { reprises = r.reprendre; derniers = r.neufs; vitrineLue = true; } };
+  const lireVitrine = async () => { const r = await api("alire").catch(() => null); if (r) { reprises = r.reprendre; vitrineLue = true; } };
   S.ecran.revenir = async () => { await Promise.all([lireBiblio(), lireLectures(), lireEnvies(), lireVitrine()]).catch(() => {}); if (S.ecran?.vue === "collection") rafraichir(); };  // de retour d'un livre : ce qui a été lu se voit
   /* rien ne se déplace : le mur garde sa longueur, chaque rangée sa place */
   const rafraichir = () => {
     if (signature === empreinte()) return; const y = scrollY, cartes = () => [...place.querySelectorAll(".mur>.livre")], nom = c => c.querySelector(".nom")?.textContent, haut = c => c.getBoundingClientRect().top;
     const avant = y ? cartes() : [], k = avant.findIndex(c => c.getBoundingClientRect().bottom > 90), vu = k >= 0 && haut(avant[k]) < innerHeight && { nom: nom(avant[k]), haut: haut(avant[k]) };
-    memesRangs(vitrine, () => peindre(place.querySelector(".mur")?.children.length)); signature = empreinte(); if (!y) return; ranger();
+    memesRangs(vitrine, () => peindre(place.querySelector(".mur")?.children.length, true)); signature = empreinte(); if (!y) return; ranger();
     /* ce qui a changé plus haut ne pousse pas ce que l'on regardait */
     const meme = vu && cartes().map((c, i) => ({ c, ecart: Math.abs(i - k) })).filter(x => nom(x.c) === vu.nom).sort((a, b) => a.ecart - b.ecart)[0]; scrollTo(0, meme ? scrollY + haut(meme.c) - vu.haut : y);
   };
-  let signature = ""; const empreinte = () => JSON.stringify([L?.livres, etageres(), quandB, envies().map(x => [x.cle, x.aime, x.liste]), reprises.map(x => [x.id, x.avance]), derniers.map(x => x.id)]);
+  let signature = ""; const empreinte = () => JSON.stringify([L?.livres, etageres(), quandB, reprises.map(x => [x.id, x.avance])]);
   if (B && L && vitrineLue) { peindre(); signature = empreinte(); } else attendre();
   try { await Promise.all([lireBiblio(), lireLectures().catch(() => null), lireEnvies().catch(() => null), lireVitrine()]); if (j === S.jeton) rafraichir(); } catch (x) { dit.className = "dit ko"; dit.textContent = majuscule(x.message); }
 }
@@ -265,7 +263,7 @@ export const genresDe = x => (B?.rayons || []).filter((_, k) => x.rayons?.has(k)
 async function vueSerie(e) {
   const k = cleSerie(e.dessin, e.nom);
   if (!B) { cadre("serie", h("div", { class: "page" }, h("p", { class: "dit" }, "Lecture…"))); try { await Promise.all([lireBiblio(), lireLectures().catch(() => null)]); } catch (x) { return annoncer(majuscule(x.message), true); } }
-  let s = B.tomes.get(k); if (!s) return S.vues.collection({});
+  let s = B.tomes.get(k) || B.tomes.get(k.replace(/ (?:et|and) /g, " ")); if (!s) return S.vues.collection({});
   const titre = h("div"), actions = h("div", { class: "agir" }), tomes = h("section", { class: "bloc" }), autour = h("div", { class: "autour" }), face_ = h("div", { class: "face" }, image(s.image, s.nom, true, "grande", s.auteur));
   const j = cadre("serie", h("div", { class: "page" }, retour(), h("article", { class: "fiche" }, h("div", { class: "cote" }, face_), h("div", { class: "propos" }, titre, actions, tomes)), autour)); couleur(s.genre, s.image); let tousVus = false;
   teinteDe(s.image).then(c => { if (c && j === S.jeton) teindre(c); });
