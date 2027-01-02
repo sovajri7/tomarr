@@ -125,12 +125,12 @@ def _au_fonds(noms, auteurs, genres):
 async def _edition(o, fond):
     """Le numéro chez Apple de l'édition la plus lue, ou du tome par lequel on entre dans la série."""
     genres = tuple(DESSINES) if o["genre"] in DESSINES else ("livre",)
-    l = _au_fonds([o.get("serie"), o["titre"]], o["auteurs"], genres)
+    l = await asyncio.to_thread(_au_fonds, [o.get("serie"), o["titre"]], o["auteurs"], genres)
     if not l:
         if fond:
             await calme()
         brut = await sources.apple(" ".join([o.get("serie") or o["titre"], *(o["auteurs"] or [])[:1]])[:120], limite=25)
-        fonds.retenir(brut)
+        await asyncio.to_thread(fonds.retenir, brut)
         l = [x for x in brut if x["genre"] in genres and x["langue"] == regles.maison() and (not o["auteurs"] or sources._memes_auteurs(x, o))
              and cle_serie(o.get("serie") or o["titre"]) in (cle_serie(x["serie"] or ""), cle_serie(x["titre"]))]
     if not l:
@@ -159,14 +159,14 @@ async def _fiches(ids, fond):
     ids, r = list(dict.fromkeys(ids)), {}
     for k in range(0, len(ids), 400):
         lot = [f"apple:{x}" for x in ids[k:k + 400]]
-        r |= {x["id"].split(":")[-1]: json.loads(x["oeuvre"]) for x in base.sql(f"SELECT id, oeuvre FROM fonds WHERE id IN ({','.join('?' * len(lot))})", *lot)}
+        r |= await asyncio.to_thread(lambda: {x["id"].split(":")[-1]: json.loads(x["oeuvre"]) for x in base.sql(f"SELECT id, oeuvre FROM fonds WHERE id IN ({','.join('?' * len(lot))})", *lot)})
     reste = [x for x in ids if x not in r]
     for k in range(0, len(reste), 150):
         if fond:
             await calme()
         j = await sources._demander("https://itunes.apple.com/lookup", params={"id": ",".join(reste[k:k + 150]), **ici()})
-        l = {str(x["trackId"]): sources._apple(x) for x in j["results"] if x.get("trackId") and x.get("trackName") and x.get("kind") == "ebook"}
-        fonds.retenir(l.values())
+        l = await asyncio.to_thread(lambda: {str(x["trackId"]): sources._apple(x) for x in j["results"] if x.get("trackId") and x.get("trackName") and x.get("kind") == "ebook"})
+        await asyncio.to_thread(fonds.retenir, l.values())
         r |= l
     return r
 
@@ -224,13 +224,13 @@ async def _ailleurs(o, fond):
     genres = tuple(DESSINES) if o["genre"] in DESSINES else ("livre",)
     for t, a in vus.items():
         fr = next((n for n, qui in ici_[t] if sources._memes_auteurs({"auteurs": [qui]}, {"auteurs": [a]})), t)
-        trouves = _au_fonds([fr, t], [a], genres)
+        trouves = await asyncio.to_thread(_au_fonds, [fr, t], [a], genres)
         if not trouves and cherches < 8:
             cherches += 1
             if fond:
                 await calme()
             brut = await sources.apple(f"{fr} {a}"[:120], limite=15)
-            fonds.retenir(brut)
+            await asyncio.to_thread(fonds.retenir, brut)
             trouves = [x for x in brut if x["genre"] in genres and x["langue"] == maison and sources._memes_auteurs(x, {"auteurs": [a]}) and max(couverture(fr, x["titre"]), couverture(fr, x["serie"] or "")) >= .75]
         if trouves := [x for x in trouves if x["image"] and fonds.edite(x) and not x.get("gratuit")]:
             r.append(min(trouves, key=lambda x: (x["numero"] or 0, -x["avis"])))
