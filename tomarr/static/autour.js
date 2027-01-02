@@ -28,12 +28,14 @@ export function alentours(place, o, vers) {
     const { p, e: fleches } = piste(o.genre === "audio" ? "carres" : ""); p.append(...l.map(x => livre({ ...x, vers: vers?.(x) })));
     return h("section", { class: "rangee", "aria-label": titre }, h("div", { class: "rangee-tete" }, h("h2", {}, ouvrir ? h("button", { type: "button", onclick: ouvrir, title: "Tout voir" }, icone(signe), titre) : h("span", {}, icone(signe), titre)), fleches), p);
   };
-  const serie = h("div"), genre = h("div"), siens = h("div"), nom = o.auteurs[0]; place.replaceChildren(serie, genre, siens);
-  const lire = quoi => api("autour", "POST", { oeuvre: o, quoi }), vivant = () => genre.parentNode === place;  // même si l'on est déjà sur une autre page : elles seront là au retour
-  lire("genre").then(r => { if (vivant() && r.oeuvres.length) genre.replaceChildren(rang("Dans le même genre", "etincelle", r.oeuvres)); }).catch(() => {});
-  if (nom) lire("auteur").then(r => { if (!vivant()) return;
-    if (r.serie?.length) serie.replaceChildren(rang("Dans la même série", "collection", r.serie));
-    if (r.oeuvres.length) siens.replaceChildren(rang(o.auteurs.length > 1 && ["bd", "comic", "manga", "webtoon"].includes(o.genre) ? "Des mêmes auteurs" : `De ${nom}`, "plume", r.oeuvres, () => aller({ vue: "auteur", nom, famille: famille(o.genre), ref: o.refs?.[nom], image: photos.get(nom) }))); }).catch(() => {});
+  const nom = o.auteurs[0], venues = {}, moment = place.moment = {}; let posees = false; place.replaceChildren();
+  const lire = quoi => api("autour", "POST", { oeuvre: o, quoi }), vivant = () => place.moment === moment;  // même si l'on est déjà sur une autre page : elles seront là au retour
+  /* les deux réponses arrivent presque ensemble : elles se posent d'un coup, partout dans le même ordre. Une retardataire va dessous : ce que l'on regarde ne descend jamais */
+  const poser = (k, e) => { if (posees) place.append(e); else venues[k] = e; };
+  const attendues = [lire("genre").then(r => { if (vivant() && r.oeuvres.length) poser("genre", rang("Dans le même genre", "etincelle", r.oeuvres)); }), nom && lire("auteur").then(r => { if (!vivant()) return;
+    if (r.serie?.length) poser("serie", rang("Dans la même série", "collection", r.serie));
+    if (r.oeuvres.length) poser("siens", rang(o.auteurs.length > 1 && ["bd", "comic", "manga", "webtoon"].includes(o.genre) ? "Des mêmes auteurs" : `De ${nom}`, "plume", r.oeuvres, () => aller({ vue: "auteur", nom, famille: famille(o.genre), ref: o.refs?.[nom], image: photos.get(nom) }))); })];
+  Promise.race([Promise.allSettled(attendues), new Promise(f => setTimeout(f, 1000))]).then(() => { if (vivant()) { posees = true; place.append(...["serie", "genre", "siens"].flatMap(k => venues[k] || [])); } });
 }
 
 /* ---------- une longue série : quelques rangées autour de celui que l'on regarde, le reste sur demande ---------- */
