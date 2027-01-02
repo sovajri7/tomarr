@@ -72,7 +72,10 @@ async def ventes(genre=None):
     if not e:
         return []
     d = await _json("https://itunes.apple.com/lookup", params={"id": ",".join(e), **ici()})
-    par = {str(r.get("trackId")): r for r in d["results"]}
+    return await asyncio.to_thread(_au_tamis, e, {str(r.get("trackId")): r for r in d["results"]}, genre)
+
+
+def _au_tamis(e, par, genre):
     l = [(x["category"]["attributes"]["im:id"], o) for i, x in e.items() if i in par and serieux(x, par[i]) and (o := _apple(par[i]))["langue"] == regles.maison() and not o["adulte"] and o["image"]]
     fonds.retenir([o for _, o in l])
     return [o for g, o in l if not genre or du_genre(g, genre)]
