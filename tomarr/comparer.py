@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import RedirectResponse
 
 from . import base, bibliotheque, couvertures, demandes, fichiers, grimmory, lecture, parcourir, regles, ronde
 from .comptes import connecte
@@ -299,6 +300,34 @@ def couverture(nom: str):
     return Response(b, media_type=nature(b) or t, headers={"Cache-Control": "private, max-age=86400"})
 
 
+def _annoncee(d, p):
+    """Le livre qu'annonce cette version quand ce n'est pas tout à fait celui demandé, et dans quel genre le chercher."""
+    o = d["oeuvre"]
+    q = p.get("livre") or p.get("audio") and {"titre": o["titre"], "auteurs": o["auteurs"]} or p.get("edition") and {"titre": f"{o['serie'] or o['titre']} {p['edition']}", "auteurs": o["auteurs"]}
+    return q or None, "audio" if p.get("audio") else o["genre"]
+
+
+@routes.get("/api/comparer/trouve/{i}")
+async def trouve(i: int, signature: str):
+    """La couverture du livre trouvé, telle qu'un catalogue la connaît. Aucun ne l'a : un point vide, et la carte garde son titre dessiné."""
+    from .main import POINT
+    d = demandes.lire(i)
+    p = next((p for p in (d or {}).get("propose") or [] if p.get("signature") == signature), None)
+    q, genre = _annoncee(d, p) if p else (None, "")
+    if not q:
+        raise HTTPException(404, "Cette version n'attend plus de réponse.")
+    cle = f"trouve {genre} {norm(q['titre'])} {norm(' '.join(q['auteurs']))}"
+    async with _faces:  # une question à la fois : les catalogues comptent leurs visiteurs
+        if (u := base.cache_lire(cle)) is None:
+            try:
+                u = (await asyncio.wait_for(demandes._fiche_de(q, genre, p.get("edition")), 10)).get("image") or ""
+            except asyncio.TimeoutError:
+                raise HTTPException(503, "pas encore")
+            base.cache_ecrire(cle, u, 604800 if u else 21600)
+    garde = {"Cache-Control": "private, max-age=3600"}
+    return RedirectResponse(u if u.startswith("/api/") else "/api/image?u=" + quote(u, safe=""), 302, headers=garde) if u else Response(POINT, media_type="image/gif", headers=garde)
+
+
 @routes.get("/api/comparer/demande/{i}")
 async def demande(i: int, signature: str = ""):
     """Ce que tu as demandé, ou ce que tu as déjà, face à la version trouvée."""
@@ -313,11 +342,11 @@ async def demande(i: int, signature: str = ""):
         for f in await asyncio.to_thread(freres, {"nature": "tome", "numero": n, "nom": ""}, d):
             with contextlib.suppress(lecture.Erreur, OSError):
                 return {"gauche": await asyncio.to_thread(_du_livre, f), "droite": droite, "pareil": None, "conseil": "droite"}
-    genre = "audio" if p.get("audio") else o["genre"]
-    if q := p.get("livre") or p.get("audio") and {"titre": o["titre"], "auteurs": o["auteurs"]} or p.get("edition") and {"titre": f"{o['serie'] or o['titre']} {p['edition']}", "auteurs": o["auteurs"]}:
+    q, genre = _annoncee(d, p)
+    if q:
         droite.update(titre=q["titre"], auteurs=q["auteurs"])
         with contextlib.suppress(Exception):  # le catalogue ne le connaît pas, ou ne répond pas : son nom suffit
-            x = await asyncio.wait_for(demandes._fiche_de(q, genre), 8)
+            x = await asyncio.wait_for(demandes._fiche_de(q, genre, p.get("edition")), 8)
             if x.get("image") or x.get("editeur"):
                 droite.update({k: y for k, y in _du_catalogue(x, [], None).items() if y and k in ("titre", "auteurs", "image", "editeur", "date", "isbn", "feuilles", "resume")})
     return {"gauche": _du_catalogue(o, d["tomes"], n), "droite": droite, "pareil": None, "conseil": ""}
@@ -347,6 +376,7 @@ async def livre(i: int):
     return {"gauche": _du_catalogue(o, tomes, n), "droite": sien, "pareil": None, "conseil": ""}
 
 
+_faces = asyncio.Semaphore(1)
 _prets, _avance = {}, threading.Lock()  # nom -> (l'état de son fichier, ce que la comparaison a dit)
 
 
@@ -392,5 +422,5 @@ def tien(depots, d):
     for x in l:
         if f := next(iter(freres({"nature": "tome", **x}, d, None, tout)), None):
             etat, vu = _prets.get(x["nom"], (None, None))
-            x["tien"] = {"id": f["id"], "format": f["format"], **({"vu": vu} if vu and vu["gauche"]["id"] == f["id"] and etat == _etat(x["nom"]) else {})}
+            x["tien"] = {"id": f["id"], "format": f["format"], "image": parcourir.image(f), **({"vu": vu} if vu and vu["gauche"]["id"] == f["id"] and etat == _etat(x["nom"]) else {})}
     return depots
