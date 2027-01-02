@@ -26,7 +26,7 @@ def graines(u):
     if not u:
         return []
     e = lectures.etats(u)["livres"]
-    v = (bibliotheque.index()["quand"], signature(u))
+    v = (bibliotheque.etat(bibliotheque.index()), signature(u))
     if (m := _memo.get(u["id"])) and m[0] == v:
         return m[1]
     par, r = {f["id"]: f for f in bibliotheque.index().get("fiches") or []}, {}
