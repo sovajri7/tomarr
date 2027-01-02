@@ -90,7 +90,7 @@ def chez_moi(o):
 def _series():
     """Tout nom sous lequel une série de la bibliothèque est connue -> sa clé à l'écran."""
     i = bibliotheque.index()
-    v = (i["quand"], i.get("retouche"))
+    v = bibliotheque.etat(i)
     if _memo.get("series", (None,))[0] != v:
         r = {}
         for f in i.get("fiches") or []:
