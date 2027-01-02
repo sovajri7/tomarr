@@ -115,6 +115,7 @@ async function vueFiche(e) {
   if (/^(anilist|mangadex):/.test(o.id || "")) api("liens?id=" + encodeURIComponent(o.id)).then(l => { ailleurs = l; if (l.length && j === S.jeton) peindreActions(); }).catch(() => {});
   api("reprendre").then(l => { if (j === S.jeton && l.length) { commences = l; peindreActions(); } }).catch(() => {});
   if (modere()) blocVersions.append(h("p", { class: "avancee" }, "Lecture de la fiche…"));
+  const signe = !o.libre && o.auteurs.length > 0; if (signe) alentours(autour, o);  // sans auteur, sa fiche dira d'abord de qui il est
   if (!o.libre) {
     try {
       const demandee = o, r = await (prevue(o) || api("fiche", "POST", { oeuvre: o, rapide: true }));
@@ -125,10 +126,10 @@ async function vueFiche(e) {
     } catch (x) { if (j !== S.jeton) return; lue = true; annoncer(x.message, true); }
     peindreTete(); peindreActions(); peindreTomes();
   }
-  if (!o.libre) alentours(autour, o);
+  if (!o.libre && !signe) alentours(autour, o);
   /* de retour ici, la page est celle qu'on a quittée : seul ce qui a pu changer se relit, et une recherche interrompue reprend */
   S.ecran.pret = true; S.ecran.revenir = () => { if (!o.libre) { const muette = !lue; lue = true; relire(!muette).catch(() => {}); } if (!blocVersions.finie) versions(blocVersions, () => ({ o, tomes, numero }), j); };
-  if (suite && !tomes.length) { await suite; if (j !== S.jeton) return; }  // le nom sous lequel la chercher n'est pas encore connu
+  if (suite && o.est_serie && !tomes.length) { await suite; if (j !== S.jeton) return; }  // le nom sous lequel chercher la série n'est pas encore connu
   versions(blocVersions, () => ({ o, tomes, numero }), j);
 }
 
