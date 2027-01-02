@@ -177,7 +177,7 @@ def etat_collection():
     """Change dès que quelque chose peut changer dans la collection."""
     demandes._relire_depots()
     e = bibliotheque.index()
-    return (*bibliotheque.etat(e), id(e.get("fiches")), len(e.get("fiches") or []), demandes._depots["fois"], soin.webtoons(), base.version("demandes", "complet", "reglages"), time.strftime("%Y-%m-%d"), int(time.time() // 900))
+    return (*bibliotheque.etat(e), id(e.get("fiches")), len(e.get("fiches") or []), demandes._depots["fois"], soin.webtoons(), demandes.etat(), base.version("complet", "reglages"), time.strftime("%Y-%m-%d"), int(time.time() // 900))
 
 
 def collection():
