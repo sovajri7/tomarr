@@ -1,4 +1,4 @@
-import { h, image, icone, lire, teinteDe, unites } from "./outils.js";
+import { h, image, icone, lire, teinteDe, unites, signataires } from "./outils.js";
 import { ronds } from "./envies.js";
 import { cibleDe, versFiche, refaire, pasPourMoi } from "./cartes.js";
 
@@ -15,7 +15,7 @@ export function carteIdee(x, apresNon) {
   const nom = x.serie || x.titre, audio = x.genre === "audio", cible = cibleDe(x), e = h("article", { class: "conseil", "data-g": x.genre });
   const face = h("span", { class: "vignette" + (audio ? " carree" : "") }, image(x.image, nom, false, "petite", x.auteur)); face.former = r => e.style.setProperty("--r", r.toFixed(3));
   const vu = h("button", { type: "button", class: "conseil-quoi", onclick: () => versFiche(x), "aria-label": `Voir la fiche de ${nom}` }, face,
-    h("span", { class: "conseil-dit" }, h("b", {}, nom), h("span", {}, x.tomes > 1 ? unites(x.tomes, x.titre) + (x.auteur ? `, ${x.auteur}` : "") : x.auteur), x.raison && h("em", {}, phrase(x.raison)), x.resume && h("small", { translate: "no" }, x.resume)));
+    h("span", { class: "conseil-dit" }, h("b", {}, nom), h("span", {}, x.tomes > 1 ? unites(x.tomes, x.titre) + (x.auteur ? `, ${signataires(x.auteur, 20)}` : "") : signataires(x.auteur, 28)), x.raison && h("em", {}, phrase(x.raison)), x.resume && h("small", { translate: "no" }, x.resume)));
   e.x = x;
   e.maj = () => refaire(e, vu, h("div", { class: "conseil-gestes" }, h("button", { type: "button", class: "bouton", "aria-label": `${audio ? "Écouter" : "Lire"} ${nom}`, onclick: () => lire(x.lire, x.genre) }, icone(audio ? "ecouter" : "lecture"), audio ? "Écouter" : "Lire"), ronds(cible, () => e.maj()),
     h("button", { type: "button", class: "rond", title: "Pas envie, ne plus me le proposer", "aria-label": `Ne plus me proposer ${nom}`, onclick: () => { pasPourMoi(nomIdee(x), e); apresNon?.(e); } }, icone("croix"))));
