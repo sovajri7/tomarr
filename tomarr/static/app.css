@@ -542,6 +542,8 @@ dialog.ecouteur{width:min(540px,calc(100vw - 32px));max-height:calc(100vh - 32px
 ::view-transition-old(root){display:none}::view-transition-new(root){animation:none}
 ::view-transition-group(couverture){animation-duration:.34s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
 ::view-transition-old(couverture),::view-transition-new(couverture){mix-blend-mode:normal;height:100%;object-fit:cover}::view-transition-old(couverture){animation:none}
+/* l'animation du navigateur additionne les deux images : la couverture brillait tout le temps de glisser */
+::view-transition-new(couverture){animation:parait .22s both}@keyframes parait{from{opacity:0}}
 @media (max-width:1240px){.lectures{grid-auto-columns:max(292px,calc((100% - 28px)/3))}.regles{gap:0 40px}.serie{grid-template-columns:minmax(0,230px) minmax(0,1fr) auto}.serie-fin{min-width:0}}
 @media (max-width:1100px){
   .collection .choix-genre .long{display:none}.collection .choix-genre .court{display:inline}
